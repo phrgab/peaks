@@ -533,7 +533,7 @@ def smooth(data, **smoothing_kwargs):
             )  # Pixel size in relevant units for axis
             # Must convert smoothing factor from FWHM to standard deviation (in pixels)
             sigma_px = (
-                np.round(smoothing_kwargs_with_units[dim] / delta) / 2.35482005
+                smoothing_kwargs_with_units[dim] / delta / 2.35482005
             )  # Coordinate sigma in pixels
             if not sigma_px.dimensionless:
                 raise Exception(

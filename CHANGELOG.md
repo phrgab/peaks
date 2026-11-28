@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `smooth` and `min_gradient` now apply the requested FWHM exactly instead of rounding it to a whole number of pixels, so their output changes for FWHMs that are not whole pixels (previously e.g. 4 meV on a 10 meV grid was applied as no smoothing, 35 meV as 30 meV)
+
 ### Removed
 
 ## [0.6.0] - 2026-11-18

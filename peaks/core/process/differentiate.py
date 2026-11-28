@@ -420,7 +420,7 @@ def min_gradient(data, **smoothing_kwargs):
             )  # Pixel size in relevant units for axis
             # Must convert smoothing factor from FWHM to standard deviation (in pixels)
             sigma_px = (
-                np.round(smoothing_kwargs[value] / delta) / 2.35482005
+                smoothing_kwargs[value] / delta / 2.35482005
             )  # Coordinate sigma in pixels
             sigma[count] = sigma_px  # Update standard deviations array
             hist += (
