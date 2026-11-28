@@ -286,7 +286,7 @@ def curvature(data, **parameter_kwargs):
     ``(1 + C_x*(dI/dx)**2 + C_y*(dI/dy)**2)**1.5``, so the parameters only matter through the products
     ``C_a*(dI/da)**2`` relative to 1. Where these are << 1 everywhere, the result reduces to a
     weighted second derivative ``C_x*d2I/dx2 + C_y*d2I/dy2``; where they are >> 1, the curvature is sharpest but
-    noisier and diverges at extrema. The useful regime is products of order 1 at the steepest features. Suitable
+    noisier and, in the limit, diverges at extrema. The useful regime is products of order 1 at the steepest features. Suitable
     values thus depend on the intensity scale and axis units (counts vs counts/s, after ``norm()``, angle vs k) and are
     not transferable between differently scaled data; normalising first makes them more so. The values in the
     examples below are illustrative only.
