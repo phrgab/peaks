@@ -327,7 +327,7 @@ def _estimate_EF(y, x):
         return noise
 
     # Smooth the data and compute its derivative
-    sigma_px = 0.01 / (abs(x[-1] - x[0]) / len(x))
+    sigma_px = 0.01 / (abs(x[-1] - x[0]) / (len(x) - 1))
     deriv = np.gradient(gaussian_filter1d(y, sigma=sigma_px), x)
     y_filtered = -gaussian_filter1d(deriv, 2)
     noise = noise_level(y_filtered)
