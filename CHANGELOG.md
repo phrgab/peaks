@@ -11,7 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `fit_gold` (and the `FermiFunctionModel` / `LinearDosFermiModel` guesses) now take the sample temperature from the metadata (`temperature.sample`) instead of always assuming 10 K, which overestimated the resolution of edges measured at higher temperature; if no temperature is recorded, 10 K is assumed with a warning (pass `T=...` to override)
+- `fit_gold` raises a `ValueError` for an unknown `EF_correction_type` instead of an `UnboundLocalError` after fitting
+
 ### Changed
+
+- `fit_gold` reports and plots the resolution as the Gaussian FWHM (`2*sqrt(2*ln 2)*sigma_conv`) rather than the standard deviation; the returned `sigma_conv` is unchanged
 
 ### Removed
 

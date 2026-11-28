@@ -171,6 +171,10 @@ def fit(
     return results_ds
 
 
+# FWHM of a Gaussian in units of its standard deviation
+_FWHM = 2 * np.sqrt(2 * np.log(2))
+
+
 def fit_gold(data, EF_correction_type="poly4", **kwargs):
     """
     Helper function for fitting a gold reference scan to a standard LinearDosFermiModel with parameters:
@@ -197,12 +201,15 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
         - 'average': Average the extracted Fermi level values from all slices
 
     **kwargs : optional
-        Additional keyword arguments to initialise paramaeter values
+        Additional keyword arguments to initialise paramaeter values. The (fixed) temperature ``T`` defaults
+        to the sample temperature in the metadata, or 10 K with a warning if none is recorded.
 
     Returns
     -------
     xarray.DataSet
         A DataSet containing the best-fit parameters, their uncertainties, and the :class:`lmfit.ModelResult` object.
+        ``sigma_conv`` is the standard deviation of the Gaussian broadening; the reported
+        resolution is its FWHM, ``2*sqrt(2*ln 2)*sigma_conv`` (≈ 2.355 σ).
 
     Examples
     --------
@@ -222,6 +229,18 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
         raise ValueError("Expected 1D or 2D DataArray to be supplied.")
     if "eV" not in data.dims:
         raise ValueError("Supplied data must include a dimension of 'eV'")
+    EF_correction_orders = {
+        "poly4": 4,
+        "poly3": 3,
+        "quadratic": 2,
+        "linear": 1,
+        "average": 0,
+    }
+    if data.ndim == 2 and EF_correction_type not in EF_correction_orders:
+        raise ValueError(
+            f"Unknown EF_correction_type {EF_correction_type!r}. "
+            f"Expected one of {list(EF_correction_orders)}."
+        )
 
     gold_model = LinearDosFermiModel()
     if data.ndim == 1:
@@ -231,8 +250,8 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
         results_text = (
             f"Fermi energy: {str(np.round(fit_result['EF'].data, 3))} ± "
             f"{str(np.round(fit_result['EF_stderr'].data, 3))} eV,  "
-            f"Resolution: {str(np.round(fit_result['sigma_conv'].data, 3))} ± "
-            f"{str(np.round(fit_result['sigma_conv_stderr'].data, 3))} eV"
+            f"Resolution (FWHM): {str(np.round(_FWHM * fit_result['sigma_conv'].data, 3))} ± "
+            f"{str(np.round(_FWHM * fit_result['sigma_conv_stderr'].data, 3))} eV"
         )
         fit_result.attrs["EF_correction"] = float(fit_result["EF"])
 
@@ -243,16 +262,7 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
         fit_result = data.fit(gold_model, params, independent_var="eV")
 
         # Fit the Fermi level correction
-        if EF_correction_type == "poly4":
-            _order = 4
-        elif EF_correction_type == "poly3":
-            _order = 3
-        elif EF_correction_type == "quadratic":
-            _order = 2
-        elif EF_correction_type == "linear":
-            _order = 1
-        elif EF_correction_type == "average":
-            _order = 0
+        _order = EF_correction_orders[EF_correction_type]
         EF_correction_fit = fit_result["EF"].quick_fit.poly(_order)
 
         if EF_correction_type == "average":
@@ -272,8 +282,8 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
             )
 
         fit_result.attrs["EF_correction"] = EF_correction
-        res_av = np.round(fit_result["sigma_conv"].mean().data, 3)
-        results_text += f";   Average resolution: {res_av} eV"
+        res_av = np.round(_FWHM * fit_result["sigma_conv"].mean().data, 3)
+        results_text += f";   Average resolution (FWHM): {res_av} eV"
 
         # Make some plots
         fig = plt.figure(figsize=(8, 5))
@@ -292,8 +302,8 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
         ax3.set_title("")
         ax3.set_ylabel("Fermi level (eV)")
         ax4 = fig.add_subplot(gs[2, 1], sharex=ax2)
-        fit_result["sigma_conv"].plot(ax=ax4)
-        ax4.set_title("Resolution")
+        (_FWHM * fit_result["sigma_conv"]).plot(ax=ax4)
+        ax4.set_title("Resolution (FWHM)")
         ax4.axhline(res_av, color="r", ls="--")
 
         plt.tight_layout()

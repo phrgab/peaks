@@ -9,6 +9,26 @@ from lmfit import CompositeModel, Model
 from scipy.ndimage import gaussian_filter1d
 
 from peaks.core.fitting.fit_functions import _fermi_function, _linear_dos_fermi
+from peaks.core.utils.misc import analysis_warning
+
+
+def _get_sample_temperature(data, warn=True):
+    """Return the sample temperature (K) from the peaks metadata, falling back to 10 K."""
+    temp = getattr(data.attrs.get("_temperature"), "sample", None)
+    try:
+        T = float(temp.to("K").magnitude)
+        if np.isfinite(T):
+            return T
+    except AttributeError:  # missing, or not a Quantity (e.g. an unparsed string)
+        pass
+    if warn:
+        analysis_warning(
+            "No sample temperature found in the metadata; assuming T = 10 K for the Fermi "
+            "function. Pass T=... (e.g. to fit_gold) to set it explicitly.",
+            warn_type="warning",
+            title="Analysis warning",
+        )
+    return 10
 
 
 def create_xarray_compatible_lmfit_model(model):
@@ -130,7 +150,7 @@ class FermiFunctionModel(create_xarray_compatible_lmfit_model(Model)):
         """Guess the parameters of the model."""
         params = self.make_params()
         params[f"{self._prefix}EF"].set(value=data.estimate_EF())
-        params[f"{self._prefix}T"].set(value=data.attrs.get("temp_sample", 10))
+        params[f"{self._prefix}T"].set(value=_get_sample_temperature(data))
         return params
 
 
@@ -168,7 +188,10 @@ class LinearDosFermiModel(GaussianConvolvedFitModel):
             value=EF_estimate, max=max(x_xr), min=min(x_xr)
         )
         pars[f"{self.base_model_prefix}T"].set(
-            value=data.attrs.get("temp_sample", 10), min=0, max=400, vary=False
+            value=_get_sample_temperature(data, warn="T" not in kws),
+            min=0,
+            max=400,
+            vary=False,
         )
 
         # Guess background parameters
