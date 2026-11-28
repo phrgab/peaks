@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Inner potential sign in kz conversion**: `k_convert` (hv scans), `get_kz_cut` and `plot_kz_cut` subtracted `V0` instead of adding it, so kz came out as if `V0` were negative. `V0` is now the usual positive inner potential; if you passed a negative `V0` to compensate, flip its sign ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Inner potential sign in kz conversion: `V0` is now the usual positive sign; if you passed a negative `V0` to compensate before, now flip its sign ([PR#96](https://github.com/phrgab/peaks/pull/96))
 
 ### Changed
 
