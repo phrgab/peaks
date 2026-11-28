@@ -11,12 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Interpolation edges (used by `k_convert`, `rotate`, `sym_nfold`, `extract_cut`, `radial_cuts` and EF correction): points up to one pixel below the first coordinate on evenly spaced grids are no longer linearly extrapolated (which gave spurious negative values) but are NaN like other out-of-range points; points exactly on the first or last grid coordinate now return the grid value instead of NaN
-- NaN pixel on the analyser axis in the forward and inverse angle transformations for analysers with deflectors (types Ip/IIp), e.g. a NaN point in `get_kpar_cut`/`plot_kpar_cut`
+- Interpolation at grid edges (e.g. in `k_convert`): no extrapolation, and spurious negative values, just below the first coordinate; points exactly on the first or last coordinate are no longer NaN ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- NaN on the analyser axis in the angle transformations for analysers with deflectors ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Changed
 
-- `k_convert` no longer sets negative values to zero, so signed data (e.g. difference or dichroism maps) keep their sign, and regions outside the measured range are left as NaN rather than zero
+- `k_convert` no longer sets negative values to zero, and leaves regions outside the measured range as NaN ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Removed
 
