@@ -440,6 +440,28 @@ class TestCorrectSweptScanBadPixels:
             f"single theta_par value {float(da.theta_par[3])}"
         )
 
+    def test_interpolates_linearly_across_a_wide_gap(self):
+        # Curved data: a wrong neighbour lookup across the gap is invisible on a linear ramp
+        theta_par = np.linspace(-10, 10, 101)
+        eV = np.linspace(0, 1, 4)
+        values = np.ones((4, 1)) * theta_par[None, :] ** 2
+        da = _simulate_fake_scan(values, y=eV, x=theta_par)
+        damaged = da.copy(deep=True)
+        damaged.data.magnitude[:, 20:26] = -999.0
+
+        corrected = correct_swept_scan_bad_pixels(
+            damaged,
+            theta_par=[
+                (float(eV[0]), float(theta_par[20]), float(theta_par[25])),
+                (float(eV[-1]), float(theta_par[20]), float(theta_par[25])),
+            ],
+        )
+        good = np.r_[0:20, 26:101]
+        expected = np.interp(theta_par[20:26], theta_par[good], theta_par[good] ** 2)
+        np.testing.assert_allclose(
+            corrected.pint.dequantify().data[:, 20:26], np.tile(expected, (4, 1))
+        )
+
     def test_corrects_swept_stripe_from_two_anchors(self):
         da = self._simple_dispersion()
         damaged = da.copy(deep=True)

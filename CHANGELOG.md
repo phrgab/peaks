@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `k_convert` crashed on data with no photon energy in its metadata (the automatic hν estimate was never returned)
+- `correct_swept_scan_bad_pixels` interpolated from the wrong neighbouring pixels across a bad region more than one pixel wide
 - The Gaussian convolution in `GaussianConvolvedFitModel` (used by `fit_gold`) applied a `sigma_conv` too large by a factor N/(N−1) for N data points (5% at 21 points); the same pixel-size error affected the pre-smoothing in `estimate_EF`
 
 ### Changed

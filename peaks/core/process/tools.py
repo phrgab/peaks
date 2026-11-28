@@ -17,8 +17,6 @@ from peaks.core.utils.datatree_utils import get_list_of_DataArrays_from_DataTree
 from peaks.core.utils.interpolation import (
     _fast_bilinear_interpolate_rectilinear,
     _fast_linear_interpolate,
-    _fast_linear_interpolate_rectilinear,
-    _is_linearly_spaced,
 )
 from peaks.core.utils.misc import analysis_warning, dequantify_quantify_wrapper
 
@@ -2424,10 +2422,6 @@ def correct_swept_scan_bad_pixels(data, bad_pixels=None, **kwargs):
     corrected = working_data.copy()
 
     sweep_coords = working_data[sweep_dim].data
-    if _is_linearly_spaced(sweep_coords):
-        interpolation_fn = _fast_linear_interpolate_rectilinear
-    else:
-        interpolation_fn = _fast_linear_interpolate
 
     for i in np.where(bad.data.any(axis=1))[0]:
         row_bad = bad.data[i]
@@ -2439,7 +2433,8 @@ def correct_swept_scan_bad_pixels(data, bad_pixels=None, **kwargs):
                 "Each eV slice must contain at least two good pixels along the non-'eV' dimension."
             )
 
-        interpolated_values = interpolation_fn(
+        # The good pixels of a row are not evenly spaced (the bad ones are cut out), so never use the rectilinear variant
+        interpolated_values = _fast_linear_interpolate(
             sweep_coords[row_bad],
             sweep_coords[row_good],
             row_values[row_good],
