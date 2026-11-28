@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy import interpolate
 
-from peaks.core.process.k_conversion import _fIIp_inv, _fIp_inv
+from peaks.core.process.k_conversion import _fIIp, _fIIp_inv, _fIp, _fIp_inv
 from peaks.core.utils.interpolation import (
     _fast_bilinear_interpolate,
     _fast_bilinear_interpolate_rectilinear,
@@ -471,3 +471,16 @@ def test_deflector_inverse_finite_on_analyser_axis(inv_fn):
     alpha_off, beta_off = inv_fn(KX + 1e-7, KY + 1e-7, 0.0, 0.0, 0.0, 16.0)
     np.testing.assert_allclose(alpha, alpha_off, atol=1e-6)
     np.testing.assert_allclose(beta, beta_off, atol=1e-6)
+
+
+@pytest.mark.parametrize("fwd_fn", [_fIp, _fIIp])
+def test_deflector_forward_finite_on_analyser_axis(fwd_fn):
+    # alpha = beta = 0 is a removable 0/0 in sinc(sqrt(alpha^2 + beta^2))
+    alpha = np.array([0.0, 1e-6, 0.1])
+    kx, ky = fwd_fn(alpha, np.zeros(3), 0.0, 0.0, 0.0, 50.0)
+    assert np.isfinite(kx).all() and np.isfinite(ky).all()
+    assert kx[0] == 0 and ky[0] == 0
+    # continuous through the axis: |k| grows linearly with the small angle
+    assert np.hypot(kx[1], ky[1]) == pytest.approx(
+        np.hypot(kx[2], ky[2]) * 1e-6 / np.sin(0.1), rel=1e-6
+    )

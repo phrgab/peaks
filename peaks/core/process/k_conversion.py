@@ -203,7 +203,11 @@ def _fIp(alpha, beta, delta_, xi_, chi_, Ek):  # Type I with deflector
     kvac_str = "KVAC_CONST * sqrt(Ek)"
 
     # Mapping functions
-    sinc_a2b2_str = "sin(sqrt(alpha**2 + beta**2))/(sqrt(alpha**2 + beta**2))"
+    # sinc(sqrt(alpha^2 + beta^2)) -> 1 on the analyser axis (alpha = beta = 0), where the literal form is 0/0
+    sinc_a2b2_str = (
+        "where(alpha**2 + beta**2 > 0, "
+        "sin(sqrt(alpha**2 + beta**2)) / sqrt(alpha**2 + beta**2), 1.0)"
+    )
     kx = ne.evaluate(
         f"{kvac_str} * ("
         "(((-alpha * cos(delta_) * cos(xi_)) + (beta * sin(delta_) * cos(chi_)) "
@@ -252,7 +256,11 @@ def _fIIp(alpha, beta, delta_, xi_, chi_, Ek):  # Type II with deflector
     kvac_str = "KVAC_CONST * sqrt(Ek)"
 
     # Mapping function
-    sinc_a2b2_str = "sin(sqrt(alpha**2 + beta**2))/(sqrt(alpha**2 + beta**2))"
+    # sinc(sqrt(alpha^2 + beta^2)) -> 1 on the analyser axis (alpha = beta = 0), where the literal form is 0/0
+    sinc_a2b2_str = (
+        "where(alpha**2 + beta**2 > 0, "
+        "sin(sqrt(alpha**2 + beta**2)) / sqrt(alpha**2 + beta**2), 1.0)"
+    )
     kx = ne.evaluate(
         f"{kvac_str} * ("
         "(((-beta * cos(delta_) * cos(xi_)) - (alpha * sin(delta_) * cos(chi_)) "
