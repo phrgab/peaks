@@ -222,7 +222,6 @@ class LinearDosFermiModel(GaussianConvolvedFitModel):
             # an explicit T skips the metadata entirely
             value=kws["T"] if "T" in kws else _get_sample_temperature(data),
             min=0,
-            max=400,
             vary=False,
         )
 

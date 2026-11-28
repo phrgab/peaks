@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `fit_gold` (and the `FermiFunctionModel` / `LinearDosFermiModel` guesses) now take the sample temperature from the metadata (`temperature.sample`) instead of always assuming 10 K, which overestimated the resolution of edges measured at higher temperature; if no temperature is recorded, 10 K is assumed with a warning (pass `T=...` to override)
+- `fit_gold` (and the `FermiFunctionModel` / `LinearDosFermiModel` guesses) now take the sample temperature from the metadata (`temperature.sample`) instead of always assuming 10 K, which overestimated the resolution of edges measured at higher temperature; if no temperature is recorded, 10 K is assumed with a warning (pass `T=...` to override). The fixed temperature is no longer capped at 400 K
 - `fit_gold` raises a `ValueError` for an unknown `EF_correction_type` instead of an `UnboundLocalError` after fitting
 
 ### Changed

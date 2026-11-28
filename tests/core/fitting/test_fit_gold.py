@@ -127,3 +127,10 @@ def test_fit_gold_explicit_T_bypasses_bad_metadata():
 def test_fit_gold_unknown_EF_correction_type():
     with pytest.raises(ValueError, match="EF_correction_type"):
         _gold_edge(n_angles=3).fit_gold(EF_correction_type="poly7")
+
+
+def test_temperature_above_400K_is_not_clamped():
+    da = _gold_edge()
+    da.attrs["_temperature"] = TemperatureMetadataModel(sample=450 * ureg.K)
+    assert LinearDosFermiModel().guess(da)["T"].value == pytest.approx(450)
+    assert LinearDosFermiModel().guess(da, T=500)["T"].value == pytest.approx(500)
