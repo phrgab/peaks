@@ -11,14 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `k_convert` crashed on data with no photon energy in its metadata (the automatic hν estimate was never returned)
-- `correct_swept_scan_bad_pixels` interpolated from the wrong neighbouring pixels across a bad region more than one pixel wide
-- The Gaussian convolution in `GaussianConvolvedFitModel` (used by `fit_gold`) applied a `sigma_conv` too large by a factor N/(N−1) for N data points (5% at 21 points); the same pixel-size error affected the pre-smoothing in `estimate_EF`
+- `k_convert` crashing on data with no photon energy in the metadata ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `correct_swept_scan_bad_pixels` interpolating incorrectly across bad regions wider than one pixel ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Pixel-size error in the Gaussian convolution of fit models (e.g. `fit_gold`) and in `estimate_EF` ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Changed
 
-- `smooth` and `min_gradient` now apply the requested FWHM exactly instead of rounding it to a whole number of pixels, so their output changes for FWHMs that are not whole pixels (previously e.g. 4 meV on a 10 meV grid was applied as no smoothing, 35 meV as 30 meV)
-- `curvature` docstring now explains how the free parameters scale with the data and how to choose them
+- `smooth` and `min_gradient` apply the requested FWHM exactly rather than rounding it to whole pixels ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Guidance on choosing the `curvature` free parameters in its docstring ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Small updates to tutorials ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Removed
 
