@@ -9,6 +9,11 @@ from scipy.ndimage import gaussian_filter1d
 
 import peaks  # noqa: F401  (registers the accessors)
 from peaks.core.fitting.fit_functions import _linear_dos_fermi
+from peaks.core.fitting.models import (
+    FermiFunctionModel,
+    LinearDosFermiModel,
+    _get_sample_temperature,
+)
 from peaks.core.metadata.base_metadata_models import TemperatureMetadataModel
 
 matplotlib.use("Agg")  # suppress plots
@@ -55,6 +60,67 @@ def test_fit_gold_explicit_T_overrides_without_warning():
     with patch("peaks.core.fitting.models.analysis_warning") as warn:
         result = _gold_edge().fit_gold(T=TRUE_T)
     warn.assert_not_called()
+    assert float(result["T"]) == pytest.approx(TRUE_T)
+
+
+def _with_sample_temperature(value):
+    da = xr.DataArray(np.zeros(3), dims=["eV"], coords={"eV": [0.0, 0.1, 0.2]})
+    # model_construct: store the raw value as a loader might, without validation
+    da.attrs["_temperature"] = TemperatureMetadataModel.model_construct(sample=value)
+    return da
+
+
+@pytest.mark.parametrize(
+    "value, expected, warns",
+    [
+        (None, 10, True),
+        (60 * ureg.K, 60, False),
+        (ureg.Quantity(np.array([77.0]), "K"), 77, False),
+        (ureg.Quantity(-213.15, "degC"), 60, False),
+        (np.array([50.0]), 50, True),
+        (30.0, 30, True),
+        (ureg.Quantity(300.0, ""), 300, True),
+        ("300", 300, True),
+    ],
+)
+def test_get_sample_temperature_values(value, expected, warns):
+    with patch("peaks.core.fitting.models.analysis_warning") as warn:
+        T = _get_sample_temperature(_with_sample_temperature(value))
+    assert T == pytest.approx(expected)
+    assert warn.called == warns
+
+
+@pytest.mark.parametrize(
+    "value, match",
+    [
+        (ureg.Quantity(np.array([10.0, 20.0]), "K"), "holds 2 sample temperature"),
+        (ureg.Quantity(5.0, "eV"), "cannot be converted to K"),
+        ("10:1:20", "not a single number"),
+        (np.nan * ureg.K, "not a valid temperature"),
+        (-5 * ureg.K, "not a valid temperature"),
+    ],
+)
+def test_get_sample_temperature_errors(value, match):
+    with pytest.raises(ValueError, match=match) as err:
+        _get_sample_temperature(_with_sample_temperature(value))
+    assert "T=..." in str(err.value)
+
+
+@pytest.mark.parametrize("model_cls", [FermiFunctionModel, LinearDosFermiModel])
+def test_explicit_T_bypasses_bad_metadata(model_cls):
+    da = _gold_edge()
+    da.attrs["_temperature"] = TemperatureMetadataModel.model_construct(
+        sample=ureg.Quantity(5.0, "eV")
+    )
+    with patch("peaks.core.fitting.models.analysis_warning") as warn:
+        params = model_cls().guess(da, T=TRUE_T)
+    warn.assert_not_called()
+    assert params["T"].value == pytest.approx(TRUE_T)
+
+
+def test_fit_gold_explicit_T_bypasses_bad_metadata():
+    da = _gold_edge(temperature=ureg.Quantity(np.array([10.0, 20.0]), "K"))
+    result = da.fit_gold(T=TRUE_T)
     assert float(result["T"]) == pytest.approx(TRUE_T)
 
 
