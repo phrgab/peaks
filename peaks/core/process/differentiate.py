@@ -279,6 +279,25 @@ def curvature(data, **parameter_kwargs):
     curv_data : xarray.DataArray
         The data following curvature analysis.
 
+    Notes
+    -----
+    Implements Eq. 14 of the reference, with the free parameter ``C_a`` given for each axis ``a`` used as an absolute
+    value (``x``, ``y`` are the first and second dims of the data): the denominator is
+    ``(1 + C_x*(dI/dx)**2 + C_y*(dI/dy)**2)**1.5``, so the parameters only matter through the products
+    ``C_a*(dI/da)**2`` relative to 1. Where these are << 1 everywhere, the result reduces to a
+    weighted second derivative ``C_x*d2I/dx2 + C_y*d2I/dy2``; where they are >> 1, the curvature is sharpest but
+    noisier and diverges at extrema. The useful regime is products of order 1 at the steepest features. Suitable
+    values thus depend on the intensity scale and axis units (counts vs counts/s, after ``norm()``, angle vs k) and are
+    not transferable between differently scaled data; normalising first makes them more so. The values in the
+    examples below are illustrative only.
+
+    For 2D data the reference fixes only the ratio, ``C_x/C_y = (Δx/Δy)**2`` with ``Δx``, ``Δy`` the axis step
+    sizes, and gives no rule for the overall scale. A starting point, carried over from the reference's 1D rule
+    (denominator ``(C0 + f'**2)**1.5`` with ``C0 = a0*max|f'|**2``, best with ``C0`` of order the mean or maximum of
+    ``|f'|**2``; here ``C_a`` plays the role of ``1/C0``) rather than a 2D recommendation of the paper, is
+    ``C_x ~ 1/(a0*max|dI/dx|**2)`` with ``a0`` of order 1, and similarly for ``C_y``. Smaller ``a0`` sharpens
+    features, but too small distorts the relative contrast between them.
+
     Examples
     --------
     Example usage is as follows::
