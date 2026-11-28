@@ -132,7 +132,7 @@ def bgs(
     num_avg=1,
     offset_start=0,
     offset_end=0,
-    max_iterations=10,
+    max_iterations=50,
     **kwargs,
 ):
     """Function to subtract a background from data.
@@ -172,7 +172,7 @@ def bgs(
 
     max_iterations : int, optional
         Shirley background optimisation parameter. The maximum number of iterations to allow for convergence of Shirley
-        background. Defaults to 10.
+        background. Defaults to 50.
 
     **kwargs : slice, optional
         Slice to define background for subtraction by. E.g. eV=slice(105, 105.1) subtracts an integrated MDC defined

@@ -11,7 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Sign error in the iterative Shirley background (`bgs("Shirley")`), which converged to the wrong background (e.g. peak areas ~4% too large for a step of 10% of the peak height, far more for larger steps). Results of Shirley background subtraction change
+
 ### Changed
+
+- Default `max_iterations` for the Shirley background raised from 10 to 50, as the corrected iteration needs ~10-20 iterations to converge
 
 ### Removed
 
