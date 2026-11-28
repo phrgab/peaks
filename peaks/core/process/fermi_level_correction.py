@@ -2,6 +2,7 @@
 
 import numexpr as ne
 import numpy as np
+import pint_xarray
 import xarray as xr
 
 from peaks.core.utils.interpolation import _fast_bilinear_interpolate_rectilinear
@@ -275,8 +276,8 @@ def _add_estimated_hv(da):
 
     Returns
     -------
-    None
-        Adds the estimated photon energy to the data attributes.
+    float
+        Estimated photon energy in eV, also added to the data attributes.
 
     """
     # Check no existing hv value exists
@@ -305,7 +306,7 @@ def _add_estimated_hv(da):
         hv_est = EF + 4.4  # Taking 4.4 eV as a reasonable work function
         hv_est_str = str(hv_est) + " eV."
 
-    da.metadata.photon.hv = hv_est
+    da.metadata.photon.hv = hv_est * pint_xarray.unit_registry.eV
 
     # Update history and warning
     update_str = (
@@ -314,3 +315,5 @@ def _add_estimated_hv(da):
     )
     analysis_warning(update_str, "warning", "Analysis warning")
     da.history.add(update_str)
+
+    return hv_est

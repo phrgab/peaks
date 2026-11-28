@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `k_convert` crashed on data with no photon energy in its metadata (the automatic hν estimate was never returned)
+
 ### Changed
 
 ### Removed
