@@ -2,9 +2,12 @@ import numpy as np
 import pytest
 from scipy import interpolate
 
+from peaks.core.process.k_conversion import _fIIp_inv, _fIp_inv
 from peaks.core.utils.interpolation import (
     _fast_bilinear_interpolate,
     _fast_bilinear_interpolate_rectilinear,
+    _fast_linear_interpolate,
+    _fast_linear_interpolate_rectilinear,
     _fast_trilinear_interpolate,
     _fast_trilinear_interpolate_rectilinear,
     _is_linearly_spaced,
@@ -368,3 +371,103 @@ class TestFastBilinearInterpolate:
         valid = ~np.isnan(result_rect) & ~np.isnan(result)
         assert valid.sum() > 0.95 * result.size
         np.testing.assert_array_almost_equal(result_rect[valid], result[valid])
+
+
+def _interp_along_dim0(fn, ndim, q, coords, values_1d):
+    """Interpolate data that varies only along dim0, with the other dims held mid-grid."""
+    mid = np.full_like(q, coords[len(coords) // 2])
+    values = values_1d.reshape((-1,) + (1,) * (ndim - 1)) * np.ones(
+        (len(coords),) * ndim
+    )
+    return fn(q, *([mid] * (ndim - 1)), *([coords] * ndim), values)
+
+
+ALL_INTERPOLATORS = [
+    (_fast_linear_interpolate, 1),
+    (_fast_linear_interpolate_rectilinear, 1),
+    (_fast_bilinear_interpolate, 2),
+    (_fast_bilinear_interpolate_rectilinear, 2),
+    (_fast_trilinear_interpolate, 3),
+    (_fast_trilinear_interpolate_rectilinear, 3),
+]
+
+
+@pytest.mark.parametrize("fn, ndim", ALL_INTERPOLATORS)
+@pytest.mark.parametrize("descending", [False, True])
+class TestInterpolatorEdges:
+    @pytest.fixture
+    def grid(self, descending):
+        x = np.linspace(-1.0, 3.0, 9)  # step 0.5
+        values = np.zeros(9)
+        values[1:] = 1.0  # non-negative, with a step at the lower edge
+        if descending:
+            return x[::-1].copy(), values[::-1].copy()
+        return x, values
+
+    def test_just_outside_is_nan(self, fn, ndim, grid):
+        x, values = grid
+        q = np.array([-1.25, -1.0 - 1e-6, 3.0 + 1e-6, 3.25])
+        assert np.all(np.isnan(_interp_along_dim0(fn, ndim, q, x, values)))
+
+    def test_points_on_edges_return_grid_values(self, fn, ndim, grid):
+        x, values = grid
+        q = np.array([x[0], x[-1]])
+        np.testing.assert_allclose(
+            _interp_along_dim0(fn, ndim, q, x, values), [values[0], values[-1]]
+        )
+
+    def test_points_within_rounding_of_last_edge_are_in_range(self, fn, ndim, grid):
+        # A grid made with arange can land just off the nominal last coordinate
+        x, values = grid
+        q = np.arange(-1.0, 3.0 + 0.25, 0.1)
+        q = q[q <= 3.0 + 1e-12]
+        result = _interp_along_dim0(fn, ndim, q, x, values)
+        assert not np.any(np.isnan(result[1:-1]))
+
+    def test_non_negative_data_gives_non_negative_result(self, fn, ndim, grid):
+        x, values = grid
+        q = np.linspace(-2.0, 4.0, 241)
+        result = _interp_along_dim0(fn, ndim, q, x, values)
+        assert np.nanmin(result) >= 0
+        assert np.isnan(result[q < -1.0]).all() and np.isnan(result[q > 3.0]).all()
+
+    def test_interior_values(self, fn, ndim, grid):
+        x, values = grid
+        q = np.array([-0.75, 0.0, 1.3])
+        np.testing.assert_allclose(
+            _interp_along_dim0(fn, ndim, q, x, values), [0.5, 1.0, 1.0]
+        )
+
+
+@pytest.mark.parametrize(
+    "general, rectilinear, ndim",
+    [
+        (_fast_linear_interpolate, _fast_linear_interpolate_rectilinear, 1),
+        (_fast_bilinear_interpolate, _fast_bilinear_interpolate_rectilinear, 2),
+        (_fast_trilinear_interpolate, _fast_trilinear_interpolate_rectilinear, 3),
+    ],
+)
+def test_rectilinear_matches_general_including_edges(general, rectilinear, ndim):
+    rng = np.random.default_rng(0)
+    coords = np.linspace(-2.0, 2.0, 7)
+    values = rng.normal(size=(7,) * ndim)  # signed data
+    q = [rng.uniform(-2.5, 2.5, 500) for _ in range(ndim)]
+    q[0][:4] = [-2.0, 2.0, -2.0 - 1e-6, 2.0 + 1e-6]  # edges and just outside
+    a = general(*q, *([coords] * ndim), values)
+    b = rectilinear(*q, *([coords] * ndim), values)
+    np.testing.assert_array_equal(np.isnan(a), np.isnan(b))
+    np.testing.assert_allclose(a, b, equal_nan=True)
+    assert np.nanmin(a) < 0  # signed data stays signed
+
+
+@pytest.mark.parametrize("inv_fn", [_fIp_inv, _fIIp_inv])
+def test_deflector_inverse_finite_on_analyser_axis(inv_fn):
+    k = np.linspace(-0.2, 0.2, 5)
+    KX, KY = np.meshgrid(k, k, indexing="ij")
+    alpha, beta = inv_fn(KX, KY, 0.0, 0.0, 0.0, 16.0)
+    assert np.isfinite(alpha).all() and np.isfinite(beta).all()
+    assert alpha[2, 2] == 0 and beta[2, 2] == 0
+    # The limit is continuous with the neighbouring points
+    alpha_off, beta_off = inv_fn(KX + 1e-7, KY + 1e-7, 0.0, 0.0, 0.0, 16.0)
+    np.testing.assert_allclose(alpha, alpha_off, atol=1e-6)
+    np.testing.assert_allclose(beta, beta_off, atol=1e-6)

@@ -431,12 +431,15 @@ def _fIp_inv(kx, ky, delta_, xi_, chi_, Ek):  # Type I, with deflector
         f"(({_tij(21)}) * kx) + (({_tij(22)}) * ky) + (({_tij(23)}) * ({k2p_str}))"
     )
 
-    alpha = ne.evaluate(
-        f"-arccos(({arg1_str}) / ({kvac_str})) * ({arg2_str}) / sqrt(({kvac_str})**2 - ({arg1_str})**2)"
+    # arccos(u)/sqrt(1-u^2) -> 1 as u -> 1: take that limit on the analyser axis (and where rounding gives u > 1)
+    ratio_str = (
+        f"where(({kvac_str})**2 - ({arg1_str})**2 > 0, "
+        f"arccos(({arg1_str}) / ({kvac_str})) / sqrt(({kvac_str})**2 - ({arg1_str})**2), "
+        f"1 / ({kvac_str}))"
     )
-    beta = ne.evaluate(
-        f"-arccos(({arg1_str}) / ({kvac_str})) * ({arg3_str}) / sqrt(({kvac_str})**2 - ({arg1_str})**2)"
-    )
+
+    alpha = ne.evaluate(f"-({arg2_str}) * {ratio_str}")
+    beta = ne.evaluate(f"-({arg3_str}) * {ratio_str}")
 
     return alpha, beta
 
@@ -482,12 +485,15 @@ def _fIIp_inv(kx, ky, delta_, xi_, chi_, Ek):  # Type II, with deflector
         f"(({_tij(11)}) * kx) + (({_tij(12)}) * ky) + (({_tij(13)}) * ({k2p_str}))"
     )
 
-    alpha = ne.evaluate(
-        f"arccos(({arg1_str}) / ({kvac_str})) * ({arg2_str}) / sqrt(({kvac_str})**2 - ({arg1_str})**2) "
+    # arccos(u)/sqrt(1-u^2) -> 1 as u -> 1: take that limit on the analyser axis (and where rounding gives u > 1)
+    ratio_str = (
+        f"where(({kvac_str})**2 - ({arg1_str})**2 > 0, "
+        f"arccos(({arg1_str}) / ({kvac_str})) / sqrt(({kvac_str})**2 - ({arg1_str})**2), "
+        f"1 / ({kvac_str}))"
     )
-    beta = ne.evaluate(
-        f"-arccos(({arg1_str}) / ({kvac_str})) * ({arg3_str}) / sqrt(({kvac_str})**2 - ({arg1_str})**2) "
-    )
+
+    alpha = ne.evaluate(f"({arg2_str}) * {ratio_str} ")
+    beta = ne.evaluate(f"-({arg3_str}) * {ratio_str} ")
 
     return alpha, beta
 
@@ -1103,10 +1109,6 @@ def k_convert(
         interpolated_data = _convert_to_kz(
             interpolated_data, kz, wf, [np.min(Ek_new), np.max(Ek_new)]
         )
-
-    # Do a hack to remove some noise at the boundary which can give negative values, screwing up the plots
-    if da.min() <= 0:
-        interpolated_data = interpolated_data.where(interpolated_data > 0, 0)
 
     # Update the energy type in data attributes
     interpolated_data.metadata.analyser.scan.eV_type = "Binding Energy"
