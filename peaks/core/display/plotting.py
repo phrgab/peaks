@@ -897,7 +897,7 @@ def plot_kz_cut(
     Eb=0,
     polar_or_tilt=0,
     theta_par_range=(-15, 15),
-    V0=12,
+    V0=None,
     ax=None,
     label_cut=True,
     **kwargs,

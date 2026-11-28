@@ -657,7 +657,7 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
   - Eb: float (optional, default=0) — binding energy in eV
   - polar_or_tilt: float (optional, default=0) — offset angle along the slit direction in degrees
   - theta_par_range: tuple (optional, default=(-15,15)) — (start, stop) slit angle range in degrees
-  - V0: float (optional, default=12) — inner potential in eV
+  - V0: float (optional, default=None) — inner potential in eV (positive); None uses 12 eV with a warning
   - ax: matplotlib.axes.Axes (optional, default=None) — axes to draw on
   - label_cut: bool (optional, default=True) — annotate the cut with the photon energy
 - returns: None (adds the kz cut trajectory to the current or specified axes)
