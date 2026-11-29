@@ -13,9 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Interpolation at grid edges (e.g. in `k_convert`): no extrapolation, and spurious negative values, just below the first coordinate; points exactly on the first or last coordinate are no longer NaN ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - NaN on the analyser axis in the angle transformations for analysers with deflectors ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `sym_nfold` returned `inf` or wrongly scaled data when no part of the output grid was left uncovered (e.g. symmetrising a single quadrant) ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Changed
 
+- `sym_nfold` blends the rotated copies towards the edges of their measured range (new `feather` argument, default 0.1; 0 restores the hard edges), removing intensity steps where the number of overlapping copies changes ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `k_convert` no longer sets negative values to zero, and leaves regions outside the measured range as NaN ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Removed
