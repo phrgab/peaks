@@ -11,11 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Sign error in the Shirley background (`bgs("Shirley")`), which gave the wrong background ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Sign error in the Shirley background (`bgs("Shirley")`), which gave the wrong background ([PR#99](https://github.com/phrgab/peaks/pull/99))
 
 ### Changed
 
-- Default `max_iterations` for the Shirley background raised from 10 to 50 ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Default `max_iterations` for the Shirley background raised from 10 to 50 ([PR#99](https://github.com/phrgab/peaks/pull/99))
 
 ### Removed
 
