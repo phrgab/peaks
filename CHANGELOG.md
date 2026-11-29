@@ -9,16 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `fit_gold` takes the polynomial order of the EF correction as `EF_correction_order` (0–7); `EF_correction_type` is kept as a legacy alternative ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `fit_gold` takes the polynomial order of the EF correction as `EF_correction_order` (0–7); `EF_correction_type` is kept as a legacy alternative ([PR#97](https://github.com/phrgab/peaks/pull/97))
 
 ### Fixed
 
-- `fit_gold` now takes the sample temperature from the metadata (10 K with a warning if missing) instead of always assuming 10 K ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- Clear error for an unknown `EF_correction_type` in `fit_gold` ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `fit_gold` now takes the sample temperature from the metadata (10 K with a warning if missing) instead of always assuming 10 K ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- Clear error for an unknown `EF_correction_type` in `fit_gold` ([PR#97](https://github.com/phrgab/peaks/pull/97))
 
 ### Changed
 
-- `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
 
 ### Removed
 
