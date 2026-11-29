@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Default `max_iterations` for the Shirley background raised from 10 to 50 ([PR#99](https://github.com/phrgab/peaks/pull/99))
+- Shirley background defaults: `max_iterations` raised from 10 to 50 and `num_avg` from 1 to 3 ([PR#99](https://github.com/phrgab/peaks/pull/99))
 
 ### Removed
 

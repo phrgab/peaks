@@ -193,7 +193,7 @@ class LinearDosFermiModel(GaussianConvolvedFitModel):
         return lm_models.update_param_vals(pars, self.base_model_prefix, **kws)
 
 
-def _shirley_bg(data, num_avg=1, offset_start=0, offset_end=0, max_iterations=50):
+def _shirley_bg(data, num_avg=3, offset_start=0, offset_end=0, max_iterations=50):
     """Function to calculate the Shirley background of 1D data.
 
     Parameters
@@ -203,7 +203,7 @@ def _shirley_bg(data, num_avg=1, offset_start=0, offset_end=0, max_iterations=50
 
     num_avg : int, optional
         The number of points to consider when calculating the average value of the data start and end points. Useful for
-        noisy data. Defaults to 1.
+        noisy data. Defaults to 3.
 
     offset_start : float, optional
         The offset to subtract from the data start value. Useful when data range does not completely cover the start
