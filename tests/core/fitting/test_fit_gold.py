@@ -145,8 +145,12 @@ def test_fit_gold_EF_correction_order_matches_legacy_type():
     da = _gold_edge(n_angles=3)
     by_order = da.fit_gold(EF_correction_order=1).attrs["EF_correction"]
     assert set(by_order) == {"c0", "c1"}
-    assert da.fit_gold(EF_correction_type="linear").attrs["EF_correction"] == by_order
-    assert da.fit_gold("linear").attrs["EF_correction"] == by_order
+    with pytest.warns(FutureWarning, match="EF_correction_order"):
+        assert (
+            da.fit_gold(EF_correction_type="linear").attrs["EF_correction"] == by_order
+        )
+    with pytest.warns(FutureWarning, match="EF_correction_order"):
+        assert da.fit_gold("linear").attrs["EF_correction"] == by_order
     assert isinstance(da.fit_gold(EF_correction_order=0).attrs["EF_correction"], float)
 
 

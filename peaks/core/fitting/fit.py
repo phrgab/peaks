@@ -1,3 +1,5 @@
+import warnings
+
 import dask as da
 import dill
 import matplotlib.pyplot as plt
@@ -199,6 +201,9 @@ def fit_gold(data, EF_correction_order=4, EF_correction_type=None, **kwargs):
         Legacy alternative to ``EF_correction_order``; cannot be combined with it. Options are
         'poly4', 'poly3', 'quadratic', 'linear' and 'average', equivalent to orders 4, 3, 2, 1 and 0.
 
+        .. deprecated:: 0.6.1
+            Will be removed in a future release; use ``EF_correction_order`` instead.
+
     **kwargs : optional
         Additional keyword arguments to initialise paramaeter values. The (fixed) temperature ``T`` defaults
         to the sample temperature in the metadata, or 10 K with a warning if none is recorded.
@@ -238,6 +243,13 @@ def fit_gold(data, EF_correction_order=4, EF_correction_type=None, **kwargs):
     if isinstance(EF_correction_order, str):  # legacy positional fit_gold(data, "poly3")
         EF_correction_order, EF_correction_type = 4, EF_correction_order
     if EF_correction_type is not None:
+        # FutureWarning, as DeprecationWarning is hidden when called via the accessor
+        warnings.warn(
+            "EF_correction_type is deprecated and will be removed in a future release; "
+            "use EF_correction_order instead.",
+            FutureWarning,
+            stacklevel=2,
+        )
         # shortcut: an explicit EF_correction_order=4 is indistinguishable from the default
         if EF_correction_order != 4:
             raise ValueError(
