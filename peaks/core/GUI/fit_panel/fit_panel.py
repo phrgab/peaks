@@ -31,8 +31,13 @@ MODES = {
     "slice starts from its neighbour's fit, working outwards in both directions.",
     "Independent": "Every slice starts from the parameters in the table, set at the "
     "red line. Suits features that barely move; runs in parallel for lazy data.",
+    "Keyframes": "Set the parameters at a few slices (keyframes, dashed lines): editing "
+    "a value on another slice makes it a keyframe. Slices in between start from "
+    "interpolated values (dotted tracks) and are fitted independently. Bounds, Vary "
+    "and Expr are shared.",
 }
-SLICE_ROLES = {"Sequential": "start", "Independent": "preview"}
+SLICE_ROLES = {"Sequential": "start", "Independent": "preview"}  # Keyframes: dynamic
+KEYFRAME_PEN = dict(color=(238, 204, 17), width=1.5)
 CROP_HINTS = {
     "Box": "Drag the dashed box on the image, or the shaded range on the curve plot.",
     "Polygon": "Drag inside to move, drag an edge or corner; Shift-click an edge or "
@@ -92,7 +97,10 @@ def fit_panel(data, independent_var=None, backend=None):
     ``nan_policy = "omit"``). The tabs under
     **Fitting all slices** choose how the full fit treats the slices: *Sequential*
     starts at the red line and works outwards, each slice starting from its
-    neighbour's fit; *Independent* starts every slice from the table's parameters.
+    neighbour's fit; *Independent* starts every slice from the table's parameters;
+    *Keyframes* interpolates starting values between a few slices you set up
+    (editing a value on a slice makes it a keyframe) and fits every slice
+    independently, with the interpolated peak centres drawn as dotted tracks.
     **Fit all slices** runs the generated code in the panel and marks the fitted peak
     centres on the image, with the current slice's fit in green.
     """
@@ -178,6 +186,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.fermi_line = None
         self.fit_all = None  # result of the last Fit all
         self.overlay = []  # Fit all markers on the image
+        self.keyframes = {}  # slice index -> {parameter: value}
+        self.keyframe_items = []  # keyframe lines and tracks on the image
 
         self._init_UI()
         self._set_indep(self.indep)
@@ -225,9 +235,25 @@ class _FitPanel(QtWidgets.QMainWindow):
         mode_layout = QtWidgets.QVBoxLayout(self.mode_box)
         self.mode_tabs = QtWidgets.QTabWidget()
         for name, text in MODES.items():
-            page = QtWidgets.QLabel(text)
-            page.setWordWrap(True)
-            page.setMargin(6)
+            page = QtWidgets.QWidget()
+            page_layout = QtWidgets.QVBoxLayout(page)
+            page_layout.setContentsMargins(6, 6, 6, 6)
+            label = QtWidgets.QLabel(text)
+            label.setWordWrap(True)
+            page_layout.addWidget(label)
+            if name == "Keyframes":
+                row = QtWidgets.QHBoxLayout()
+                self.keyframe_list = QtWidgets.QListWidget()
+                self.keyframe_list.setFixedHeight(60)
+                row.addWidget(self.keyframe_list, stretch=1)
+                kf_buttons = QtWidgets.QVBoxLayout()
+                self.remove_keyframe_button = QtWidgets.QPushButton("Remove")
+                self.clear_keyframes_button = QtWidgets.QPushButton("Clear")
+                kf_buttons.addWidget(self.remove_keyframe_button)
+                kf_buttons.addWidget(self.clear_keyframes_button)
+                row.addLayout(kf_buttons)
+                page_layout.addLayout(row)
+            page_layout.addStretch()
             self.mode_tabs.addTab(page, name)
         mode_layout.addWidget(self.mode_tabs)
         self.fit_all_button = QtWidgets.QPushButton("Fit all slices")
@@ -243,7 +269,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.add_button = QtWidgets.QPushButton("Add")
         self.remove_button = QtWidgets.QPushButton("Remove")
         self.comp_list = QtWidgets.QListWidget()
-        self.comp_list.setFixedHeight(90)
+        self.comp_list.setFixedHeight(70)
         self.fermi_check = QtWidgets.QCheckBox("× Fermi function")
         self.conv_check = QtWidgets.QCheckBox("⊗ Gaussian resolution")
         comp_layout.addWidget(self.kind_combo, 0, 0)
@@ -290,6 +316,9 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.reset_crop_button.clicked.connect(self._reset_crop)
         self.crop_combo.currentTextChanged.connect(self._crop_mode_changed)
         self.mode_tabs.currentChanged.connect(self._mode_changed)
+        self.keyframe_list.itemClicked.connect(self._keyframe_clicked)
+        self.remove_keyframe_button.clicked.connect(self._remove_keyframe)
+        self.clear_keyframes_button.clicked.connect(self._clear_keyframes)
         self.fit_all_button.clicked.connect(self._fit_all)
         self.graphics_layout.scene().sigMouseClicked.connect(self._mouse_clicked)
         self.add_button.clicked.connect(lambda: self._add_component())
@@ -386,6 +415,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.fermi_line = None
         self.overlay = []
         self.fit_all = None
+        self.keyframes = {}  # slice indices refer to the old layout
+        self.keyframe_items = []
         self._make_component_items()
         if self.data.ndim == 2:
             self._crop_mode_changed()
@@ -411,6 +442,13 @@ class _FitPanel(QtWidgets.QMainWindow):
             self.updating = True
             self.slice_line.setValue(value)
             self.updating = False
+            if (
+                self._mode() == "Keyframes"
+                and self.keyframes
+                and self.params is not None
+            ):
+                for name, v in self._interpolated(self.slice_index).items():
+                    self.params[name].set(value=v)
         else:
             self.y = self.data.values
         self.data_curve.setData(self.x, self.y)
@@ -514,8 +552,115 @@ class _FitPanel(QtWidgets.QMainWindow):
     def _mode_changed(self):
         """Label the slice line with its role in the current mode."""
         if self.data.ndim == 2:
-            self.slice_line.label.setFormat(SLICE_ROLES[self._mode()])
             self._refresh()
+
+    # ##############################
+    # Keyframes
+    # ##############################
+    def _keyframe_names(self):
+        """Parameters with values per keyframe: those not set by an Expr."""
+        return [n for n in self._visible_params() if not self.params[n].expr]
+
+    def _interpolated(self, index):
+        """Parameter values at slice ``index``, interpolated between the keyframes."""
+        coord = self.data[self.other].values.astype(float)
+        order = sorted(self.keyframes, key=lambda i: coord[i])
+        positions = coord[order]
+        return {
+            name: float(
+                np.interp(
+                    coord[index], positions, [self.keyframes[i][name] for i in order]
+                )
+            )
+            for name in self._keyframe_names()
+            if all(name in self.keyframes[i] for i in order)
+        }
+
+    def _sync_keyframes(self):
+        """Store an edit on this slice as a keyframe (Keyframes mode only)."""
+        if self._mode() != "Keyframes" or self.params is None:
+            return
+        names = self._keyframe_names()
+        values = {n: float(self.params[n].value) for n in names}
+        for frame in self.keyframes.values():  # new parameters start the same everywhere
+            for name in names:
+                frame.setdefault(name, values[name])
+            for name in set(frame) - set(names):
+                del frame[name]
+        i = self.slice_index
+        if i not in self.keyframes:
+            interpolated = self._interpolated(i) if self.keyframes else {}
+            same = all(
+                np.isclose(values[n], interpolated.get(n, np.nan), rtol=1e-9, atol=1e-12)
+                for n in names
+            )
+            if self.keyframes and same:
+                return
+            if self.keyframes:
+                self.status.setText(f"Added a keyframe at {self.slice_label.text()}.")
+        self.keyframes[i] = values
+
+    def _update_keyframe_display(self):
+        """Keyframe list, lines and interpolated tracks; the slice line's label."""
+        for item in self.keyframe_items:
+            self.image_plot.removeItem(item)
+        self.keyframe_items = []
+        coord = self.data[self.other].values
+        keyframes = self._mode() == "Keyframes"
+        if keyframes:
+            role = "keyframe" if self.slice_index in self.keyframes else "interpolated"
+        else:
+            role = SLICE_ROLES[self._mode()]
+        self.slice_line.label.setFormat(role)
+        self.keyframe_list.blockSignals(True)
+        self.keyframe_list.clear()
+        order = sorted(self.keyframes, key=lambda i: coord[i])
+        step = abs(coord[1] - coord[0]) if len(coord) > 1 else 1
+        for i in order:
+            item = QtWidgets.QListWidgetItem(
+                f"{self.other} = {_fmt_close(coord[i], step / 4)}"
+            )
+            item.setData(QtCore.Qt.ItemDataRole.UserRole, i)
+            self.keyframe_list.addItem(item)
+            if i == self.slice_index:
+                item.setSelected(True)
+        self.keyframe_list.blockSignals(False)
+        if not keyframes or not self.keyframes:
+            return
+        pen = pg.mkPen(**KEYFRAME_PEN, style=QtCore.Qt.PenStyle.DashLine)
+        for i in order:
+            line = pg.InfiniteLine(coord[i], angle=0, movable=False, pen=pen)
+            self.image_plot.addItem(line, ignoreBounds=True)
+            self.keyframe_items.append(line)
+        positions = coord[order].astype(float)
+        for n, comp in enumerate(self.components):
+            name = f"{comp['prefix']}center"
+            if name not in self._keyframe_names():
+                continue
+            track = np.interp(coord, positions, [self.keyframes[i][name] for i in order])
+            curve = pg.PlotCurveItem(
+                track,
+                coord,
+                pen=pg.mkPen(
+                    COLOURS[n % len(COLOURS)], width=2, style=QtCore.Qt.PenStyle.DotLine
+                ),
+            )
+            self.image_plot.addItem(curve, ignoreBounds=True)
+            self.keyframe_items.append(curve)
+
+    def _keyframe_clicked(self, item):
+        self._restore_slice(item.data(QtCore.Qt.ItemDataRole.UserRole))
+
+    def _remove_keyframe(self):
+        item = self.keyframe_list.currentItem()
+        if item is not None and len(self.keyframes) > 1:
+            del self.keyframes[item.data(QtCore.Qt.ItemDataRole.UserRole)]
+            self._update_slice()  # show the values interpolated without it
+
+    def _clear_keyframes(self):
+        """Keep only the current slice's values, as the single keyframe."""
+        self.keyframes = {}
+        self._refresh()
 
     def _range_mask(self):
         if self._crop_mode() == "Polygon":
@@ -789,6 +934,9 @@ class _FitPanel(QtWidgets.QMainWindow):
             self.status.setText(f"Could not evaluate the model: {e}")
         finally:
             self.updating = False
+        if self.data.ndim == 2:
+            self._sync_keyframes()
+            self._update_keyframe_display()
         self._fill_table()
         self.code_text.setPlainText(self._code())
 
@@ -966,6 +1114,8 @@ class _FitPanel(QtWidgets.QMainWindow):
             classes.append("FermiFunctionModel")
         if self.conv_check.isChecked():
             classes.append("GaussianConvolvedFitModel")
+        if self.data.ndim == 2 and self._mode() == "Keyframes":
+            lines.append("from peaks.core.fitting.fit import keyframe_params")
         lines += [
             f"from peaks.core.fitting.models import {', '.join(classes)}",
             "",
@@ -1014,6 +1164,24 @@ class _FitPanel(QtWidgets.QMainWindow):
         call = f'fit_result = {data}.fit(model, params, independent_var="{self.indep}"'
         if self._mode() == "Independent":
             return lines + [call + ", sequential=False)"]
+        if self._mode() == "Keyframes":
+            step = abs(coord[1] - coord[0])
+            frames = [
+                f"    {_fmt_close(coord[i], step / 4)}: {{"
+                + ", ".join(
+                    f'"{n}": {_fmt(v) or 0}' for n, v in self.keyframes[i].items()
+                )
+                + "},"
+                for i in sorted(self.keyframes, key=lambda i: coord[i])
+            ]
+            return lines + [
+                f"data_to_fit = {data}",
+                "keyframes = {",
+                *frames,
+                "}",
+                f'params_per_slice = keyframe_params(params, keyframes, data_to_fit["{self.other}"])',
+                f'fit_result = data_to_fit.fit(model, params_per_slice, independent_var="{self.indep}")',
+            ]
         if self.slice_index in rows[:1]:
             return lines + [call + ")"]
         step = abs(coord[1] - coord[0])
@@ -1115,6 +1283,7 @@ class _FitPanel(QtWidgets.QMainWindow):
                 else None
             ),
             "crop_mode": self._crop_mode(),
+            "keyframes": [[int(i), dict(v)] for i, v in self.keyframes.items()],
             "polygon": (
                 [[float(v) for v in vs] for vs in self._roi().values()]
                 if self.data.ndim == 2
@@ -1133,6 +1302,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             ("polygon", lambda: self._restore_polygon(state)),
             ("range", lambda: self.range_region.setRegion(state["range"])),
             ("model", lambda: self._restore_model(state)),
+            ("keyframes", lambda: self._restore_keyframes(state["keyframes"])),
         ]
         qt_runtime.apply_state_steps(steps)
 
@@ -1152,6 +1322,11 @@ class _FitPanel(QtWidgets.QMainWindow):
     def _restore_slice(self, index):
         if self.data.ndim == 2:
             self.slice_index = min(index, self.data.sizes[self.other] - 1)
+            self._update_slice()
+
+    def _restore_keyframes(self, keyframes):
+        if self.data.ndim == 2 and keyframes:
+            self.keyframes = {int(i): dict(v) for i, v in keyframes}
             self._update_slice()
 
     def _restore_model(self, state):

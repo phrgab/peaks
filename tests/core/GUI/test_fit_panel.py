@@ -318,3 +318,67 @@ def test_polygon_crop(make_panel):
     other.set_state(state)
     assert other._crop_mode() == "Polygon"
     assert other.code_text.toPlainText() == code
+
+
+def test_keyframes(make_panel):
+    # A strongly dispersing band (kept away from 0, see test_polygon_crop)
+    theta = np.linspace(-10, 10, 401)
+    eV = np.linspace(0, -0.4, 41)
+    centres = 8 - 30 * eV**2 - 5 * eV  # curved: 8 at eV=0, 5.2 at -0.4
+    y = gaussian(theta[None], 1, centres[:, None], 0.2) + 0.1
+    data = xr.DataArray(
+        y, coords={"eV": eV, "theta_par": theta}, dims=("eV", "theta_par")
+    )
+    panel = make_panel(data)
+    panel._add_component("Constant")
+    panel._add_component("Gaussian")
+    panel._test_fit()
+    panel.mode_tabs.setCurrentIndex(list(fit_panel.MODES).index("Keyframes"))
+    assert list(panel.keyframes) == [0]  # the current slice is the first keyframe
+    assert panel.slice_line.label.format == "keyframe"
+
+    # Moving to another slice shows the interpolated (here: held) values
+    panel._restore_slice(40)
+    assert panel.slice_line.label.format == "interpolated"
+    assert panel.params["p0_center"].value == pytest.approx(centres[0], abs=1e-3)
+    assert list(panel.keyframes) == [0]
+
+    # Dragging the peak there makes it a keyframe
+    handle = panel.components[1]["items"][1]
+    handle.setPos(centres[40], handle.pos().y())
+    assert sorted(panel.keyframes) == [0, 40]
+    assert "Added a keyframe" in panel.status.text()
+    assert panel.keyframe_list.count() == 2
+    assert len(panel.keyframe_items) == 3  # two lines and the dotted track
+
+    # A slice in between starts half way; a test fit there adds a third keyframe
+    panel._restore_slice(20)
+    assert panel.params["p0_center"].value == pytest.approx(
+        (centres[0] + centres[40]) / 2, abs=1e-3
+    )
+    # The band is 6 widths away there: put the peak on it, then a test fit
+    handle.setPos(centres[20], handle.pos().y())
+    panel._test_fit()
+    assert sorted(panel.keyframes) == [0, 20, 40]
+    assert panel.keyframes[20]["p0_center"] == pytest.approx(centres[20], abs=1e-3)
+
+    code = panel.code_text.toPlainText()
+    assert "keyframe_params(params, keyframes" in code
+    result = run_code(panel, data)
+    np.testing.assert_allclose(result["p0_center"], centres, atol=1e-3)
+
+    panel._fit_all()
+    assert "0 failed" in panel.status.text()
+
+    # Remove a keyframe; the state round trip keeps them
+    panel.keyframe_list.setCurrentRow(1)
+    panel._remove_keyframe()
+    assert sorted(panel.keyframes) == [0, 40]
+    other = make_panel(data)
+    other.set_state(panel.get_state())
+    assert sorted(other.keyframes) == [0, 40]
+    assert other.code_text.toPlainText() == panel.code_text.toPlainText()
+
+    # Clear keeps the current slice's values as the only keyframe
+    panel._clear_keyframes()
+    assert list(panel.keyframes) == [panel.slice_index]
