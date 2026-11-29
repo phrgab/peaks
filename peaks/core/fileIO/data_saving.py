@@ -1,6 +1,5 @@
 """Functions to save data as a netCDF file."""
 
-import copy
 import json
 import os
 
@@ -9,6 +8,7 @@ import pint_xarray  # noqa: F401
 import xarray as xr
 
 from peaks.core.fileIO.base_data_classes.base_data_class import _spatial_map_chunks
+from peaks.core.utils.misc import dequantify
 
 
 def _serialise_attrs(attrs):
@@ -93,18 +93,14 @@ def _save_da(data, fpath):
     # Ensure the file path has the correct extension
     fpath = _enforce_extension(fpath, ".nc")
 
-    # Copy the original attributes of the data to reset them after saving
-    original_attrs = copy.deepcopy(data.attrs)
-
-    # Add a history entry for the data saving to the analysis_history
-    data.history.add(f"Data saved as a NetCDF file to {fpath}.")
+    # Add a history entry for the data saving to a copy (sharing the data), leaving the caller's data unchanged
+    data = data.history.assign(f"Data saved as a NetCDF file to {fpath}.")
 
     # Prepare the data to be saved by serialising the data attributes
     data.attrs.update(_serialise_attrs(data.attrs))
 
-    # Save the data and reset the attributes to their original state
-    data.pint.dequantify().to_netcdf(fpath)
-    data.attrs = original_attrs
+    # Save the data
+    dequantify(data).to_netcdf(fpath)
 
 
 def _save_dt(data, fpath):
@@ -120,9 +116,6 @@ def _save_dt(data, fpath):
     """
     # Ensure the file path has the correct extension
     fpath = _enforce_extension(fpath, ".zarr")
-
-    def _quantify_da_in_dt(data):
-        return data.pint.quantify()
 
     def _add_history_entry(da):
         da.history.add(f"Data saved as part of a DataTree Zarr file to {fpath}.")
@@ -147,6 +140,8 @@ def _save_dt(data, fpath):
         -------
         xarray.Dataset : The parsed data
         """
+        # Shallow copy, so the attrs written below do not reach the caller's DataTree
+        ds = ds.copy(deep=False)
         # Add history entries to the Dataset or DataArray as appropriate
         if "_analysis_history" in ds.attrs:
             ds = _add_history_entry(ds)
@@ -156,7 +151,7 @@ def _save_dt(data, fpath):
         ds = _serialise_da_in_dt(ds).map(_serialise_da_in_dt)
 
         # Dequantify the Dataset
-        ds = ds.pint.dequantify()
+        ds = dequantify(ds)
 
         # Store spatial maps in the chunks they are lazily loaded in (Zarr's default chunks
         # split the spectra), replacing any stored chunking they were loaded with
@@ -172,26 +167,8 @@ def _save_dt(data, fpath):
                 ds[name] = var
         return ds
 
-    # Iterate through the DataTree and store the original attributes of each node
-    original_attrs = []
-    for node in data.subtree:
-        if node.attrs:
-            original_attrs.append(copy.deepcopy(node.attrs))
-        else:
-            original_attrs.append({})
-
-    # Map over the DataTree to serialise the attributes and dequantify the DataArrays
-    data = data.map_over_datasets(_parse_nodes_in_dt)
-
-    # Save data as a zarr file
-    data.to_zarr(fpath)
-
-    # Reset the attributes of the data to their original state
-    for node, attrs in zip(data.subtree, original_attrs, strict=True):
-        node.attrs = attrs
-
-    # Re-quanitfy the data
-    data = data.map_over_datasets(_quantify_da_in_dt)
+    # Map over the DataTree to serialise the attributes and dequantify the DataArrays, and save as a zarr file
+    data.map_over_datasets(_parse_nodes_in_dt).to_zarr(fpath)
 
 
 def save(data, fpath):

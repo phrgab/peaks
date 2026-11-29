@@ -11,6 +11,7 @@ from scipy.ndimage import gaussian_filter
 from skimage.registration import phase_cross_correlation
 
 from peaks.core.fitting.models import _shirley_bg
+from peaks.core.metadata.base_metadata_models import _replace_model
 from peaks.core.metadata.metadata_methods import compare_metadata
 from peaks.core.process.fermi_level_correction import _flatten_EF
 from peaks.core.utils.datatree_utils import get_list_of_DataArrays_from_DataTree
@@ -20,7 +21,11 @@ from peaks.core.utils.interpolation import (
     _fast_bilinear_interpolate_rectilinear,
     _fast_linear_interpolate,
 )
-from peaks.core.utils.misc import analysis_warning, dequantify_quantify_wrapper
+from peaks.core.utils.misc import (
+    analysis_warning,
+    dequantify,
+    dequantify_quantify_wrapper,
+)
 
 ureg = pint_xarray.unit_registry
 
@@ -495,9 +500,6 @@ def smooth(data, **smoothing_kwargs):
     if len(smoothing_kwargs) == 0:
         raise Exception("Function requires axes to be smoothed over to be defined.")
 
-    # Copy the input data to prevent overwriting issues
-    smoothed_data = data.copy(deep=True)
-
     # Ensure units, getting from data axis if not passed and transforming to axis units if passed as a pint Quantity
     smoothing_kwargs_with_units = {}
     axis_units = {}
@@ -547,17 +549,11 @@ def smooth(data, **smoothing_kwargs):
                 dim
             )  # Remove this axis from smoothing_kwargs for consistency check later
 
-    # Extract the raw DataArray data
-    array = smoothed_data.data.magnitude
-
     # Apply gaussian convolution to raw DataArray data
-    array_sm = gaussian_filter(array, sigma)
+    array_sm = gaussian_filter(data.data.magnitude, sigma)
 
-    # Update DataArray with smoothed data
-    smoothed_data.data = array_sm
-    smoothed_data.data = (
-        array_sm * data.data.units
-    )  # re-apply the units to the smoothed data
+    # New DataArray with the smoothed data, re-applying the units (`array * units` would cast float32 to float64)
+    smoothed_data = data.copy(data=ureg.Quantity(array_sm, data.data.units))
 
     # Check that all supplied smoothing_kwargs are used, giving a warning if not (this occurs if an axis does not exist)
     if len(smoothing_kwargs) != 0:
@@ -801,8 +797,7 @@ def sym(data, flipped=False, fillna=True, **sym_kwarg):
         disp_sym = disp.sym(theta_par=3, flipped=True)
 
     """
-    # Copy the input data to prevent overwrite issues
-    sym_data = data.copy(deep=True)
+    sym_data = data
 
     # Check that more than one sym_kwarg has not been passed. If so, raise an error
     if len(sym_kwarg) > 1:  # Check only called with single axis kwarg
@@ -844,7 +839,7 @@ the coordinate range of the inputted DataArray"
     )
 
     # Flip the inputted DataArray by interpolating it onto the flipped axis
-    flipped_data = sym_data.pint.dequantify().interp({sym_axis: flipped_axis_xarray})
+    flipped_data = dequantify(sym_data).interp({sym_axis: flipped_axis_xarray})
     if hasattr(sym_data.data, "units"):
         flipped_data = flipped_data.pint.quantify(sym_data.data.units)
 
@@ -861,7 +856,8 @@ the coordinate range of the inputted DataArray"
 
     # If the full symmetrisation is requested
     else:
-        # Sum the original and flipped data
+        # Sum the original and flipped data, into a copy so the input is not overwritten
+        sym_data = sym_data.copy(deep=True)
         sym_data += flipped_data
         # Update the analysis history
         sym_data.history.add(f"Symmetrised data about {sym_kwarg}")
@@ -958,8 +954,7 @@ def sym_nfold(data, nfold, expand=True, fillna=True, **centre_kwargs):
     # Define lists to store rotated data, and coordinate limits
     rotated_data = []
 
-    # Copy the input data to prevent overwrite issues
-    data_to_be_symmetrised = data.copy(deep=True)
+    data_to_be_symmetrised = data
 
     # Perform the required rotations, determine coordinate limits of each rotated data
     for rotation in rotation_values:
@@ -990,9 +985,9 @@ def sym_nfold(data, nfold, expand=True, fillna=True, **centre_kwargs):
 
     # Interpolate rotated data onto extremal coordinate grid
     for i, entry in enumerate(rotated_data):
-        entry = entry.pint.dequantify()
+        entry = dequantify(entry)
         if i == 0 and not expand:  # No interp needed for the first array in this case
-            current_rotated_data = entry.pint.dequantify()
+            current_rotated_data = entry
         else:
             current_rotated_data = (
                 xr.apply_ufunc(
@@ -1032,10 +1027,7 @@ def sym_nfold(data, nfold, expand=True, fillna=True, **centre_kwargs):
         if fillna:
             current_rotated_data = current_rotated_data.fillna(0)
             current_NaN_counter = (
-                current_rotated_data.pint.dequantify().where(
-                    current_rotated_data == 0, -1
-                )
-                + 1
+                dequantify(current_rotated_data).where(current_rotated_data == 0, -1) + 1
             )  # 1 where a nan has been filled, as 0 elsewhere
             if i == 0:
                 NaN_counter = current_NaN_counter
@@ -1049,7 +1041,7 @@ def sym_nfold(data, nfold, expand=True, fillna=True, **centre_kwargs):
 
     # Remove sum_data analysis_history entry, and clear warning
     # (given during sum_data since analysis_history attrs will differ)
-    del sym_data._analysis_history.records[-1]
+    _replace_model(sym_data, "_analysis_history", lambda h: h.records.pop())
     clear_output()
 
     # Sort out naming and units
@@ -1116,8 +1108,7 @@ def degrid(data, width=0.1, height=0.1, cutoff=4):
     """
     # Ensure data is a 2D scan, if not raise an error
     if len(data.dims) == 2:
-        # Copy the input data to prevent overwrite issues
-        data_to_degrid = data.copy(deep=True)
+        data_to_degrid = data
     else:
         raise Exception("Inputted data must be a 2D scan.")
 
@@ -1183,8 +1174,11 @@ def degrid(data, width=0.1, height=0.1, cutoff=4):
 
     # Define degrid_data, and assign its contents to the inverse FFT of the original FFT of the data, multiplied by the
     # filter to remove intense high frequency Fourier components
-    degrid_data = data_to_degrid.copy(deep=True)
-    degrid_data.data = abs(ifft2(FFT * FFT_filter.data))
+    # The filtering works in double precision: keep float32 data as float32
+    dtype = np.result_type(data_to_degrid.dtype, np.float32)
+    degrid_data = data_to_degrid.copy(
+        data=abs(ifft2(FFT * FFT_filter.data)).astype(dtype, copy=False)
+    )
 
     # Update the analysis history
     degrid_data.history.add(
@@ -1302,8 +1296,7 @@ def _sum_or_subtract_data(data, _sum=True, quiet=False):
             "Data subtraction only accepts two DataArrays or a DataTree with two leaves."
         )
 
-    # Copy the first DataArray
-    data_0_data = data[0].copy(deep=True)
+    data_0_data = data[0]
 
     # Copy the attributes of the first DataArray
     data_0_attrs = data_0_data.attrs.copy()
@@ -1329,11 +1322,11 @@ def _sum_or_subtract_data(data, _sum=True, quiet=False):
     # Iterate through the rest of the inputted DataArrays and sum together
     for i in range(1, num_data):
         # Get current DataArray information
-        current_data = data[i].copy(deep=True)
+        current_data = data[i]
         current_name = current_data.metadata.scan.name
 
-        # Remove history from the current DataArray attributes
-        data_history.append(current_data.attrs.pop("_analysis_history", "NONE"))
+        # Store the history of the current DataArray
+        data_history.append(current_data.attrs.get("_analysis_history", "NONE"))
 
         # Ensure that the dimensions of the current DataArray match those of the first DataArray, raise an error if not
         if current_data.dims != data_0_data.dims:
@@ -1354,8 +1347,8 @@ def _sum_or_subtract_data(data, _sum=True, quiet=False):
                 )  # Store units before interpolation
                 current_data = current_data.interp({dim: data_0_data[dim]})
                 if original_units is not None:
-                    current_data.data = (
-                        current_data.data * original_units
+                    current_data.data = ureg.Quantity(
+                        current_data.data, original_units
                     )  # Restore units after interpolation
                 coords_warn_flag = True  # Update warning flag
                 # Display warning informing the user of the interpolation
@@ -1613,12 +1606,12 @@ def merge_data(data, dim="theta_par", sel=None, offsets=None, hv_match_rounding=
             "{dim} is not a valid dimension of the inputted data.".format(dim=dim)
         )
 
-    # Copy the input data to prevent overwriting issues, and perform the selection along dim defined by sel
+    # Perform the selection along dim defined by sel (a new object, so the coords changes below do not reach data)
     data_to_merge = []
     data_history = []
     for item in data:
         if isinstance(item, xr.core.dataarray.DataArray):
-            data_to_merge.append(item.copy(deep=True).sel({dim: sel}))
+            data_to_merge.append(item.sel({dim: sel}))
             if "_analysis_history" in item.attrs:
                 data_history.append(item.attrs["_analysis_history"])
             else:
@@ -1685,13 +1678,13 @@ def merge_data(data, dim="theta_par", sel=None, offsets=None, hv_match_rounding=
     for current_data in data_to_merge[1:]:
         if dim == "hv":
             merged_data = _join_two_hv_scans(
-                merged_data.pint.dequantify(),
-                current_data.pint.dequantify(),
+                dequantify(merged_data),
+                dequantify(current_data),
                 hv_match_rounding,
             ).pint.quantify()
         else:
             merged_data = _merge_two_DataArrays(
-                merged_data.pint.dequantify(), current_data.pint.dequantify(), dim
+                dequantify(merged_data), dequantify(current_data), dim
             ).pint.quantify()
         scan_name += " & " + current_data.metadata.scan.name
 
@@ -1754,10 +1747,6 @@ def _merge_two_DataArrays(DataArray1, DataArray2, dim):
         raise ValueError(
             "{dim} is not a valid dimension of the inputted data.".format(dim=dim)
         )
-
-    # Copy the input data to prevent overwriting issues
-    DataArray1 = DataArray1.copy(deep=True)
-    DataArray2 = DataArray2.copy(deep=True)
 
     # Determine overlap region of the two DataArrays
     overlap_limits = (
@@ -1832,7 +1821,7 @@ def _merge_two_DataArrays(DataArray1, DataArray2, dim):
     merged_data = _sum_or_subtract_data([DataArray1, DataArray2])
 
     # Remove sum_data analysis_history entry
-    del merged_data._analysis_history.records[-1]
+    _replace_model(merged_data, "_analysis_history", lambda h: h.records.pop())
 
     return merged_data
 
@@ -2517,7 +2506,7 @@ def flat_field_correction(data, reference, threshold=0.05, mask=None, fill=1):
         )
 
     # Bare values only: reference attrs would otherwise conflict with (and drop) the data's metadata on division
-    ref = reference.pint.dequantify().drop_attrs()
+    ref = dequantify(reference).drop_attrs()
     custom_mask = mask is not None
     if not custom_mask:
         # Percentile, not max: a few hot pixels would otherwise raise the threshold

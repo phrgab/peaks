@@ -3,7 +3,7 @@
 import numpy as np
 from scipy.ndimage import gaussian_gradient_magnitude
 
-from peaks.core.utils.misc import analysis_warning
+from peaks.core.utils.misc import analysis_warning, dequantify
 
 
 def deriv(data, dims):
@@ -44,8 +44,7 @@ def deriv(data, dims):
         disp_deriv = disp.smooth(eV=0.05).deriv('eV')
 
     """
-    # Copy the input data to prevent overwriting issues
-    deriv_data = data.copy(deep=True)
+    deriv_data = data
 
     # Ensure dims is of type list
     if not isinstance(dims, list):
@@ -327,8 +326,7 @@ def curvature(data, **parameter_kwargs):
                 "Function requires free parameters to be defined for both axes of the data."
             )
 
-    # Copy the input xarray to prevent overwriting issues
-    curv_data = data.copy(deep=True)
+    curv_data = data
 
     # Save the attributes as these get killed by the curvature analysis summation
     attributes = curv_data.attrs
@@ -340,11 +338,11 @@ def curvature(data, **parameter_kwargs):
     Cy = parameter_kwargs[dimy]
 
     # Determine various derivatives used in curvature analysis (0 and 1 in following notation represent dimx and dimy)
-    dx = curv_data.deriv(dimx).pint.dequantify()  # d/dx
-    d2x = curv_data.deriv([dimx, dimx]).pint.dequantify()  # d^2/dx^2
-    dy = curv_data.deriv(dimy).pint.dequantify()  # d/dy
-    d2y = curv_data.deriv([dimy, dimy]).pint.dequantify()  # d^2/dy^2
-    dxdy = curv_data.deriv([dimx, dimy]).pint.dequantify()  # d^2/dxdy
+    dx = dequantify(curv_data.deriv(dimx))  # d/dx
+    d2x = dequantify(curv_data.deriv([dimx, dimx]))  # d^2/dx^2
+    dy = dequantify(curv_data.deriv(dimy))  # d/dy
+    d2y = dequantify(curv_data.deriv([dimy, dimy]))  # d^2/dy^2
+    dxdy = dequantify(curv_data.deriv([dimx, dimy]))  # d^2/dxdy
 
     # Perform 2D curvature analysis
     curv_data = (

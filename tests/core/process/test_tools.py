@@ -204,6 +204,9 @@ class TestSmooth:
         result = disp.smooth(eV=0.2)
         assert float(result.std("eV").mean()) < float(disp.std("eV").mean())
 
+    def test_smooth_keeps_float32(self, disp):
+        assert disp.astype("float32").smooth(eV=0.2).dtype == np.float32
+
     def test_smooth_preserves_shape(self, disp):
         result = disp.smooth(eV=0.2, theta_par=0.5)
         assert disp.shape == result.shape
@@ -407,6 +410,7 @@ class TestDegrid:
         error_original = float(np.mean(((gridded_da.values - disp) ** 2)))
         error_degridded = float(np.mean(((result.values - disp) ** 2)))
         assert float(error_degridded) < float(error_original)
+        assert gridded_da.astype("float32").degrid().dtype == np.float32
 
     def test_degrid_rejects_non_2D_data(self):
         da = _simulate_fake_scan(np.ones((10,)), dims=("eV",))

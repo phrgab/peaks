@@ -1,6 +1,5 @@
 """Helper functions for acting on metadata."""
 
-import copy
 import inspect
 from datetime import datetime
 from pprint import pprint
@@ -12,6 +11,7 @@ from IPython.display import display
 from pydantic import BaseModel, ConfigDict, Field
 
 from peaks import __version__
+from peaks.core.metadata.base_metadata_models import _replace_model
 
 
 class AnalysisHistoryRecord(BaseModel):
@@ -58,7 +58,9 @@ def _update_hist(data, record_text, fn_name=None, update_in_place=True):
         function will be attempted to be automatically parsed.
 
     update_in_place : bool, optional
-        If True, updates the analysis history metadata in place. Defaults to True.
+        If True, updates the analysis history metadata of `data` itself. Defaults to True. Either way the
+        history model is replaced by an updated copy, so other arrays that share it (e.g. slices of `data` or
+        the array it was derived from) are not changed.
 
 
     Returns
@@ -96,14 +98,11 @@ def _update_hist(data, record_text, fn_name=None, update_in_place=True):
             _update_hist(data, 'Data incremented by 1', fn_name='add_one', update_in_place=True)
             return data
     """
-    # Get current analysis history metadata list, creating if it doesn't exist
+    # A shallow copy shares the data but gets its own attrs dict
+    if not update_in_place:
+        data = data.copy(deep=False)
     if "_analysis_history" not in data.attrs:
         data.attrs["_analysis_history"] = AnalysisHistoryRecordCollection()
-    analysis_history = data.attrs.get("_analysis_history")
-
-    # If updating in place, modify the existing history list, otherwise make a deep copy to avoid in-place modification
-    if not update_in_place:
-        analysis_history = copy.deepcopy(analysis_history)
 
     # If not provided, try to automatically parse the function name of the caller
     if fn_name is None:
@@ -120,12 +119,13 @@ def _update_hist(data, record_text, fn_name=None, update_in_place=True):
         "function name": fn_name,
     }
 
-    analysis_history.add_record(new_record)
+    # Copy-on-write, so objects sharing the history model (slices, results) are not changed
+    _replace_model(
+        data, "_analysis_history", lambda history: history.add_record(new_record)
+    )
 
     if not update_in_place:
-        # Return the DataArray with the updated analysis history metadata,
-        # using assign_attrs to avoid in-place modification
-        return data.assign_attrs(_analysis_history=analysis_history)
+        return data
 
 
 def update_history_decorator(record_text):

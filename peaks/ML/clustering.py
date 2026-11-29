@@ -268,9 +268,6 @@ def clusters_explore(
         # Default range of number of clusters to test
         cluster_range = range(1, 7)
 
-    # Prevent unwanted overwriting of original data
-    data = data.copy(deep=True)
-
     # Represent spatial mapping data as a tabular pandas dataframe
     df = data.ML_pre_proc(
         extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
@@ -435,9 +432,6 @@ def clusters(
         cluster_map2, cluster_disps2 = SM.clusters(num_clusters=3, use_PCA=False, extract='MDC', E=73.42, dE=0.02)
 
     """
-    # Prevent unwanted overwriting of original data
-    data = data.copy(deep=True)
-
     # Represent spatial mapping data as a tabular pandas dataframe
     df = data.ML_pre_proc(
         extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
@@ -689,9 +683,6 @@ def PCA_explore(
     if PCs_range is None:
         # Default range of principal components to test
         PCs_range = range(1, 6)
-
-    # Prevent unwanted overwriting of original data
-    data = data.copy(deep=True)
 
     # Represent spatial mapping data as a tabular pandas dataframes
     df = data.ML_pre_proc(

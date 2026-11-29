@@ -10,6 +10,7 @@ import xarray as xr
 from pydantic import BaseModel
 
 from peaks.core.fileIO.base_data_classes.base_data_class import BaseDataLoader
+from peaks.core.metadata.base_metadata_models import _replace_model
 from peaks.core.utils.datatree_utils import _map_over_dt_containing_single_das
 
 ureg = pint_xarray.unit_registry
@@ -335,10 +336,8 @@ class Metadata:
 
 
         """
-        if norm_values is None:
-            norm_values = {}
         # Update the normal emission angles with any additional kwargs
-        norm_values.update(kwargs)
+        norm_values = {**(norm_values or {}), **kwargs}
 
         # Get relevant loader class
         loc = self._obj.metadata.scan.loc
@@ -358,12 +357,24 @@ class Metadata:
 
         return normal_emission
 
-    def assign_normal_emission(self, norm_values, **kwargs):
+    def _assign(self, setter, *args, **kwargs):
+        """Return a copy of the data (sharing the data array) with the ``setter`` method applied to it."""
+        new = self._obj.copy(deep=False)
+        getattr(new.metadata, setter)(*args, **kwargs)
+        return new
+
+    def assign_normal_emission(self, norm_values=None, **kwargs):
         """Return a copy of the data with the normal emission angles applied.
 
-        .. note:: Not yet implemented; raises :class:`NotImplementedError`.
+        Non-mutating version of :meth:`set_normal_emission`, taking the same arguments. The returned
+        :class:`xarray.DataArray` shares the data with the original, which is left unchanged.
+
+        Returns
+        -------
+        xarray.DataArray
+            The data with the updated normal emission angles.
         """
-        raise NotImplementedError("This method is not yet implemented.")
+        return self._assign("set_normal_emission", norm_values, **kwargs)
 
     def set_normal_emission_like(self, da):
         """Set the normal emission angles for the scan to match another scan.
@@ -372,11 +383,33 @@ class Metadata:
         ----------
         da : xarray.DataArray
             The data array to match the normal emission angles to.
+
+        See Also
+        --------
+        assign_normal_emission_like : Non-mutating version, returning a copy of the data.
         """
         # Get any set reference data in da
         current_reference_data = self._get_normal_emission_dict(da)
         # Apply the new reference data to the current dataarray
         self._apply_normal_emission(self._obj, current_reference_data)
+
+    def assign_normal_emission_like(self, da):
+        """Return a copy of the data with the normal emission angles set to match another scan.
+
+        Non-mutating version of :meth:`set_normal_emission_like`. The returned :class:`xarray.DataArray` shares
+        the data with the original, which is left unchanged.
+
+        Parameters
+        ----------
+        da : xarray.DataArray
+            The data array to match the normal emission angles to.
+
+        Returns
+        -------
+        xarray.DataArray
+            The data with the updated normal emission angles.
+        """
+        return self._assign("set_normal_emission_like", da)
 
     @staticmethod
     def _apply_normal_emission(da, normal_emission_dict):
@@ -398,12 +431,15 @@ class Metadata:
             # Apply the new reference data to the current dataarray
             da.metadata.manipulator(normal_emission_data)
             # Patch the analysis history
-            current_history = da._analysis_history.records[-1].record
-            new_history = current_history.replace(
+            new_history = da._analysis_history.records[-1].record.replace(
                 "were manually updated from a dictionary",
                 f"were set to match the reference values from scan {scan_name}",
             )
-            da._analysis_history.records[-1].record = new_history
+            _replace_model(
+                da,
+                "_analysis_history",
+                lambda h: setattr(h.records[-1], "record", new_history),
+            )
 
     @staticmethod
     def _get_normal_emission_dict(da):
@@ -449,6 +485,10 @@ class Metadata:
         -------
          None
              Adds the Fermi level correction to the data attributes.
+
+        See Also
+        --------
+        assign_EF_correction : Non-mutating version, returning a copy of the data.
         """
         # Do some checks on the EF_correction format
         if isinstance(EF_correction, xr.Dataset):
@@ -493,6 +533,10 @@ class Metadata:
         -------
         None
             Adds the Fermi level correction to the data attributes.
+
+        See Also
+        --------
+        assign_EF_correction_like : Non-mutating version, returning a copy of the data.
         """
         EF_correction = copy.deepcopy(da_to_set_like.metadata.get_EF_correction())
         self._obj.metadata.calibration.set(
@@ -503,6 +547,37 @@ class Metadata:
         self._obj.history.add(
             f"EF_correction set to {EF_correction} to match scan `{da_to_set_like.name}`."
         )
+
+    def assign_EF_correction(self, EF_correction):
+        """Return a copy of the data with the Fermi level correction set.
+
+        Non-mutating version of :meth:`set_EF_correction`, taking the same arguments. The returned
+        :class:`xarray.DataArray` shares the data with the original, which is left unchanged.
+
+        Returns
+        -------
+        xarray.DataArray
+            The data with the Fermi level correction set.
+        """
+        return self._assign("set_EF_correction", EF_correction)
+
+    def assign_EF_correction_like(self, da_to_set_like):
+        """Return a copy of the data with the Fermi level correction set to match another DataArray.
+
+        Non-mutating version of :meth:`set_EF_correction_like`. The returned :class:`xarray.DataArray` shares the
+        data with the original, which is left unchanged.
+
+        Parameters
+        ----------
+        da_to_set_like : xarray.DataArray
+            DataArray to copy the Fermi level correction from.
+
+        Returns
+        -------
+        xarray.DataArray
+            The data with the Fermi level correction set.
+        """
+        return self._assign("set_EF_correction_like", da_to_set_like)
 
     def get_EF_correction(self):
         """Get the Fermi level correction for a :class:`xarray.DataArray`.
@@ -659,8 +734,23 @@ class MetadataItem:
         else:
             self.set(name, value)
 
+    def _edit(self, edit):
+        """Apply ``edit`` to a copy of this item and rebind the copy on ``self._obj`` only (copy-on-write)."""
+        group, *rest = self._path.split(".")
+
+        def resolve(root):
+            for part in rest:
+                root = root[part] if isinstance(root, dict) else getattr(root, part)
+            return root
+
+        model = _replace_model(self._obj, f"_{group}", lambda m: edit(resolve(m)))
+        self._data = resolve(model)
+
     def set(self, name, value, add_history=True):
         """Set the value of a metadata attribute with optional history logging.
+
+        The metadata model is replaced by an updated copy on this array only, so arrays that share it (slices,
+        results of operations, or the array this one was derived from) are not changed.
 
         Parameters
         ----------
@@ -675,43 +765,35 @@ class MetadataItem:
         data = self._data
         full_path = f"{self._path}.{name}" if self._path else name
         if isinstance(data, BaseModel):
-            if hasattr(data, name):
-                current_value = getattr(data, name)
-                if isinstance(current_value, pint.Quantity) and not isinstance(
-                    value, pint.Quantity
-                ):
-                    new_value = value * current_value.units
-                else:
-                    new_value = value
-                setattr(data, name, new_value)
-                if add_history:
-                    self._obj.history.add(
-                        f"Metadata attribute '{full_path}' was manually set to {new_value}",
-                        ".metadata",
-                    )
-            else:
+            if not hasattr(data, name):
                 raise AttributeError(
                     f"'{data.__class__.__name__}' object has no attribute '{name}'"
                 )
+            current_value = getattr(data, name)
         elif isinstance(data, dict):
             current_value = data.get(name)
-            if isinstance(current_value, pint.Quantity) and not isinstance(
-                value, pint.Quantity
-            ):
-                new_value = value * current_value.units
-            else:
-                new_value = value
-            data[name] = new_value
-            if add_history:
-                self._obj.history.add(
-                    f"Metadata attribute '{full_path}' was manually set to {new_value}",
-                    ".metadata",
-                )
         else:
             raise AttributeError(f"Cannot set attribute '{name}' on type {type(data)}")
+        if isinstance(current_value, pint.Quantity) and not isinstance(
+            value, pint.Quantity
+        ):
+            new_value = value * current_value.units
+        else:
+            new_value = value
+        if isinstance(data, BaseModel):
+            self._edit(lambda d: setattr(d, name, new_value))
+        else:
+            self._edit(lambda d: d.__setitem__(name, new_value))
+        if add_history:
+            self._obj.history.add(
+                f"Metadata attribute '{full_path}' was manually set to {new_value}",
+                ".metadata",
+            )
 
     def __call__(self, value=None):
         """Update the underlying metadata model or dict from a dictionary.
+
+        The metadata model is replaced by an updated copy on this array only (see :meth:`set`).
 
         Parameters
         ----------
@@ -729,14 +811,14 @@ class MetadataItem:
             path = self._path
             if isinstance(data, BaseModel):
                 if isinstance(value, dict):
-                    self._update_model(data, value, path)
+                    self._edit(lambda d: self._update_model(d, value, path))
                 else:
                     raise ValueError(
                         "Value must be a dictionary to update the pydantic model."
                     )
             elif isinstance(data, dict):
                 if isinstance(value, dict):
-                    self._update_dict(data, value, path)
+                    self._edit(lambda d: self._update_dict(d, value, path))
                 else:
                     raise ValueError("Value must be a dictionary to update the dict.")
             else:

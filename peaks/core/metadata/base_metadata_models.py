@@ -1,3 +1,4 @@
+import copy
 from typing import Optional, Union
 
 import numpy as np
@@ -8,6 +9,33 @@ from pydantic_core import core_schema
 
 # Define the appropriate unit registry
 ureg = pint_xarray.unit_registry
+
+
+def _replace_model(obj, key, edit):
+    """Replace the metadata model ``obj.attrs[key]`` with an edited copy (copy-on-write).
+
+    xarray gives every derived object its own ``attrs`` dict but shares the models inside it, so metadata
+    must never be mutated in place: this copies the model, applies ``edit`` to the copy and rebinds the
+    copy in ``obj``'s own ``attrs``, leaving every other object that holds the original unchanged.
+
+    Parameters
+    ----------
+    obj : xarray.DataArray or xarray.Dataset
+        Object whose own ``attrs`` entry is replaced.
+    key : str
+        The ``attrs`` key of the model, e.g. ``"_calibration"``.
+    edit : callable
+        Called with the copied model; edits it in place.
+
+    Returns
+    -------
+    pydantic.BaseModel
+        The new model now stored in ``obj.attrs[key]``.
+    """
+    model = copy.deepcopy(obj.attrs[key])
+    edit(model)
+    obj.attrs[key] = model
+    return model
 
 
 class Quantity(pint.Quantity):

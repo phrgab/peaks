@@ -28,10 +28,12 @@ def test_get_wf_estimates_missing_hv(EF, hv_expected):
     da.attrs["_photon"] = PhotonMetadataModel()
     da.attrs["_calibration"] = ARPESCalibrationModel(EF_correction=EF)
 
-    wf = _get_wf(da)
+    out = _add_estimated_hv(da)
+    wf = _get_wf(out)
 
     assert wf == pytest.approx(hv_expected - EF)
-    assert da.metadata.photon.hv.to("eV").magnitude == pytest.approx(hv_expected)
+    assert out.metadata.photon.hv.to("eV").magnitude == pytest.approx(hv_expected)
+    assert da.metadata.photon.hv is None  # the input is not changed
 
 
 def test_add_estimated_hv_keeps_existing_hv():
@@ -44,8 +46,7 @@ def test_add_estimated_hv_keeps_existing_hv():
     da.attrs["_photon"] = PhotonMetadataModel(hv=21.2 * ureg.eV)
     da.attrs["_calibration"] = ARPESCalibrationModel(EF_correction=16.8)
 
-    _add_estimated_hv(da)
-
+    assert _add_estimated_hv(da) is da
     assert da.metadata.photon.hv.to("eV").magnitude == pytest.approx(21.2)
     assert _get_wf(da) == pytest.approx(21.2 - 16.8)
 

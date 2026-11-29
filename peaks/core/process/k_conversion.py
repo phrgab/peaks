@@ -13,6 +13,8 @@ from tqdm.auto import tqdm
 
 from peaks.core.fileIO.base_data_classes.base_data_class import BaseDataLoader
 from peaks.core.process.fermi_level_correction import (
+    _add_estimated_EF,
+    _add_estimated_hv,
     _get_BE_scale,
     _get_E_shift_at_theta_par,
     _get_wf,
@@ -27,7 +29,7 @@ from peaks.core.utils.interpolation import (
     _is_linearly_spaced,
     _result_dtype,
 )
-from peaks.core.utils.misc import analysis_warning
+from peaks.core.utils.misc import analysis_warning, dequantify
 
 ureg = pint_xarray.unit_registry
 
@@ -694,7 +696,7 @@ def _interpolate_3d_in_slabs(
 
     if mean_over_eV:
         with np.errstate(invalid="ignore"):  # 0/0 -> NaN where no energy is in range
-            result = (total / count).astype(dtype)
+            result = (total / count).astype(dtype, copy=False)
     return result
 
 
@@ -923,7 +925,8 @@ def k_convert(
         leave=not quiet,
     )
 
-    # Get relevant energy scale information
+    # Get relevant energy scale information, estimating EF and hv if not set
+    da = _add_estimated_hv(_add_estimated_EF(da))
     wf = _get_wf(da)  # Work fn, array if hv scan else single value
     if "hv" in da.dims:
         hv = da.hv.data
@@ -1348,7 +1351,7 @@ def _convert_to_kz(da, kz, wf, Ek_range):
             true_hv,
             da.eV.data,
             k_along_slit,
-            da.pint.dequantify(),
+            dequantify(da),
             kwargs={
                 "k_perp_slit": k_perp_slit,
                 "V0": V0,

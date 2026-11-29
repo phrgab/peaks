@@ -3,6 +3,7 @@ import types
 import warnings
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pint
 import pytest
 import xarray as xr
@@ -10,6 +11,7 @@ import xarray as xr
 from peaks.core.utils.misc import (
     _in_marimo,
     analysis_warning,
+    dequantify,
     dequantify_quantify_wrapper,
     format_colored_dict,
     silence_unit_warnings,
@@ -174,3 +176,30 @@ class TestSilenceUnitWarnings:
 
         user_warnings = [w for w in captured if issubclass(w.category, UserWarning)]
         assert len(user_warnings) == 1
+
+
+@pytest.mark.parametrize("as_dataset", [False, True])
+def test_dequantify_matches_pint_without_copying(as_dataset):
+    da = xr.DataArray(
+        np.arange(12.0).reshape(3, 4),
+        dims=("eV", "k"),
+        coords={"eV": [1.0, 2, 3], "k": np.arange(4.0), "aux": ("k", np.arange(4.0))},
+        attrs={"units": "count", "note": "x"},
+        name="spectrum",
+    )
+    da.eV.attrs["units"] = "eV"
+    da.aux.attrs["units"] = "m"
+    q = da.pint.quantify()
+    if as_dataset:
+        q = q.to_dataset()
+
+    out = dequantify(q)
+
+    assert out.identical(q.pint.dequantify())
+    values = out["spectrum"] if as_dataset else out
+    assert np.shares_memory(
+        values.data, (q["spectrum"] if as_dataset else q).data.magnitude
+    )
+    out.eV.attrs["x"] = 1
+    out.attrs["y"] = 1
+    assert "x" not in q.eV.attrs and "y" not in q.attrs

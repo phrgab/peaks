@@ -2,6 +2,8 @@
 
 import xarray as xr
 
+from peaks.core.utils.misc import dequantify
+
 
 def disp(data, primary_dim=None, exclude_from_centering="eV", backend=None):
     """GUI data viewer for 2D, 3D, or 4D data. Click on the Help menu of the GUI to see keyboard shortcuts.
@@ -171,7 +173,7 @@ def disp(data, primary_dim=None, exclude_from_centering="eV", backend=None):
             from peaks.core.GUI.disp_panels.disp_3d import _disp_3d
 
             return _disp_3d(
-                data.pint.dequantify(),
+                dequantify(data),
                 primary_dim=primary_dim,
                 exclude_from_centering=exclude_from_centering,
                 backend=backend,
@@ -179,9 +181,7 @@ def disp(data, primary_dim=None, exclude_from_centering="eV", backend=None):
         elif ndim == 4:
             from peaks.core.GUI.disp_panels.disp_4d import _disp_4d
 
-            return _disp_4d(
-                data.pint.dequantify(), primary_dim=primary_dim, backend=backend
-            )
+            return _disp_4d(dequantify(data), primary_dim=primary_dim, backend=backend)
         else:
             raise ValueError(
                 "Number of dimensions not supported for interactive display. "

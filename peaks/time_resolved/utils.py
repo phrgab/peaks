@@ -62,7 +62,7 @@ def _set_t0(da, t0, delay_line_no_trips=2, assign=True):
 
     if assign:  # Assign rather than update in place
         # Make new da with updated delay dim
-        new_da = da.copy(deep=True).assign_coords(
+        new_da = da.assign_coords(
             {"t": delay_time.pint.dequantify(), "delay_pos": ("t", delay_position.data)}
         )
         new_da.t.attrs["units"] = delay_time.data.units

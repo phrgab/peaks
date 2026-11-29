@@ -793,13 +793,13 @@ def mask_data(data, ROI, return_integrated=True):
         ROI_path.append((ROI[dims[0]][i], ROI[dims[1]][i]))
     p = Path(ROI_path)  # Make a polygon defining the ROI
 
-    # Restrict the data cube down to the minimum possible size (making this a copy to avoid overwriting problems)
+    # Restrict the data cube down to the minimum possible size
     data_bounded = data.sel(
         {
             dims[0]: slice(min(ROI[dims[0]]), max(ROI[dims[0]])),
             dims[1]: slice(min(ROI[dims[1]]), max(ROI[dims[1]])),
         }
-    ).copy(deep=True)
+    )
 
     # Broadcast coordinate data
     b, dim0 = xr.broadcast(data_bounded, data_bounded[dims[0]])
@@ -898,8 +898,7 @@ def disp_from_hv(da, hv):
     del hv_scan["hv"]
     del hv_scan["KE_delta"]
 
-    # Update the hv attribute, on a copy as the selection shares its metadata with the hv scan
-    hv_scan.attrs["_photon"] = copy.deepcopy(hv_scan.attrs["_photon"])
+    # Update the hv attribute (copy-on-write, so the hv scan the selection came from is not changed)
     hv_scan.metadata.photon.set("hv", float(hv), add_history=False)
 
     # Update analysis history

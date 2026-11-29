@@ -43,9 +43,6 @@ def SM_PCA(data, PCs=10):
         reconstructed_SM2 = SM.SM_PCA(PCs=30)
 
     """
-    # Prevent unwanted overwriting of original data
-    data = data.copy(deep=True)
-
     # Represent spatial mapping data as a tabular pandas DataFrame
     df = data.ML_pre_proc(extract="dispersion", scale=False)
 

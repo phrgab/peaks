@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `.metadata.assign_EF_correction(_like)` and `.metadata.assign_normal_emission(_like)`: non-mutating versions of the `set_*` methods, returning a copy that shares the data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+
 ### Fixed
 
 - `k_convert` crashing on data with no photon energy in the metadata ([PR#100](https://github.com/phrgab/peaks/pull/100))
@@ -19,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Analysis warnings printing only an object repr outside notebooks ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Lazily loaded ARPES data being promoted to float64 rather than staying float32 as when loaded eagerly ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - `disp_from_hv` and `estimate_EF` overwriting the photon energies in the metadata of the hv scan they were called on ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- Metadata and history changes (`.metadata` setters, `set_EF_correction`, `set_normal_emission`, `history.add`, `tr.set_t0`, `save`) made on a slice, a result or a DataTree built from an array also changing that array ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `estimate_EF` (and so `k_convert`) reading a lazily loaded hv scan from file once per photon energy ([PR#100](https://github.com/phrgab/peaks/pull/100))
 
 ### Changed
@@ -27,8 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Guidance on choosing the `curvature` free parameters in its docstring ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Interpolation-based tools (`k_convert`, `rotate`, `sym_nfold`, `radial_cuts`, `extract_cut`) return float32 for float32 data rather than promoting to float64, halving the output size ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Small updates to tutorials ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- `smooth` and `degrid` return float32 for float32 data rather than promoting to float64 ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `k_convert` of Fermi maps and hv scans works out the new grid in slabs, greatly reducing memory use ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `k_convert`, `DOS`, `tot` and `estimate_EF` no longer make full-size copies of the input data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `k_convert`, `DOS`, `tot`, `estimate_EF`, `MDC`/`EDC`/`DC`, `radial_cuts`, `extract_cut`, `mask_data`, `smooth`, `sym`, `sym_nfold`, `rotate`, `degrid`, `deriv`, `curvature`, `sum_data`, `merge_data`, `fit`, `save`, `disp` and `iplot` make fewer or no full-size copies of the input data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - Lazily loaded spatial maps (and those saved in a DataTree) are chunked only along the spatial dimensions (~64 MiB chunks of whole spectra), making `tot`, `DOS` and `MDC` faster and lazy `k_convert` use less memory ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Removed

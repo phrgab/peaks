@@ -2,6 +2,7 @@
 
 import contextlib
 import html
+import itertools
 import re
 import sys
 import time
@@ -11,6 +12,8 @@ from typing import Literal
 import xarray as xr
 from dask.callbacks import Callback
 from IPython.display import Javascript, Markdown, display
+from pint_xarray import conversion
+from pint_xarray.accessors import units_to_str_or_none
 from termcolor import colored
 from tqdm.auto import tqdm
 
@@ -91,12 +94,48 @@ def analysis_warning(text, warn_type="info", title="Analysis info", quiet=False)
             )
 
 
+def dequantify(obj):
+    """Return ``obj.pint.dequantify()`` without copying the data.
+
+    pint-xarray's own ``dequantify`` ends with a deep ``obj.copy()``, a full copy of the data. This runs the same
+    steps but writes the ``units`` attributes onto the already-new object from the earlier steps instead. The
+    result shares the data with ``obj`` (do not modify it in place) and has its own ``attrs`` dicts; metadata
+    models in them may be shared, which is safe as peaks only ever replaces those, never mutates them.
+
+    Parameters
+    ----------
+    obj : xarray.DataArray or xarray.Dataset
+        The data to strip the units from.
+
+    Returns
+    -------
+    xarray.DataArray or xarray.Dataset
+        The data without pint units, with ``units`` attributes as from ``obj.pint.dequantify()``.
+    """
+    units = conversion.extract_unit_attributes(obj)
+    units.update(conversion.extract_units(obj))
+    units = units_to_str_or_none(units, None)
+    out = conversion.strip_unit_attributes(conversion.strip_units(obj))
+    if isinstance(out, xr.DataArray):
+        variables = itertools.chain([(out.name, out)], out.coords.items())
+    else:
+        variables = out.variables.items()
+    for name, var in variables:
+        if units.get(name) is not None:
+            var.attrs["units"] = units[name]
+    return out
+
+
 def dequantify_quantify_wrapper(func):
-    """Decorator stripping pint units of first arg before calling ``func`` and re-appling them."""
+    """Decorator stripping pint units of first arg before calling ``func`` and re-appling them.
+
+    The units are stripped without copying the data (see :func:`dequantify`), so ``func`` must not modify its
+    first argument's data in place.
+    """
 
     def wrapper(*args, **kwargs):
         # Apply dequantify to the first argument
-        args = (args[0].pint.dequantify(),) + args[1:]
+        args = (dequantify(args[0]),) + args[1:]
 
         # Call the original function
         result = func(*args, **kwargs)

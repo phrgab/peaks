@@ -10,12 +10,13 @@ from peaks.core.utils.interpolation import (
     _dask_safe,
     _fast_bilinear_interpolate_rectilinear,
 )
-from peaks.core.utils.misc import analysis_warning
+from peaks.core.utils.misc import analysis_warning, dequantify
 
 
 def _get_EF_at_theta_par0(da):
     """Gets the kinetic energy of the DataArray corresponding to the Fermi level at theta_par=0.
-    The `EF_correction` attribute will be taken if set, or estimated if not.
+    The `EF_correction` attribute (or `EF` coordinate for an hv scan) must be set first, e.g. by
+    :func:`_add_estimated_EF`.
 
     Parameters
     ----------
@@ -29,16 +30,12 @@ def _get_EF_at_theta_par0(da):
     """
     # Get EF_correction, estimating if not present
     if "hv" not in da.dims:
-        if da.metadata.calibration.EF_correction is None:
-            _add_estimated_EF(da)
         EF_fn = da.metadata.get_EF_correction()
         if isinstance(EF_fn, dict):
             return EF_fn["c0"]
         else:
             return EF_fn
     else:  # For photon energy scan, we need this from the coords
-        if "EF" not in da.coords:
-            _add_estimated_EF(da)
         return da.coords["EF"].data  # EF vs hv
 
 
@@ -119,7 +116,7 @@ def _flatten_EF(da):
         theta_par_values,
         da.eV.data,
         da.theta_par.data,
-        da.pint.dequantify(),
+        dequantify(da),
         input_core_dims=[
             ["eV", "theta_par"],
             ["eV", "theta_par"],
@@ -151,7 +148,8 @@ def _flatten_EF(da):
 
 
 def _get_wf(da):
-    """Gets the relevant work function to use for the data processing.
+    """Gets the relevant work function to use for the data processing. The Fermi level and photon energy must be
+    set first, e.g. by :func:`_add_estimated_EF` and :func:`_add_estimated_hv`.
 
     Parameters
     ----------
@@ -163,16 +161,13 @@ def _get_wf(da):
     wf : float or np.ndarray
         Work function to use for the data processing. Will be an array if an hv scan passed
     """
-    # Get EF values, estimating if not already set
+    # Get EF values
     Ek_at_EF = _get_EF_at_theta_par0(da)
 
     # Get photon energy
     if "hv" in da.dims:
         hv = da.hv.data
     else:
-        # Get hv from the metadata, estimating if not present
-        if da.metadata.photon.hv is None:
-            _add_estimated_hv(da)
         hv = da.metadata.photon.hv.to("eV").magnitude
 
     return hv - Ek_at_EF
@@ -239,8 +234,9 @@ def _add_estimated_EF(da):
 
     Returns
     -------
-    None
-        Adds the estimated Fermi level to the data attributes or coordinates as appropraite.
+    xarray.DataArray
+        The data (sharing the data array with `da`, which is not changed) with the estimated Fermi level added to
+        its attributes or coordinates as appropriate, or `da` itself if a Fermi level is already set.
 
     """
     # Check no existing EF correction exists
@@ -248,10 +244,13 @@ def _add_estimated_EF(da):
         if "hv" in da.dims and "EF" not in da.coords:
             pass
         else:
-            return
+            return da
+    elif "hv" in da.dims and "EF" in da.coords:
+        return da
 
     # Estimate EF and add to data attributes
     estimated_EF = da.estimate_EF()
+    da = da.copy(deep=False)
     if "hv" not in da.dims:
         da.metadata.set_EF_correction(estimated_EF)
         estimated_EF_str = f"{estimated_EF} eV"
@@ -268,6 +267,7 @@ def _add_estimated_EF(da):
     )
     analysis_warning(update_str, "warning", "Analysis warning")
     da.history.add(update_str)
+    return da
 
 
 def _add_estimated_hv(da):
@@ -280,17 +280,17 @@ def _add_estimated_hv(da):
 
     Returns
     -------
-    None
-        Adds the estimated photon energy to the data attributes.
+    xarray.DataArray
+        The data (sharing the data array with `da`, which is not changed) with the estimated photon energy (and
+        Fermi level if that was not set) added to its attributes, or `da` itself if a photon energy is already set.
 
     """
     # Check no existing hv value exists
     if "hv" in da.dims or da.metadata.photon.hv is not None:
-        return
+        return da
 
     # Check if EF correction is present and estimate if not
-    if da.metadata.calibration.EF_correction is None:
-        _add_estimated_EF(da)
+    da = _add_estimated_EF(da).copy(deep=False)
     EF = da.metadata.get_EF_correction()
     if isinstance(EF, dict):
         EF = EF["c0"]
@@ -320,3 +320,4 @@ def _add_estimated_hv(da):
     )
     analysis_warning(update_str, "warning", "Analysis warning")
     da.history.add(update_str)
+    return da

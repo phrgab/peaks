@@ -9,7 +9,7 @@ from tqdm.auto import tqdm
 
 from peaks.core.fitting.models import LinearDosFermiModel
 from peaks.core.process.data_select import _nanmean
-from peaks.core.utils.misc import analysis_warning
+from peaks.core.utils.misc import analysis_warning, dequantify
 
 
 def fit(
@@ -68,7 +68,7 @@ def fit(
         return np.concatenate([best_values, uncertainties, [result]])
 
     # Dequantify the data array
-    data_array = data_array.pint.dequantify()
+    data_array = dequantify(data_array)
 
     # Check independent_var is a valid dimension if supplied and set if None
     if independent_var is not None:
@@ -218,7 +218,7 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
         gold_fit = pks.fit_gold(gold_data, bg_slope=0)
 
     """
-    data = data.pint.dequantify()
+    data = dequantify(data)
     if data.ndim > 2:
         raise ValueError("Expected 1D or 2D DataArray to be supplied.")
     if "eV" not in data.dims:

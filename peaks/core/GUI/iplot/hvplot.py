@@ -4,6 +4,8 @@ import os
 
 import xarray as xr
 
+from peaks.core.utils.misc import dequantify
+
 
 def _thin_for_docs(da, kwargs, max_frames=5):
     """Keep at most `max_frames` slices along each dim hvplot will animate over."""
@@ -39,7 +41,7 @@ class HVPlotAccessor:
     def __call__(self, *args, **kwargs):
         """Dequantify the underlying object and return an interactive hvplot."""
         is_building_docs = os.getenv("FORCE_NB_EXECUTION") == "1"
-        obj = self._obj.pint.dequantify()
+        obj = dequantify(self._obj)
 
         if is_building_docs:  # 1: in a docs build, see build_docs.sh
             kwargs.setdefault(

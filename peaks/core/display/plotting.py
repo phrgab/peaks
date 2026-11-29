@@ -14,7 +14,7 @@ from matplotlib import cm, colors
 from matplotlib.figure import Figure
 from numpy.fft import fft
 
-from peaks.core.utils.misc import _in_marimo, analysis_warning
+from peaks.core.utils.misc import _in_marimo, analysis_warning, dequantify
 
 
 def plot_grid(
@@ -453,7 +453,7 @@ def plot_3d_stack(
     # Normalise the data
     if not vmax:  # no max colour limit specified
         vmax = da.max().pint.dequantify().data
-    C = (da / vmax).copy().pint.dequantify()
+    C = dequantify(da / vmax)
     C = np.clip(C, 0, 1)
 
     # Set up the plot
@@ -1095,12 +1095,12 @@ def plot_nanofocus(data, focus=None):
 
     # Perform a fast Fourier transform (FFT) analysis of the data to look for increased higher frequencies
     # indicative of a sharper step, by transforming the spatial dimension of the data to frequency space
-    FFT_data = data.copy(deep="True")
+    FFT_data = data.copy(deep=False)
     if focus != data.dims[0]:  # Ensure data shape is as expected
         FFT_data = FFT_data.T
-        FFT_data.data = abs(fft(data.pint.dequantify().T.data))  # Perform FFT
+        FFT_data.data = abs(fft(dequantify(data).T.data))  # Perform FFT
     else:
-        FFT_data.data = abs(fft(data.pint.dequantify().data))  # Perform FFT
+        FFT_data.data = abs(fft(dequantify(data).data))  # Perform FFT
     FFT_data = FFT_data.pint.quantify(data.pint.units)
     FFT_data_out = FFT_data.isel({spatial: FFT_data.argmax(dim=spatial).data[0] + 1})
 

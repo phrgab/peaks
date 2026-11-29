@@ -1142,6 +1142,17 @@ The `.metadata` accessor is available on `xr.DataArray`, `xr.Dataset`, and `xr.D
 - family: calibration
 - strategy: normal_emission
 
+### metadata.assign_normal_emission
+
+- description: Non-mutating version of `metadata.set_normal_emission`: returns a copy of the data (sharing the data array) with the normal-emission reference angles set, leaving the original unchanged.
+- function: xr.DataArray accessor .metadata.assign_normal_emission()
+- parameters:
+  - \*\*kwargs — axis names and their normal-emission values (e.g. `theta_par=12.0, polar=5.0`) or a `norm_values` dict
+- returns: xr.DataArray with updated manipulator metadata
+- when_to_use: As `set_normal_emission`, when chaining operations or keeping the original data unchanged
+- family: calibration
+- strategy: normal_emission
+
 ### metadata.set_normal_emission_like
 
 - description: Copy the normal-emission reference angles from another DataArray and apply them to the current scan.
@@ -1150,6 +1161,17 @@ The `.metadata` accessor is available on `xr.DataArray`, `xr.Dataset`, and `xr.D
   - da: xr.DataArray (required) — source DataArray whose normal emission angles to copy
 - returns: None (modifies metadata in place)
 - when_to_use: When multiple scans share the same sample orientation and one has already been calibrated
+- family: calibration
+- strategy: normal_emission
+
+### metadata.assign_normal_emission_like
+
+- description: Non-mutating version of `metadata.set_normal_emission_like`: returns a copy of the data (sharing the data array) with the normal-emission reference angles copied from another DataArray.
+- function: xr.DataArray accessor .metadata.assign_normal_emission_like()
+- parameters:
+  - da: xr.DataArray (required) — source DataArray whose normal emission angles to copy
+- returns: xr.DataArray with updated manipulator metadata
+- when_to_use: As `set_normal_emission_like`, when chaining operations or keeping the original data unchanged
 - family: calibration
 - strategy: normal_emission
 
@@ -1162,6 +1184,15 @@ The `.metadata` accessor is available on `xr.DataArray`, `xr.Dataset`, and `xr.D
 - returns: None (modifies metadata in place)
 - when_to_use: After running `fit_gold`; storing the correction before applying it with `k_convert` or during energy axis calibration
 
+### metadata.assign_EF_correction
+
+- description: Non-mutating version of `metadata.set_EF_correction`: returns a copy of the data (sharing the data array) with the Fermi level correction stored, leaving the original unchanged.
+- function: xr.DataArray accessor .metadata.assign_EF_correction()
+- parameters:
+  - EF_correction: float, int, dict, or xr.Dataset (required) — Fermi level correction to store
+- returns: xr.DataArray with updated calibration metadata
+- when_to_use: As `set_EF_correction`, when chaining operations or keeping the original data unchanged
+
 ### metadata.set_EF_correction_like
 
 - description: Copy the Fermi level correction from another DataArray and store it in the current scan's calibration metadata.
@@ -1170,6 +1201,15 @@ The `.metadata` accessor is available on `xr.DataArray`, `xr.Dataset`, and `xr.D
   - da_to_set_like: xr.DataArray (required) — source DataArray with an existing EF correction
 - returns: None (modifies metadata in place)
 - when_to_use: Propagating a gold fit to a series of sample scans recorded under the same conditions
+
+### metadata.assign_EF_correction_like
+
+- description: Non-mutating version of `metadata.set_EF_correction_like`: returns a copy of the data (sharing the data array) with the Fermi level correction copied from another DataArray.
+- function: xr.DataArray accessor .metadata.assign_EF_correction_like()
+- parameters:
+  - da_to_set_like: xr.DataArray (required) — source DataArray with an existing EF correction
+- returns: xr.DataArray with updated calibration metadata
+- when_to_use: As `set_EF_correction_like`, when chaining operations or keeping the original data unchanged
 
 ### metadata.get_EF_correction
 

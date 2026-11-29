@@ -22,6 +22,7 @@ from peaks.core.GUI.GUI_utils import (
 from peaks.core.GUI.GUI_utils.cursor_stats import _parse_norm_emission_cursor_stats
 from peaks.core.metadata.metadata_methods import DARK_BG_PALETTE, display_metadata
 from peaks.core.process.tools import estimate_sym_point, sym
+from peaks.core.utils.misc import dequantify
 
 
 def _disp_2d(data, primary_dim, exclude_from_centering, backend=None):
@@ -58,7 +59,7 @@ class _Disp2D(QtWidgets.QMainWindow):
         # Parse data
         if primary_dim:  # Set correct primary axis
             data = [array.transpose(primary_dim, ...) for array in data]
-        self.data_arrays = [array.compute().pint.dequantify() for array in data]
+        self.data_arrays = [dequantify(array.compute()) for array in data]
 
         # Initialize some parameters
         self.init = False

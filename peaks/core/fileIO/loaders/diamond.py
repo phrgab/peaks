@@ -24,7 +24,7 @@ from peaks.core.metadata.base_metadata_models import (
     MomentumMicroscopeMetadataModel,
 )
 from peaks.core.options import opts
-from peaks.core.utils.misc import analysis_warning
+from peaks.core.utils.misc import analysis_warning, dequantify
 
 ureg = pint_xarray.unit_registry
 
@@ -926,7 +926,7 @@ class I05NanoARPESLoader(I05ARPESLoader, BaseOpticsDataLoader):
 
         # Perform the interpolation onto the corrected grid
         corrected_data = (
-            data.pint.dequantify()
+            dequantify(data)
             .interp({"theta_par": theta_par_values, "eV": data.eV})
             .pint.quantify()
         )
