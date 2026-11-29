@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `correct_swept_scan_bad_pixels` interpolating incorrectly across bad regions wider than one pixel ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Pixel-size error in the Gaussian convolution of fit models (e.g. `fit_gold`) and in `estimate_EF` ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - `k_convert`, `rotate`, `sym_nfold` and `merge_data` (EF alignment) failing on lazily loaded (dask) data ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- Analysis warnings printing only an object repr outside notebooks, and a misleading "manually set" history record for an estimated photon energy ([PR#100](https://github.com/phrgab/peaks/pull/100))
 
 ### Changed
 

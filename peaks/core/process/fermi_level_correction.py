@@ -307,11 +307,14 @@ def _add_estimated_hv(da):
         hv_est = EF + 4.4  # Taking 4.4 eV as a reasonable work function
         hv_est_str = str(hv_est) + " eV."
 
-    da.metadata.photon.hv = hv_est * pint_xarray.unit_registry.eV
+    # add_history=False: the generic "manually set" record would be misleading for an estimate
+    da.metadata.photon.set(
+        "hv", hv_est * pint_xarray.unit_registry.eV, add_history=False
+    )
 
     # Update history and warning
     update_str = (
-        f"hv set from automatic estimation of photon energy to: {hv_est_str}. "
+        f"hv set from automatic estimation of photon energy to: {hv_est_str} "
         f"Check for accuracy."
     )
     analysis_warning(update_str, "warning", "Analysis warning")
