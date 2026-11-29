@@ -8,6 +8,7 @@ from scipy.signal import find_peaks
 from tqdm.auto import tqdm
 
 from peaks.core.fitting.models import LinearDosFermiModel
+from peaks.core.process.data_select import _nanmean
 from peaks.core.utils.misc import analysis_warning
 
 
@@ -365,7 +366,7 @@ def estimate_EF(da):
         # Integrate over angle for all hv at once: for lazy data, computing each DOS on its own
         # would re-read the data from file once per hv
         int_dim = [dim for dim in da.dims if dim not in ("hv", "eV")]
-        dos = da.mean(int_dim, keep_attrs=True).compute()
+        dos = _nanmean(da, int_dim).compute()
         EF_values = []
         for hv in da.hv.data:
             data_hv = dos.disp_from_hv(hv=hv)
