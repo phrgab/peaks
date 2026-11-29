@@ -169,11 +169,10 @@ def _get_wf(da):
     if "hv" in da.dims:
         hv = da.hv.data
     else:
-        hv = da.metadata.photon.hv
-        if hv is not None:
-            hv = hv.to("eV").magnitude
-    if hv is None:
-        hv = _add_estimated_hv(da)
+        # Get hv from the metadata, estimating if not present
+        if da.metadata.photon.hv is None:
+            _add_estimated_hv(da)
+        hv = da.metadata.photon.hv.to("eV").magnitude
 
     return hv - Ek_at_EF
 
@@ -280,14 +279,12 @@ def _add_estimated_hv(da):
 
     Returns
     -------
-    float
-        Estimated photon energy in eV, also added to the data attributes.
+    None
+        Adds the estimated photon energy to the data attributes.
 
     """
     # Check no existing hv value exists
-    if "hv" in da.dims or (
-        hasattr(hasattr(da.metadata, "photon"), "hv") and da.metadata.photon.hv
-    ):
+    if "hv" in da.dims or da.metadata.photon.hv is not None:
         return
 
     # Check if EF correction is present and estimate if not
@@ -319,5 +316,3 @@ def _add_estimated_hv(da):
     )
     analysis_warning(update_str, "warning", "Analysis warning")
     da.history.add(update_str)
-
-    return hv_est
