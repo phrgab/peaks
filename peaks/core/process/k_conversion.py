@@ -22,6 +22,7 @@ from peaks.core.utils.interpolation import (
     _fast_trilinear_interpolate,
     _fast_trilinear_interpolate_rectilinear,
     _is_linearly_spaced,
+    _result_dtype,
 )
 from peaks.core.utils.misc import analysis_warning
 
@@ -601,6 +602,137 @@ def _reshape_for_3d(arr1, arr2, arr3):
     return arr1, arr2, arr3
 
 
+# Target number of output points per slab for the slab-wise interpolations below. The temporary coordinate grids are
+# several float64 arrays of this many points, so this bounds the working memory whatever the size of the data.
+_SLAB_POINTS = 2**22
+
+
+def _slab_slices(n, points_per_item):
+    """Slices splitting an axis of length `n` into slabs of about `_SLAB_POINTS` output points."""
+    step = max(1, _SLAB_POINTS // max(1, points_per_item))
+    return [slice(start, min(start + step, n)) for start in range(0, n, step)]
+
+
+def _interpolate_3d_in_slabs(
+    KE,
+    kx,
+    ky,
+    eV_coords,
+    alpha_coords,
+    beta_coords,
+    values,
+    *,
+    interpolation_fn,
+    f_inv_kwargs,
+    EF_shell,
+    mean_over_eV=False,
+    progress_proxy=None,
+):
+    """Interpolate mapping data onto a (KE, kx, ky) grid, one slab of energies at a time.
+
+    The (energy, alpha, beta) position of each output point is worked out and interpolated slab by slab, so the
+    full-size coordinate grids are never held in memory. Each output point is still converted exactly once.
+
+    Parameters
+    ----------
+    KE, kx, ky : np.ndarray
+        1D axes of the output grid: kinetic energy without the Fermi-level curvature correction, and k values.
+    eV_coords, alpha_coords, beta_coords : np.ndarray
+        1D coordinates of `values`.
+    values : np.ndarray
+        Data to interpolate, with dimensions (eV, alpha, beta).
+    progress_proxy : numba_progress.ProgressBar, optional
+        Progress bar updated by the interpolator.
+    interpolation_fn : callable
+        Trilinear interpolator to use.
+    f_inv_kwargs : dict
+        Analyser type and reference angles, passed to `_f_inv_dispatcher`.
+    EF_shell : xarray.DataArray
+        Empty array carrying the metadata of the data, for the Fermi-level curvature correction.
+    mean_over_eV : bool, optional
+        If True, return the mean over energy (ignoring NaNs), accumulated slab by slab, with shape (kx, ky).
+
+    Returns
+    -------
+    np.ndarray
+        Interpolated data with shape (KE, kx, ky), or (kx, ky) if `mean_over_eV`.
+    """
+    KE, kx, ky = _reshape_for_3d(KE, kx, ky)
+    shape = (KE.size, kx.size, ky.size)
+    dtype = _result_dtype(values)
+    if mean_over_eV:
+        total = np.zeros(shape[1:])
+        count = np.zeros(shape[1:], dtype=np.int64)
+    else:
+        result = np.empty(shape, dtype)
+
+    for sl in _slab_slices(shape[0], shape[1] * shape[2]):
+        slab_shape = (sl.stop - sl.start, *shape[1:])
+        alpha, beta = _f_inv_dispatcher(Ek=KE[sl], kx=kx, ky=ky, **f_inv_kwargs)
+        Ek_new = _get_E_shift_at_theta_par(
+            EF_shell, alpha * 180 / np.pi, np.broadcast_to(KE[sl], slab_shape)
+        )
+        slab = interpolation_fn(
+            Ek_new,
+            np.broadcast_to(alpha, slab_shape),
+            np.broadcast_to(beta, slab_shape),
+            eV_coords,
+            alpha_coords,
+            beta_coords,
+            values,
+            progress_proxy,
+        )
+        if mean_over_eV:
+            valid = ~np.isnan(slab)
+            total += np.where(valid, slab, 0).sum(axis=0)
+            count += valid.sum(axis=0)
+        else:
+            result[sl] = slab
+
+    if mean_over_eV:
+        with np.errstate(invalid="ignore"):  # 0/0 -> NaN where no energy is in range
+            result = (total / count).astype(dtype)
+    return result
+
+
+def _interpolate_kz_in_slabs(
+    kz,
+    BE,
+    k_along_slit,
+    hv_coords,
+    eV_coords,
+    k_coords,
+    values,
+    *,
+    k_perp_slit,
+    V0,
+    wf,
+    progress_proxy=None,
+):
+    """Interpolate (hv, eV, k) data onto a (kz, BE, k) grid, one slab of kz values at a time.
+
+    As `_interpolate_3d_in_slabs`: the photon energy of each output point is worked out slab by slab.
+    """
+    kz, BE, k_along_slit = _reshape_for_3d(kz, BE, k_along_slit)
+    shape = (kz.size, BE.size, k_along_slit.size)
+    result = np.empty(shape, _result_dtype(values))
+
+    for sl in _slab_slices(shape[0], shape[1] * shape[2]):
+        slab_shape = (sl.stop - sl.start, *shape[1:])
+        hv_values = _f_inv_kz(kz[sl], k_along_slit, k_perp_slit, V0, BE, wf)
+        result[sl] = _fast_trilinear_interpolate(
+            hv_values,
+            np.broadcast_to(BE, slab_shape),
+            np.broadcast_to(k_along_slit, slab_shape),
+            hv_coords,
+            eV_coords,
+            k_coords,
+            values,
+            progress_proxy,
+        )
+    return result
+
+
 def _get_k_along_slit(kx, ky, ana_type):
     if ana_type in ["I", "Ip"]:
         return kx
@@ -895,42 +1027,25 @@ def k_convert(
         "Converting data to k-space - calculating inverse angle transformations"
     )
 
-    alpha, beta = _f_inv_dispatcher(
-        ana_type=angles["type"],
-        Ek=KE_values_no_curv,
-        kx=kx_values,
-        ky=ky_values,
-        beta_0=angles["beta_0"],
-        chi=angles["chi"],
-        chi_0=angles["chi_0"],
-        delta=angles["delta"],
-        delta_0=angles["delta_0"],
-        xi=angles["xi"],
-        xi_0=angles["xi_0"],
-    )
+    f_inv_kwargs = {
+        key: angles[key]
+        for key in ("beta_0", "chi", "chi_0", "delta", "delta_0", "xi", "xi_0")
+    }
+    f_inv_kwargs["ana_type"] = angles["type"]
 
-    # Determine the KE values including curvature correction
-    if n_interpolation_dims == 2:
+    def _new_grid_2d(KE):
+        """KE values including curvature correction, and angles, for each point of a new (KE, k_||) grid."""
+        alpha, _ = _f_inv_dispatcher(Ek=KE, kx=kx_values, ky=ky_values, **f_inv_kwargs)
+        n_k = _get_k_along_slit(kx_values, ky_values, angles["type"]).size
         Ek_new = _get_E_shift_at_theta_par(
-            da,
-            alpha * 180 / np.pi,
-            np.broadcast_to(
-                KE_values_no_curv.reshape(-1, 1),
-                (
-                    KE_values_no_curv.size,
-                    _get_k_along_slit(kx_values, ky_values, angles["type"]).size,
-                ),
-            ),
+            da, alpha * 180 / np.pi, np.broadcast_to(KE.reshape(-1, 1), (KE.size, n_k))
         )
-    elif n_interpolation_dims == 3:
-        Ek_new = _get_E_shift_at_theta_par(
-            da,
-            alpha * 180 / np.pi,
-            np.broadcast_to(
-                KE_values_no_curv.reshape(-1, 1, 1),
-                (KE_values_no_curv.size, kx_values.size, ky_values.size),
-            ),
-        )
+        return Ek_new, alpha
+
+    # Get the new grid for a single dispersion. To limit memory use, it is instead worked out per photon energy
+    # for hv scans, and slab by slab during the interpolation for 3D data.
+    if n_interpolation_dims == 2 and "hv" not in da.dims:
+        Ek_new, alpha = _new_grid_2d(KE_values_no_curv)
 
     # Interpolate onto the desired range
     pbar.update(1)
@@ -956,14 +1071,20 @@ def k_convert(
 
         if "hv" in da.dims:
             interpolated_data = []
+            Ek_new_range = [np.inf, -np.inf]  # Range of KE values over the whole scan
             for i, hv in enumerate(da.hv.data):
                 data_hv = da.disp_from_hv(hv)
                 start_index = i * KE_values_no_curv_shape[1]
                 end_index = start_index + KE_values_no_curv_shape[1]
+                Ek_new, alpha = _new_grid_2d(KE_values_no_curv[start_index:end_index])
+                Ek_new_range = [
+                    min(Ek_new_range[0], np.min(Ek_new)),
+                    max(Ek_new_range[1], np.max(Ek_new)),
+                ]
                 interpolated_data_hv_slice = xr.apply_ufunc(
                     interpolation_fn,
-                    Ek_new[start_index:end_index, :],
-                    alpha[start_index:end_index, :],
+                    Ek_new,
+                    alpha,
                     data_hv.eV.data,
                     angles["alpha"],
                     data_hv,
@@ -1050,53 +1171,71 @@ def k_convert(
         else:
             interpolation_fn = _fast_trilinear_interpolate
 
+        # For a single energy slice, average over energy slab by slab rather than building the full cube
+        mean_over_eV = eV_slice is not None
+        out_dims = ["kx", "ky"] if mean_over_eV else ["eV", "kx", "ky"]
         with numba_progress.ProgressBar(
-            total=Ek_new.size,
+            total=KE_values_no_curv.size * kx_values.size * ky_values.size,
             dynamic_ncols=True,
             delay=0.2,
             desc="Interpolating onto new grid",
             leave=False,
         ) as nb_pbar:
             interpolated_data = xr.apply_ufunc(
-                interpolation_fn,
-                Ek_new,
-                alpha,
-                beta,
+                _interpolate_3d_in_slabs,
+                KE_values_no_curv.ravel(),
+                kx_values.ravel(),
+                ky_values.ravel(),
                 da.eV.data,
                 angles["alpha"],
                 angles["beta"],
                 da,
-                nb_pbar,
+                kwargs={
+                    "interpolation_fn": interpolation_fn,
+                    "f_inv_kwargs": f_inv_kwargs,
+                    "EF_shell": xr.DataArray(0.0, attrs=da.attrs),
+                    "mean_over_eV": mean_over_eV,
+                    "progress_proxy": nb_pbar,  # as a keyword: dask would wrap a positional argument in an array
+                },
                 input_core_dims=[
-                    ["eV", "kx", "ky"],
-                    ["eV", "kx", "ky"],
-                    ["eV", "kx", "ky"],
+                    ["eV"],
+                    ["kx"],
+                    ["ky"],
                     ["eV"],
                     ["theta_par"],
                     [other_dim],
                     ["eV", "theta_par", other_dim],
-                    [],
                 ],
-                output_core_dims=[["eV", "kx", "ky"]],
+                output_core_dims=[out_dims],
                 exclude_dims={"eV"},
-                vectorize=True,
+                vectorize=da.ndim
+                > 3,  # only needed (and only copies the output) with extra dimensions
                 dask="parallelized",
-                **_dask_interp_kwargs(da, eV=Ek_new.shape[0]),
+                **_dask_interp_kwargs(
+                    da, **({} if mean_over_eV else {"eV": KE_values_no_curv.size})
+                ),
                 keep_attrs=True,
             ).transpose(
-                _get_k_perpto_slit("kx", "ky", angles["type"]),
-                "eV",
-                _get_k_along_slit("kx", "ky", angles["type"]),
+                ...,
+                *[
+                    dim
+                    for dim in (
+                        _get_k_perpto_slit("kx", "ky", angles["type"]),
+                        "eV",
+                        _get_k_along_slit("kx", "ky", angles["type"]),
+                    )
+                    if dim in out_dims
+                ],
             )
-        interpolated_data.coords.update(
-            {
-                "kx": kx_values.squeeze(),
-                "eV": np.arange(*BE_scale),
-                "ky": ky_values.squeeze(),
-            }
-        )
+        new_coords = {
+            "kx": kx_values.squeeze(),
+            "eV": np.arange(*BE_scale),
+            "ky": ky_values.squeeze(),
+        }
+        new_units = {"kx": "1/angstrom", "eV": "eV", "ky": "1/angstrom"}
+        interpolated_data.coords.update({dim: new_coords[dim] for dim in out_dims})
         interpolated_data = interpolated_data.pint.quantify(
-            {"kx": "1/angstrom", "eV": "eV", "ky": "1/angstrom"}
+            {dim: new_units[dim] for dim in out_dims}
         )
 
     if "hv" in da.dims and not return_kz_scan_in_hv:
@@ -1104,13 +1243,7 @@ def k_convert(
         pbar.update(1)
         pbar.set_description_str("Converting data to k-space - converting to kz")
         # Convert to kz
-        interpolated_data = _convert_to_kz(
-            interpolated_data, kz, wf, [np.min(Ek_new), np.max(Ek_new)]
-        )
-
-    # Do a hack to remove some noise at the boundary which can give negative values, screwing up the plots
-    if da.min() <= 0:
-        interpolated_data = interpolated_data.where(interpolated_data > 0, 0)
+        interpolated_data = _convert_to_kz(interpolated_data, kz, wf, Ek_new_range)
 
     # Update the energy type in data attributes
     interpolated_data.metadata.analyser.scan.eV_type = "Binding Energy"
@@ -1125,7 +1258,9 @@ def k_convert(
     interpolated_data.history.add(hist_str)
 
     if eV_slice is not None:
-        interpolated_data = interpolated_data.mean("eV")
+        # Fermi maps are already averaged, slab by slab
+        if "eV" in interpolated_data.dims:
+            interpolated_data = interpolated_data.mean("eV")
         interpolated_data.history.add(
             f"Data integrated in energy about {eV_slice[0]} eV +/- {eV_slice[1] / 2} eV."
         )
@@ -1177,56 +1312,48 @@ def _convert_to_kz(da, kz, wf, Ek_range):
         )
     kz_values = np.arange(kz_range[0], kz_range[1] + kz_range[2], kz_range[2])
 
-    # Do inverse transform to get the required hv values for interpolation [kz, eV, k_||]
-    # Take the first work function value for getting this hv scale - need to account for this in the final interpolation
-    hv_values = _f_inv_kz(
-        kz_values.reshape(-1, 1, 1),
-        k_along_slit.reshape(1, 1, -1),
-        k_perp_slit,
-        V0,
-        da.eV.data.reshape(1, -1, 1),
-        wf[0],
-    )
-
     # Get true hv values accounting for the change which was previously encoded in an effective wf change
     wf_diff = wf - wf[0]
     true_hv = da.hv.data + wf_diff
 
-    # Do the interpolation, data originally [hv, eV, k_||]
-    k_along_slit_vectorised = np.broadcast_to(
-        k_along_slit.reshape(1, 1, -1), hv_values.shape
-    )
-    BE_vectorised = np.broadcast_to(da.eV.data.reshape(1, -1, 1), hv_values.shape)
+    # Do the interpolation, data originally [hv, eV, k_||]. The inverse transform to get the required hv values for
+    # each point of the new [kz, eV, k_||] grid is done slab by slab, taking the first work function value for this
+    # hv scale (its variation is accounted for in true_hv).
     with numba_progress.ProgressBar(
-        total=hv_values.size,
+        total=kz_values.size * da.eV.size * k_along_slit.size,
         dynamic_ncols=True,
         delay=0.2,
         desc="Interpolating onto kz grid",
         leave=False,
     ) as nb_pbar:
         interpolated_data = xr.apply_ufunc(
-            _fast_trilinear_interpolate,
-            hv_values,
-            BE_vectorised,
-            k_along_slit_vectorised,
+            _interpolate_kz_in_slabs,
+            kz_values,
+            da.eV.data,
+            k_along_slit,
             true_hv,
             da.eV.data,
             k_along_slit,
             da.pint.dequantify(),
-            nb_pbar,
+            kwargs={
+                "k_perp_slit": k_perp_slit,
+                "V0": V0,
+                "wf": wf[0],
+                "progress_proxy": nb_pbar,  # as a keyword: dask would wrap a positional argument in an array
+            },
             input_core_dims=[
-                ["kz", "eV", k_along_slit_str],
-                ["kz", "eV", k_along_slit_str],
-                ["kz", "eV", k_along_slit_str],
+                ["kz"],
+                ["eV"],
+                [k_along_slit_str],
                 ["hv"],
                 ["eV"],
                 [k_along_slit_str],
                 ["hv", "eV", k_along_slit_str],
-                [],
             ],
             output_core_dims=[["kz", "eV", k_along_slit_str]],
             exclude_dims={},
-            vectorize=True,
+            vectorize=da.ndim
+            > 3,  # only needed (and only copies the output) with extra dimensions
             dask="parallelized",
             **_dask_interp_kwargs(da),
             keep_attrs=True,

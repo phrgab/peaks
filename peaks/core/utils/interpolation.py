@@ -7,10 +7,14 @@ from numba.extending import overload
 PARALLEL_MODE = True
 
 
+def _result_dtype(orig_values):
+    """Dtype of interpolated `orig_values`: float32 for float32 data, otherwise float64."""
+    return np.float32 if orig_values.dtype == np.float32 else np.float64
+
+
 def _empty_result(n_points, orig_values):
     """Empty 1D result array: float32 for float32 `orig_values`, otherwise float64."""
-    dtype = np.float32 if orig_values.dtype == np.float32 else np.float64
-    return np.empty(n_points, dtype)
+    return np.empty(n_points, _result_dtype(orig_values))
 
 
 @overload(_empty_result)
@@ -27,7 +31,7 @@ def _dask_interp_kwargs(data, **output_sizes):
     output dtype) up front, where numpy input does not.
     """
     return {
-        "output_dtypes": [np.float32 if data.dtype == np.float32 else np.float64],
+        "output_dtypes": [_result_dtype(data)],
         "dask_gufunc_kwargs": {"output_sizes": output_sizes, "allow_rechunk": True},
     }
 
