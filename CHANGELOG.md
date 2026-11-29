@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- (Alpha) `fit_panel` interactive panel for setting up fits of 1D or 2D data: build the model, drag handles to set starting parameters, test fit, and copy the code for `.fit`; for 2D data, crop, choose sequential or independent fitting and fit all slices in the panel
+- (Alpha) `fit_panel` interactive panel for setting up fits of 1D or 2D data: build the model, drag handles to set starting parameters, test fit, and copy the code for `.fit`; for 2D data, crop (box or polygon), choose sequential or independent fitting and fit all slices in the panel
 - `.fit` options `sequential_start` (fit outwards from a chosen slice) and per-slice starting parameters, e.g. from the new `keyframe_params`
 
 ### Fixed
@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Inner potential sign in kz conversion: `V0` is now the usual positive sign; if you passed a negative `V0` to compensate before, now flip its sign ([PR#96](https://github.com/phrgab/peaks/pull/96))
 - `.fit` no longer aborts when the fit of one slice fails: that slice is NaN, with a warning
 - `.fit` with `reverse_sequential_fit_order=True` now returns the results in the order of the data
+- `mask_data` selected nothing on a descending axis, and kept or dropped points within 0.01 (in data units) of the ROI edges depending on the order of its vertices; it now keeps points on the edges and none outside
 
 ### Changed
 

@@ -777,17 +777,23 @@ def mask_data(data, ROI, return_integrated=True):
         if len(ROI[dims[0]]) != len(ROI[dims[1]]):
             raise Exception(err_str)
 
-    # Define ROI_path to make a polygon path defining the ROI
-    ROI_path = []
-    for i in range(len(ROI[dims[0]])):
-        ROI_path.append((ROI[dims[0]][i], ROI[dims[1]][i]))
-    p = Path(ROI_path)  # Make a polygon defining the ROI
-
     # Restrict the data cube down to the minimum possible size (making this a copy to avoid overwriting problems)
-    data_bounded = data.sel(
+    # (by position, as label slices select nothing on a descending axis). Tolerances are in units of the grid
+    # steps, so they mean the same on both axes, and keep points on the ROI's edges despite rounding
+    tol = 1e-6
+    scale = np.array(
+        [
+            np.min(np.abs(np.diff(data[dim].values))) if data.sizes[dim] > 1 else 1.0
+            for dim in dims
+        ]
+    )
+    data_bounded = data.isel(
         {
-            dims[0]: slice(min(ROI[dims[0]]), max(ROI[dims[0]])),
-            dims[1]: slice(min(ROI[dims[1]]), max(ROI[dims[1]])),
+            dim: np.flatnonzero(
+                (data[dim].values >= min(ROI[dim]) - tol * step)
+                & (data[dim].values <= max(ROI[dim]) + tol * step)
+            )
+            for dim, step in zip(dims, scale, strict=True)
         }
     ).copy(deep=True)
 
@@ -799,8 +805,14 @@ def mask_data(data, ROI, return_integrated=True):
     # in the relevant ROI
     points = np.vstack((dim0.data.flatten(), dim1.data.flatten())).T
 
-    # Check which of these points fall within our ROI
-    grid = p.contains_points(points, radius=0.01)
+    # Check which of these points fall within our ROI (or on its edges). Matplotlib only grows the polygon by a
+    # positive radius when it is anticlockwise (it shrinks it when clockwise), so make it anticlockwise
+    vertices = np.column_stack([ROI[dims[0]], ROI[dims[1]]]).astype(float) / scale
+    x, y = vertices.T
+    twice_signed_area = np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y)
+    if twice_signed_area < 0:
+        vertices = vertices[::-1]
+    grid = Path(vertices).contains_points(points / scale, radius=tol)
 
     # Reshape to make a data mask
     mask = grid.reshape(data_bounded.shape)

@@ -264,3 +264,57 @@ def test_2d_crop_modes_and_fit_all(make_panel):
     other = make_panel(data)
     other.set_state(panel.get_state())
     assert other.code_text.toPlainText() == panel.code_text.toPlainText()
+
+
+def test_polygon_crop(make_panel):
+    # Two bands; a polygon around the one at +theta follows it as it disperses. The
+    # band avoids 0: lmfit's default leastsq freezes a parameter that lands on ~0
+    theta = np.linspace(-10, 10, 201)
+    eV = np.linspace(0, -0.4, 41)
+    centres = 5 + 10 * eV
+    y = gaussian(theta[None], 1, centres[:, None], 0.5)
+    y = y + gaussian(theta[None], 1, -6 - 0 * eV[:, None], 0.5) + 0.1
+    data = xr.DataArray(
+        y, coords={"eV": eV, "theta_par": theta}, dims=("eV", "theta_par")
+    )
+    panel = make_panel(data)
+    panel.crop_combo.setCurrentText("Polygon")
+    assert panel.polygon.isVisible() and not panel.crop.isVisible()
+    assert not panel.range_region.isVisible()
+    # 1.5 deg either side of the band, from eV -0.05 to -0.35 (clockwise on purpose)
+    panel.polygon.setPoints([[3, -0.05], [6, -0.05], [3, -0.35], [0, -0.35]])
+    panel._polygon_changed()
+
+    # Each slice's fit range is its row of the polygon
+    panel._restore_slice(10)  # eV = -0.1: band at 4, polygon from 2.5 to 5.5
+    xs, _ = panel._range_xy()
+    assert xs.min() == pytest.approx(2.5) and xs.max() == pytest.approx(5.5)
+
+    panel._add_component("Constant")
+    panel._add_component("Gaussian")
+    panel._test_fit()
+    assert panel.params["p0_center"].value == pytest.approx(centres[10], abs=1e-3)
+
+    code = panel.code_text.toPlainText()
+    assert 'model.nan_policy = "omit"' in code and "mask_data(roi" in code
+    assert "sequential_start" in code
+    result = run_code(panel, data)
+    inside = (data.eV <= -0.05 + 1e-9) & (data.eV >= -0.35 - 1e-9)
+    np.testing.assert_allclose(result.eV, data.eV[inside])  # rows outside dropped
+    np.testing.assert_allclose(result["p0_center"], centres[inside], atol=1e-3)
+
+    panel._fit_all()
+    assert "0 failed" in panel.status.text()
+    assert len(panel.fit_all_curve.getData()[0]) == len(xs)
+
+    # Back to the box, and a state round trip in polygon mode
+    state = panel.get_state()
+    panel.crop_combo.setCurrentText("Box")
+    assert (
+        panel.range_region.isVisible()
+        and "mask_data" not in panel.code_text.toPlainText()
+    )
+    other = make_panel(data)
+    other.set_state(state)
+    assert other._crop_mode() == "Polygon"
+    assert other.code_text.toPlainText() == code

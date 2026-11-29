@@ -456,6 +456,30 @@ class TestMaskData:
         xr.testing.assert_allclose(result, expected, atol=1e-14)
         assert len(result.dims) == 2
 
+    def test_mask_data_descending_axis(self, fake_disp):
+        ROI = {
+            "theta_par": [-5, 5, 5, -5],
+            "eV": [16.4, 16.4, 16.6, 16.6],
+        }
+        flipped = fake_disp.isel(eV=slice(None, None, -1))
+        result = flipped.mask_data(ROI=ROI, return_integrated=False)
+        expected = flipped.sel(theta_par=slice(-5, 5), eV=slice(16.6, 16.4))
+        xr.testing.assert_allclose(result, expected, atol=1e-14)
+
+    def test_mask_data_independent_of_vertex_order(self, fake_disp):
+        # A triangle with vertices on grid points: its edges are kept either way round
+        theta, eV = fake_disp.theta_par.values, fake_disp.eV.values
+        ROI = {
+            "theta_par": [theta[10], theta[60], theta[10]],
+            "eV": [eV[10], eV[10], eV[40]],
+        }
+        reverse = {dim: values[::-1] for dim, values in ROI.items()}
+        result = fake_disp.mask_data(ROI=ROI, return_integrated=False)
+        result_reversed = fake_disp.mask_data(ROI=reverse, return_integrated=False)
+        np.testing.assert_array_equal(result.notnull(), result_reversed.notnull())
+        assert result.shape == (31, 51)
+        assert bool(result.isel(eV=0).notnull().all())  # the top edge is kept
+
     def test_integrated_true_returns_a_single_val(self, fake_disp):
         ROI = {
             "theta_par": [-5, 5, 5, -5],

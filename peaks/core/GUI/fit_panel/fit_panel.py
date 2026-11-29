@@ -9,6 +9,7 @@ import xarray as xr
 from PyQt6 import QtCore, QtWidgets
 
 from peaks.core.fitting import models
+from peaks.core.GUI.disp_panels.disp_4d import _PolygonROI
 from peaks.core.GUI.GUI_utils import qt_runtime
 
 # Component label -> (lmfit model class in peaks.core.fitting.models, prefix stem)
@@ -32,6 +33,11 @@ MODES = {
     "red line. Suits features that barely move; runs in parallel for lazy data.",
 }
 SLICE_ROLES = {"Sequential": "start", "Independent": "preview"}
+CROP_HINTS = {
+    "Box": "Drag the dashed box on the image, or the shaded range on the curve plot.",
+    "Polygon": "Drag inside to move, drag an edge or corner; Shift-click an edge or "
+    "corner to add or remove a corner. Each slice is fitted inside the polygon.",
+}
 
 
 def fit_panel(data, independent_var=None, backend=None):
@@ -80,7 +86,10 @@ def fit_panel(data, independent_var=None, backend=None):
     values); **Copy code** copies code that rebuilds the model and parameters and runs
     the full fit.
 
-    For 2D data, drag the dashed box on the image to crop the data. The tabs under
+    For 2D data, crop the data with the dashed box on the image, or choose *Polygon*
+    to draw a region that follows a dispersing feature: each slice is then fitted
+    over its row of the polygon (the code masks with `mask_data` and sets the model's
+    ``nan_policy = "omit"``). The tabs under
     **Fitting all slices** choose how the full fit treats the slices: *Sequential*
     starts at the red line and works outwards, each slice starting from its
     neighbour's fit; *Independent* starts every slice from the table's parameters.
@@ -198,11 +207,16 @@ class _FitPanel(QtWidgets.QMainWindow):
         slice_layout.addWidget(self.indep_combo, 0, 1)
         self.slice_label = QtWidgets.QLabel()
         slice_layout.addWidget(self.slice_label, 0, 2)
-        crop_hint = QtWidgets.QLabel("Crop: drag the box on the image.")
-        crop_hint.setStyleSheet("color: grey;")
-        slice_layout.addWidget(crop_hint, 1, 0, 1, 2)
+        slice_layout.addWidget(QtWidgets.QLabel("Crop:"), 1, 0)
+        self.crop_combo = QtWidgets.QComboBox()
+        self.crop_combo.addItems(CROP_HINTS)
+        slice_layout.addWidget(self.crop_combo, 1, 1)
         self.reset_crop_button = QtWidgets.QPushButton("Reset crop")
         slice_layout.addWidget(self.reset_crop_button, 1, 2)
+        self.crop_hint = QtWidgets.QLabel(CROP_HINTS["Box"])
+        self.crop_hint.setWordWrap(True)
+        self.crop_hint.setStyleSheet("color: grey;")
+        slice_layout.addWidget(self.crop_hint, 2, 0, 1, 3)
         self.slice_box.setVisible(self.data.ndim == 2)
         controls.addWidget(self.slice_box)
 
@@ -274,6 +288,7 @@ class _FitPanel(QtWidgets.QMainWindow):
 
         self.indep_combo.currentTextChanged.connect(self._set_indep)
         self.reset_crop_button.clicked.connect(self._reset_crop)
+        self.crop_combo.currentTextChanged.connect(self._crop_mode_changed)
         self.mode_tabs.currentChanged.connect(self._mode_changed)
         self.fit_all_button.clicked.connect(self._fit_all)
         self.graphics_layout.scene().sigMouseClicked.connect(self._mouse_clicked)
@@ -338,6 +353,10 @@ class _FitPanel(QtWidgets.QMainWindow):
                 self.crop.addScaleHandle(corner, [1 - corner[0], 1 - corner[1]])
             image_plot.addItem(self.crop)
             self.crop.sigRegionChanged.connect(self._crop_changed)
+            self.polygon = _PolygonROI(self._box_corners())
+            image_plot.addItem(self.polygon)
+            self.polygon.sigRegionChangeFinished.connect(self._polygon_changed)
+            self.poly_mask = None
             self.slice_line.label.setFormat(SLICE_ROLES[self._mode()])
             row += 1
         self.dc_plot = self.graphics_layout.addPlot(row, 0)
@@ -368,6 +387,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.overlay = []
         self.fit_all = None
         self._make_component_items()
+        if self.data.ndim == 2:
+            self._crop_mode_changed()
         self._update_slice()
 
     # ##############################
@@ -432,6 +453,60 @@ class _FitPanel(QtWidgets.QMainWindow):
         y = self.data[self.other].values
         self.crop.setPos((min(self.x), min(y)), finish=False)
         self.crop.setSize((np.ptp(self.x), np.ptp(y)))
+        self.polygon.setPoints(self._box_corners())
+        self._polygon_changed()
+
+    def _crop_mode(self):
+        return self.crop_combo.currentText() if self.data.ndim == 2 else "Box"
+
+    def _box_corners(self):
+        (x0, x1), (y0, y1) = self._crop_bounds()
+        return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+    def _crop_mode_changed(self):
+        """Show the box or the polygon; the polygon starts from the box."""
+        polygon = self._crop_mode() == "Polygon"
+        self.crop_hint.setText(CROP_HINTS[self._crop_mode()])
+        self.crop.setVisible(not polygon)
+        self.range_region.setVisible(not polygon)
+        self.polygon.setVisible(polygon)
+        if polygon:
+            if self.poly_mask is None:
+                self.polygon.setPoints(self._box_corners())
+            y = self.data[self.other].values
+            self.slice_line.setBounds((min(y), max(y)))
+            self._polygon_changed()
+        else:
+            self._crop_changed()
+
+    def _roi(self):
+        """The polygon's vertices as `mask_data` takes them, as text for the code.
+
+        The panel masks with the same rounded vertices, so it matches the code.
+        """
+        points = [
+            self.polygon.mapSceneToParent(pos)
+            for _, pos in self.polygon.getSceneHandlePositions()
+        ]
+        roi = {}
+        for dim, values in (
+            (self.indep, [p.x() for p in points]),
+            (self.other, [p.y() for p in points]),
+        ):
+            step = np.min(np.abs(np.diff(self.data[dim].values)))
+            roi[dim] = [_fmt_close(v, step / 100) for v in values]
+        return roi
+
+    def _polygon_changed(self):
+        """Mask the data with the polygon using `mask_data`, as the generated code does."""
+        try:
+            roi = {d: [float(v) for v in vs] for d, vs in self._roi().items()}
+            masked = self.data.mask_data(roi, return_integrated=False)
+            inside = masked.notnull().reindex_like(self.data, fill_value=False)
+        except Exception:  # e.g. a polygon with no data points inside
+            inside = xr.zeros_like(self.data, dtype=bool)
+        self.poly_mask = inside.transpose(self.other, self.indep).values
+        self._refresh()
 
     def _mode(self):
         return self.mode_tabs.tabText(self.mode_tabs.currentIndex())
@@ -443,6 +518,8 @@ class _FitPanel(QtWidgets.QMainWindow):
             self._refresh()
 
     def _range_mask(self):
+        if self._crop_mode() == "Polygon":
+            return self.poly_mask[self.slice_index] & np.isfinite(self.y)
         lo, hi = self.range_region.getRegion()
         return (self.x >= lo) & (self.x <= hi) & np.isfinite(self.y)
 
@@ -914,24 +991,34 @@ class _FitPanel(QtWidgets.QMainWindow):
         return "\n".join(lines + self._fit_code())
 
     def _fit_code(self):
-        sels = [self._sel_text(self.indep, *self.range_region.getRegion())]
-        if self.data.ndim == 2:
-            sels.append(self._sel_text(self.other, *self._crop_bounds()[1]))
-        sels = [text for text in sels if text]
-        data = self.data_name + (f".sel({{{', '.join(sels)}}})" if sels else "")
+        lines = []
+        coord = self.data[self.other].values if self.data.ndim == 2 else None
+        if self._crop_mode() == "Polygon":
+            roi = ", ".join(f'"{d}": [{", ".join(vs)}]' for d, vs in self._roi().items())
+            lines += [
+                f"roi = {{{roi}}}",
+                'model.nan_policy = "omit"  # the ROI leaves NaNs outside the polygon',
+            ]
+            data = f"{self.data_name}.mask_data(roi, return_integrated=False)"
+            rows = np.flatnonzero(self.poly_mask.any(axis=1))
+        else:
+            sels = [self._sel_text(self.indep, *self.range_region.getRegion())]
+            if self.data.ndim == 2:
+                sels.append(self._sel_text(self.other, *self._crop_bounds()[1]))
+                y0, y1 = self._crop_bounds()[1]
+                rows = np.flatnonzero((coord >= y0) & (coord <= y1))
+            sels = [text for text in sels if text]
+            data = self.data_name + (f".sel({{{', '.join(sels)}}})" if sels else "")
         if self.data.ndim == 1:
             return [f"fit_result = {data}.fit(model, params)"]
         call = f'fit_result = {data}.fit(model, params, independent_var="{self.indep}"'
         if self._mode() == "Independent":
-            return [call + ", sequential=False)"]
-        coord = self.data[self.other].values
-        y0, y1 = self._crop_bounds()[1]
-        first = np.flatnonzero((coord >= y0) & (coord <= y1))[:1]
-        if self.slice_index in first:
-            return [call + ")"]
+            return lines + [call + ", sequential=False)"]
+        if self.slice_index in rows[:1]:
+            return lines + [call + ")"]
         step = abs(coord[1] - coord[0])
         start = _fmt_close(coord[self.slice_index], step / 4)
-        return [call + f', sequential_start={{"{self.other}": {start}}})']
+        return lines + [call + f', sequential_start={{"{self.other}": {start}}})']
 
     def _sel_text(self, dim, lo, hi):
         """``.sel`` entry selecting exactly the co-ordinates of ``dim`` in [lo, hi]."""
@@ -1027,6 +1114,12 @@ class _FitPanel(QtWidgets.QMainWindow):
                 if self.data.ndim == 2
                 else None
             ),
+            "crop_mode": self._crop_mode(),
+            "polygon": (
+                [[float(v) for v in vs] for vs in self._roi().values()]
+                if self.data.ndim == 2
+                else None
+            ),
         }
 
     def set_state(self, state):
@@ -1037,6 +1130,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             ("slice", lambda: self._restore_slice(state["slice_index"])),
             ("mode", lambda: self.mode_tabs.setCurrentIndex(state["mode"])),
             ("crop", lambda: self._restore_crop(state["crop"])),
+            ("polygon", lambda: self._restore_polygon(state)),
             ("range", lambda: self.range_region.setRegion(state["range"])),
             ("model", lambda: self._restore_model(state)),
         ]
@@ -1047,6 +1141,13 @@ class _FitPanel(QtWidgets.QMainWindow):
             (x0, x1), (y0, y1) = crop
             self.crop.setPos((x0, y0), finish=False)
             self.crop.setSize((x1 - x0, y1 - y0))
+
+    def _restore_polygon(self, state):
+        if state["polygon"] is not None:
+            self.crop_combo.setCurrentText(state["crop_mode"])  # before the points
+            xs, ys = state["polygon"]
+            self.polygon.setPoints([[x, y] for x, y in zip(xs, ys, strict=True)])
+            self._polygon_changed()
 
     def _restore_slice(self, index):
         if self.data.ndim == 2:
