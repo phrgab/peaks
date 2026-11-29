@@ -11,17 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `k_convert` crashing on data with no photon energy in the metadata ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `correct_swept_scan_bad_pixels` interpolating incorrectly across bad regions wider than one pixel ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- Pixel-size error in the Gaussian convolution of fit models (e.g. `fit_gold`) and in `estimate_EF` ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `k_convert`, `rotate`, `sym_nfold` and `merge_data` (EF alignment) failing on lazily loaded (dask) data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `k_convert` crashing on data with no photon energy in the metadata ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- `correct_swept_scan_bad_pixels` interpolating incorrectly across bad regions wider than one pixel ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- Pixel-size error in the Gaussian convolution of fit models (e.g. `fit_gold`) and in `estimate_EF` ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- `k_convert`, `rotate`, `sym_nfold` and `merge_data` (EF alignment) failing on lazily loaded (dask) data ([PR#100](https://github.com/phrgab/peaks/pull/100))
 
 ### Changed
 
-- `smooth` and `min_gradient` apply the requested FWHM exactly rather than rounding it to whole pixels ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- Guidance on choosing the `curvature` free parameters in its docstring ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- Interpolation-based tools (`k_convert`, `rotate`, `sym_nfold`, `radial_cuts`, `extract_cut`) return float32 for float32 data rather than promoting to float64, halving the output size ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- Small updates to tutorials ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `smooth` and `min_gradient` apply the requested FWHM exactly rather than rounding it to whole pixels ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- Guidance on choosing the `curvature` free parameters in its docstring ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- Interpolation-based tools (`k_convert`, `rotate`, `sym_nfold`, `radial_cuts`, `extract_cut`) return float32 for float32 data rather than promoting to float64, halving the output size ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- Small updates to tutorials ([PR#100](https://github.com/phrgab/peaks/pull/100))
 
 ### Removed
 
