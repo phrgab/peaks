@@ -193,7 +193,7 @@ class LinearDosFermiModel(GaussianConvolvedFitModel):
         return lm_models.update_param_vals(pars, self.base_model_prefix, **kws)
 
 
-def _shirley_bg(data, num_avg=1, offset_start=0, offset_end=0, max_iterations=10):
+def _shirley_bg(data, num_avg=3, offset_start=0, offset_end=0, max_iterations=50):
     """Function to calculate the Shirley background of 1D data.
 
     Parameters
@@ -203,7 +203,7 @@ def _shirley_bg(data, num_avg=1, offset_start=0, offset_end=0, max_iterations=10
 
     num_avg : int, optional
         The number of points to consider when calculating the average value of the data start and end points. Useful for
-        noisy data. Defaults to 1.
+        noisy data. Defaults to 3.
 
     offset_start : float, optional
         The offset to subtract from the data start value. Useful when data range does not completely cover the start
@@ -214,7 +214,7 @@ def _shirley_bg(data, num_avg=1, offset_start=0, offset_end=0, max_iterations=10
         tail of the peak. Defaults to 0.
 
     max_iterations : int, optional
-        The maximum number of iterations to allow for convergence of Shirley background. Defaults to 10.
+        The maximum number of iterations to allow for convergence of Shirley background. Defaults to 50.
 
     Returns
     -------
@@ -292,13 +292,13 @@ def _shirley_bg(data, num_avg=1, offset_start=0, offset_end=0, max_iterations=10
 
     # Define function to determine Shirley bkg
     def dk(i):
-        return sum(0.5 * (data[i:-1] + data[i + 1 :] - 2 * y_end - B[i:-1] + B[i + 1 :]))
+        return sum(0.5 * (data[i:-1] + data[i + 1 :] - 2 * y_end - B[i:-1] - B[i + 1 :]))
 
     # Perform iterative procedure to converge to Shirley bkg, stopping if maximum number of iterations is reached
     num_iterations = 0
     while num_iterations < max_iterations:
         # Calculate new k = (y_start - y_end) / (int_(xl)^(xr) J(x') - y_end - B(x') dx')
-        k_sum = sum(0.5 * (data[:-1] + data[1:] - 2 * y_end - B[:-1] + B[1:]))
+        k_sum = sum(0.5 * (data[:-1] + data[1:] - 2 * y_end - B[:-1] - B[1:]))
         k = (y_start - y_end) / k_sum
         # Calculate new B
         y_sum = np.array(list(map(dk, range(0, num_points))))
