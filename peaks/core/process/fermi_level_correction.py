@@ -7,6 +7,7 @@ import xarray as xr
 
 from peaks.core.utils.interpolation import (
     _dask_interp_kwargs,
+    _dask_safe,
     _fast_bilinear_interpolate_rectilinear,
 )
 from peaks.core.utils.misc import analysis_warning
@@ -113,7 +114,7 @@ def _flatten_EF(da):
 
     # Interpolate onto new energy scale
     interpolated_data = xr.apply_ufunc(
-        _fast_bilinear_interpolate_rectilinear,
+        _dask_safe(_fast_bilinear_interpolate_rectilinear),
         Ek_values,
         theta_par_values,
         da.eV.data,

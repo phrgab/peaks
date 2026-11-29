@@ -1,5 +1,9 @@
 """Methods for numba-accelerated bilinear and trilinear interpolation."""
 
+import threading
+from functools import partial
+
+import numba
 import numpy as np
 from numba import njit, prange, types
 from numba.extending import overload
@@ -34,6 +38,36 @@ def _dask_interp_kwargs(data, **output_sizes):
         "output_dtypes": [_result_dtype(data)],
         "dask_gufunc_kwargs": {"output_sizes": output_sizes, "allow_rechunk": True},
     }
+
+
+_numba_lock = threading.Lock()
+
+
+def _run_sharing_numba_threads(fn, *args, **kwargs):
+    try:
+        workqueue = numba.threading_layer() == "workqueue"
+    except ValueError:  # no parallel function has run yet, so the layer is not known
+        workqueue = True
+    # numba's workqueue layer aborts the process on concurrent calls, so they must queue there
+    has_lock = _numba_lock.acquire(blocking=workqueue)
+    num_threads = numba.get_num_threads()
+    try:
+        if not has_lock:
+            numba.set_num_threads(1)
+        return fn(*args, **kwargs)
+    finally:
+        numba.set_num_threads(num_threads)
+        if has_lock:
+            _numba_lock.release()
+
+
+def _dask_safe(fn):
+    """Wrap a numba-parallel `fn` for `xr.apply_ufunc`, where dask may call it from several threads at once.
+
+    One call at a time keeps all the numba threads; calls made while it runs use a single thread each, leaving the
+    parallelism to dask rather than oversubscribing the cores.
+    """
+    return partial(_run_sharing_numba_threads, fn)
 
 
 def _is_linearly_spaced(array, tol=1e-8):

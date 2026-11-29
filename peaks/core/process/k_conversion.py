@@ -19,6 +19,7 @@ from peaks.core.process.fermi_level_correction import (
 )
 from peaks.core.utils.interpolation import (
     _dask_interp_kwargs,
+    _dask_safe,
     _fast_bilinear_interpolate,
     _fast_bilinear_interpolate_rectilinear,
     _fast_trilinear_interpolate,
@@ -1095,7 +1096,7 @@ def k_convert(
                     max(Ek_new_range[1], np.max(Ek_new)),
                 ]
                 interpolated_data_hv_slice = xr.apply_ufunc(
-                    interpolation_fn,
+                    _dask_safe(interpolation_fn),
                     Ek_new,
                     alpha,
                     data_hv.eV.data,
@@ -1133,7 +1134,7 @@ def k_convert(
 
         else:
             interpolated_data = xr.apply_ufunc(
-                interpolation_fn,
+                _dask_safe(interpolation_fn),
                 Ek_new,
                 alpha,
                 da.eV.data,
@@ -1195,7 +1196,7 @@ def k_convert(
             leave=False,
         ) as nb_pbar:
             interpolated_data = xr.apply_ufunc(
-                _interpolate_3d_in_slabs,
+                _dask_safe(_interpolate_3d_in_slabs),
                 KE_values_no_curv.ravel(),
                 kx_values.ravel(),
                 ky_values.ravel(),
@@ -1340,7 +1341,7 @@ def _convert_to_kz(da, kz, wf, Ek_range):
         leave=False,
     ) as nb_pbar:
         interpolated_data = xr.apply_ufunc(
-            _interpolate_kz_in_slabs,
+            _dask_safe(_interpolate_kz_in_slabs),
             kz_values,
             da.eV.data,
             k_along_slit,

@@ -16,6 +16,7 @@ from peaks.core.process.fermi_level_correction import _flatten_EF
 from peaks.core.utils.datatree_utils import get_list_of_DataArrays_from_DataTree
 from peaks.core.utils.interpolation import (
     _dask_interp_kwargs,
+    _dask_safe,
     _fast_bilinear_interpolate_rectilinear,
     _fast_linear_interpolate,
 )
@@ -709,7 +710,7 @@ def rotate(data, rotation, **centre_kwargs):
     # Interpolate inputted data onto the expanded coordinate grids
     interpolated_data = (
         xr.apply_ufunc(
-            _fast_bilinear_interpolate_rectilinear,
+            _dask_safe(_fast_bilinear_interpolate_rectilinear),
             new_dim0_vals,
             new_dim1_vals,
             data.coords[rot_dims[0]],
@@ -995,7 +996,7 @@ def sym_nfold(data, nfold, expand=True, fillna=True, **centre_kwargs):
         else:
             current_rotated_data = (
                 xr.apply_ufunc(
-                    _fast_bilinear_interpolate_rectilinear,
+                    _dask_safe(_fast_bilinear_interpolate_rectilinear),
                     dim0_values[:, None] * np.ones_like(dim1_values),
                     dim1_values[None, :] * np.ones_like(dim0_values)[:, None],
                     entry[dim0].data,

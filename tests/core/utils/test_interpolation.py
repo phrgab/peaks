@@ -394,3 +394,25 @@ def test_output_dtype(ndim, rectilinear, in_dtype, out_dtype):
     assert result.dtype == out_dtype
     assert np.isnan(result[-1])
     np.testing.assert_allclose(result[:-1], expected[:-1], rtol=1e-6)
+
+
+def test_dask_safe_allows_concurrent_calls():
+    # As dask does: numba's workqueue threading layer aborts the process on unguarded concurrent calls
+    from concurrent.futures import ThreadPoolExecutor
+
+    import numba
+
+    x = np.linspace(0, 1, 50)
+    values = np.random.default_rng(0).random(50)
+    new_x = np.random.default_rng(1).random(10_000)
+    expected = interp._fast_linear_interpolate(new_x, x, values)
+    num_threads = numba.get_num_threads()
+
+    def call(_):
+        result = interp._dask_safe(interp._fast_linear_interpolate)(new_x, x, values)
+        return (
+            np.array_equal(result, expected) and numba.get_num_threads() == num_threads
+        )
+
+    with ThreadPoolExecutor(4) as pool:
+        assert all(pool.map(call, range(200)))
