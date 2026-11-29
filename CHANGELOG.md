@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `fit_gold` takes the polynomial order of the EF correction as `EF_correction_order` (0–7); `EF_correction_type` is kept as a legacy alternative ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+
 ### Fixed
 
 - `fit_gold` now takes the sample temperature from the metadata (10 K with a warning if missing) instead of always assuming 10 K ([PR#XX](https://github.com/phrgab/peaks/pull/XX))

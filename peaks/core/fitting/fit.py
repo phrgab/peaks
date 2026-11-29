@@ -175,7 +175,7 @@ def fit(
 _FWHM = 2 * np.sqrt(2 * np.log(2))
 
 
-def fit_gold(data, EF_correction_type="poly4", **kwargs):
+def fit_gold(data, EF_correction_order=4, EF_correction_type=None, **kwargs):
     """
     Helper function for fitting a gold reference scan to a standard LinearDosFermiModel with parameters:
     - Fermi level (EF)
@@ -191,14 +191,13 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
     data_array : xarray.DataArray
         The gold reference data to fit.
 
+    EF_correction_order : int, optional
+        Order (0 to 7) of the polynomial fitted to the Fermi level extracted from all slices along the
+        non-independent dimension of 2D data. 0 gives the average Fermi level. Defaults to 4.
+
     EF_correction_type : str, optional
-        The type of Fermi level correction to determine for 2D data. Options are:
-        - 'poly4' (default): Fit a 4th order polynomial to the extracted Fermi level from all slices along the
-        non-independent dimension.
-        - 'poly3': Fit a 3rd order polynomial to the extracted Fermi level values.
-        - 'quadratic': Fit a quadratic to the extracted Fermi level values.
-        - 'linear': Fit a linear function to the extracted Fermi level values.
-        - 'average': Average the extracted Fermi level values from all slices
+        Legacy alternative to ``EF_correction_order``; cannot be combined with it. Options are
+        'poly4', 'poly3', 'quadratic', 'linear' and 'average', equivalent to orders 4, 3, 2, 1 and 0.
 
     **kwargs : optional
         Additional keyword arguments to initialise paramaeter values. The (fixed) temperature ``T`` defaults
@@ -236,10 +235,24 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
         "linear": 1,
         "average": 0,
     }
-    if data.ndim == 2 and EF_correction_type not in EF_correction_orders:
+    if isinstance(EF_correction_order, str):  # legacy positional fit_gold(data, "poly3")
+        EF_correction_order, EF_correction_type = 4, EF_correction_order
+    if EF_correction_type is not None:
+        # shortcut: an explicit EF_correction_order=4 is indistinguishable from the default
+        if EF_correction_order != 4:
+            raise ValueError(
+                "Specify only one of EF_correction_order and EF_correction_type."
+            )
+        if EF_correction_type not in EF_correction_orders:
+            raise ValueError(
+                f"Unknown EF_correction_type {EF_correction_type!r}. "
+                f"Expected one of {list(EF_correction_orders)}."
+            )
+        EF_correction_order = EF_correction_orders[EF_correction_type]
+    # Checked up front as lmfit only fails after all the per-slice fits (max degree 7)
+    if EF_correction_order not in range(8):
         raise ValueError(
-            f"Unknown EF_correction_type {EF_correction_type!r}. "
-            f"Expected one of {list(EF_correction_orders)}."
+            f"EF_correction_order must be an integer from 0 to 7, got {EF_correction_order!r}."
         )
 
     gold_model = LinearDosFermiModel()
@@ -262,10 +275,10 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
         fit_result = data.fit(gold_model, params, independent_var="eV")
 
         # Fit the Fermi level correction
-        _order = EF_correction_orders[EF_correction_type]
+        _order = int(EF_correction_order)
         EF_correction_fit = fit_result["EF"].quick_fit.poly(_order)
 
-        if EF_correction_type == "average":
+        if _order == 0:
             EF_correction = float(EF_correction_fit["c0"])
             results_text = (
                 f"Average Fermi level correction: {np.round(EF_correction, 3)}"

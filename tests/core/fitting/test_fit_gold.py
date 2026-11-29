@@ -129,6 +129,27 @@ def test_fit_gold_unknown_EF_correction_type():
         _gold_edge(n_angles=3).fit_gold(EF_correction_type="poly7")
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"EF_correction_order": 8},
+        {"EF_correction_order": 2, "EF_correction_type": "linear"},
+    ],
+)
+def test_fit_gold_bad_EF_correction_order(kwargs):
+    with pytest.raises(ValueError, match="EF_correction_order"):
+        _gold_edge(n_angles=3).fit_gold(**kwargs)
+
+
+def test_fit_gold_EF_correction_order_matches_legacy_type():
+    da = _gold_edge(n_angles=3)
+    by_order = da.fit_gold(EF_correction_order=1).attrs["EF_correction"]
+    assert set(by_order) == {"c0", "c1"}
+    assert da.fit_gold(EF_correction_type="linear").attrs["EF_correction"] == by_order
+    assert da.fit_gold("linear").attrs["EF_correction"] == by_order
+    assert isinstance(da.fit_gold(EF_correction_order=0).attrs["EF_correction"], float)
+
+
 def test_temperature_above_400K_is_not_clamped():
     da = _gold_edge()
     da.attrs["_temperature"] = TemperatureMetadataModel(sample=450 * ureg.K)
