@@ -47,6 +47,16 @@ class TestLoadLazy:
         result = load(test_disp_path, lazy=False)
         assert type(result.data.magnitude) is np.ndarray
 
+    def test_lazy_keeps_eager_dtype_and_values(self, test_disp_path):
+        lazy = load(test_disp_path, lazy=True, quiet=True)
+        eager = load(test_disp_path, lazy=False, quiet=True)
+        assert lazy.dtype == eager.dtype == np.float32
+        window = {dim: slice(n // 2, n // 2 + 5) for dim, n in eager.sizes.items()}
+        np.testing.assert_array_equal(
+            lazy.isel(window).compute().data.magnitude,
+            eager.isel(window).data.magnitude,
+        )
+
 
 class TestLoadErrorHandling:
     def test_missing_file_raises(self):
