@@ -9,9 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `reference` option for `degrid`, to extract the mesh pattern from a 2D image (e.g. the mean of a map over its scan dimension) and divide data of any dimensionality by it ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+
 ### Fixed
 
 ### Changed
+
+- `degrid` now filters the log of the data, finds mesh peaks relative to the local FFT background and predicts their harmonics, reducing ringing at sharp features; `cutoff` is now a multiple of that background ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Removed
 

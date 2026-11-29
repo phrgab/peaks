@@ -421,14 +421,15 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
 
 ### degrid
 
-- description: Remove a periodic mesh grid artefact from 2D data by identifying and zeroing high-intensity spikes in the FFT outside a protected central low-frequency region.
+- description: Remove a periodic mesh grid artefact from 2D data by identifying and zeroing peaks in the FFT of the log of the data (the mesh is multiplicative) outside a protected central low-frequency region. Peaks are found relative to the local FFT background, with halved thresholds around the harmonics predicted from the lattice of the strongest peaks. With a `reference`, the mesh pattern is extracted from that 2D image instead and the data (of any dimensionality) divided by it.
 - function: xr.DataArray accessor .degrid()
 - parameters:
   - width: float (optional, default=0.1) — fraction of total width to protect as the central low-frequency region
   - height: float (optional, default=0.1) — fraction of total height to protect as the central low-frequency region
-  - cutoff: float (optional, default=4) — intensity threshold as a multiple of the FFT mean for spike removal
+  - cutoff: float (optional, default=4) — peak threshold as a multiple of the local FFT background; connected points above cutoff / 2 are also removed
+  - reference: xr.DataArray (optional, default=None) — 2D image to extract the mesh pattern from, matching two of the data dims; the data are divided by the pattern, broadcasting over the other dims. Required for data with more than 2 dims, e.g. `FM.degrid(reference=FM.mean("polar"))`
 - returns: xr.DataArray — data with grid artefact removed
-- when_to_use: data from instruments with a physical mesh; before spatial or spectral analysis
+- when_to_use: data from instruments with a physical mesh (fixed-mode detector images); before spatial or spectral analysis. Not for data without a mesh (it is not a no-op), nor for a mesh with a period that is not much smaller than the image. For maps, or sharp features / low counts, pass the mean over the scan dimension as `reference`
 - addresses: grid_artefact
 - effects: removes_artefact
 - family: artefact_removal

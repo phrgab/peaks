@@ -1,13 +1,17 @@
 """Functions that apply general operations on data."""
 
+from itertools import combinations
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pint
 import pint_xarray
 import xarray as xr
 from IPython.display import clear_output
-from numpy.fft import fft2, fftshift, ifft2
+from numpy.fft import fft2, fftshift, ifft2, ifftshift
+from scipy import ndimage
 from scipy.ndimage import gaussian_filter
+from skimage.filters import apply_hysteresis_threshold
 from skimage.registration import phase_cross_correlation
 
 from peaks.core.fitting.models import _shirley_bg
@@ -1065,14 +1069,87 @@ def sym_nfold(data, nfold, expand=True, fillna=True, **centre_kwargs):
     return sym_data
 
 
+def _degrid_harmonics(peak_height, peaks):
+    """Region of the FFT around the harmonics of the mesh, predicted from the lattice of the strongest peaks.
+
+    Parameters
+    ----------
+    peak_height : numpy.ndarray
+        The (centred) FFT magnitude relative to its local background.
+
+    peaks : numpy.ndarray
+        Boolean mask of the peaks identified in peak_height.
+
+    Returns
+    -------
+    harmonics : numpy.ndarray or None
+        Boolean mask of the points within 10 pixels of a predicted harmonic, or None if the peaks do not form a
+        lattice.
+    """
+    centre = np.array(peak_height.shape) // 2
+    labels, n_peaks = ndimage.label(peaks)
+    index = np.arange(1, n_peaks + 1)
+
+    # Vectors from the FFT centre to the 12 strongest peaks in one half of the FFT (the other half is its mirror)
+    vectors = (
+        np.array(ndimage.maximum_position(peak_height, labels, index)).reshape(-1, 2)
+        - centre
+    )
+    strength = ndimage.sum(peak_height, labels, index)
+    half = (vectors[:, 0] > 0) | ((vectors[:, 0] == 0) & (vectors[:, 1] > 0))
+    vectors = vectors[half][np.argsort(strength[half])[::-1][:12]]
+
+    # The reciprocal basis of the mesh is the pair of peaks which puts the most peaks on distinct points of its
+    # lattice (if equal, that with the smallest cell, which predicts the most harmonics). Require at least 5 (the pair
+    # and 3 more), which unrelated peaks are unlikely to reach by chance
+    best, basis = (4, -np.inf), None
+    for pair in combinations(vectors, 2):
+        pair = np.array(pair)
+        cell = abs(np.linalg.det(pair))
+        if cell < 0.2 * np.prod(np.linalg.norm(pair, axis=1)):
+            continue  # (Nearly) collinear
+        orders = vectors @ np.linalg.inv(pair)
+        on_lattice = (np.abs(orders - orders.round()) < 0.06).all(axis=1)
+        n_on_lattice = len(np.unique(orders[on_lattice].round(), axis=0))
+        if (n_on_lattice, -cell) > best:
+            best = (n_on_lattice, -cell)
+            # Refine the basis using all of the peaks on its lattice
+            basis = np.linalg.lstsq(
+                orders[on_lattice].round(), vectors[on_lattice], rcond=None
+            )[0]
+    if basis is None:
+        return None
+
+    # Mark all points of the lattice (other than the origin) that are within the FFT, and the region around them
+    max_order = int(max(peak_height.shape) / np.linalg.norm(basis, axis=1).min()) + 1
+    orders = np.mgrid[-max_order : max_order + 1, -max_order : max_order + 1]
+    orders = orders.reshape(2, -1).T
+    points = np.rint(orders[orders.any(axis=1)] @ basis + centre).astype(int)
+    points = points[((points >= 0) & (points < peak_height.shape)).all(axis=1)]
+    harmonics = np.zeros(peak_height.shape, dtype=bool)
+    harmonics[tuple(points.T)] = True
+    y, x = np.ogrid[-10:11, -10:11]
+    return ndimage.binary_dilation(harmonics, structure=x**2 + y**2 <= 100)
+
+
 @dequantify_quantify_wrapper
-def degrid(data, width=0.1, height=0.1, cutoff=4):
+def degrid(data, width=0.1, height=0.1, cutoff=4, reference=None):
     """Function which removes a mesh grid from 2D data by filtering its fast Fourier transform (FFT).
+
+    The mesh is a multiplicative transmission pattern, so the filtering is performed on the logarithm of the data
+    (homomorphic filtering), where the mesh becomes additive and is confined to sharp Fourier peaks even where the
+    underlying spectrum has sharp features (e.g. bands or a Fermi edge). Fourier peaks are identified relative to the
+    local background of the FFT magnitude, and are removed together with their shoulders. If the strongest peaks
+    form a lattice (as those of a periodic mesh do), the thresholds are halved around its predicted harmonics. For
+    Fourier-based mesh removal in ARPES see Liu et al., J. Electron Spectrosc. Relat. Phenom. 260, 147255 (2022),
+    https://doi.org/10.1016/j.elspec.2022.147255.
+
+    The mesh must be much finer than the image: its Fourier peaks must lie outside the central low-frequency region.
 
     Parameters
     ----------
     data : xarray.DataArray
-        The 2D data to remove a mesh grid from.
+        The data to remove a mesh grid from. Must be 2D unless a reference is given.
 
     width : float, optional
         The width (as a fraction of the total width) of the central low-frequency region of the FFT (which defines most
@@ -1083,8 +1160,17 @@ def degrid(data, width=0.1, height=0.1, cutoff=4):
         most of the important data information) that is excluded from filtering analysis. Defaults to 0.1 (i.e. 10 %).
 
     cutoff : int, float, optional
-        Data points (outside the central low-frequency region) of the FFT with an intensity larger than cutoff
-        multiples of the mean of data (i.e. intensity > cutoff * (data).mean()) are removed. Defaults to 4.
+        Data points (outside the central low-frequency region) of the FFT with a magnitude larger than cutoff
+        multiples of the local background of the FFT magnitude are removed, together with any connected points above
+        cutoff / 2 multiples of it. Defaults to 4.
+
+    reference : xarray.DataArray, optional
+        A 2D image, with dimensions and shape matching two of the dimensions of the data, to extract the mesh pattern
+        from (as the reference divided by the degridded reference). The data are then divided by this pattern,
+        broadcasting over any dimensions not in the reference. The mesh is left uncorrected where the degridded
+        reference is below 20 % of the mean of the reference. Use for data with more than two dimensions, or for
+        data with sharp features or low counts: a reference in which the mesh is the same but the features are
+        smeared out, e.g. the mean of a map over its scan dimension, gives a cleaner mesh pattern. Defaults to None.
 
     Returns
     -------
@@ -1107,16 +1193,54 @@ def degrid(data, width=0.1, height=0.1, cutoff=4):
         # points above a lower cutoff intensity
         degrid_disp = disp.degrid(width=0.2, height=0.2, cutoff=3.2)
 
+        # Remove the mesh grid from every slice of a Fermi map, using the mesh pattern extracted from its mean
+        FM = load('FM1.ibw')
+        degrid_FM = FM.degrid(reference=FM.mean('polar'))
+
     """
+    if reference is not None:
+        if (
+            len(reference.dims) != 2
+            or not set(reference.dims) <= set(data.dims)
+            or any(reference.sizes[dim] != data.sizes[dim] for dim in reference.dims)
+        ):
+            raise ValueError(
+                f"Reference must be 2D, with dimensions {reference.dims} {tuple(reference.shape)} matching those of "
+                f"the data {data.dims} {tuple(data.shape)}."
+            )
+        # Bare values only: reference attrs would otherwise conflict with (and drop) the data's metadata on division
+        ref = reference.pint.dequantify().drop_attrs()
+        degrid_ref = degrid(reference, width, height, cutoff)
+        degrid_ref = degrid_ref.pint.dequantify().drop_attrs()
+        # The mesh pattern, set to 1 (no correction) where the reference is too weak to define it
+        mesh = (ref / degrid_ref).where(degrid_ref > 0.2 * abs(ref).mean(), 1)
+
+        # Divide by the bare Variable: broadcasts by dim name without aligning coords
+        degrid_data = data / mesh.variable
+        # assign (not add): the arithmetic result shares its history object with the input data
+        return degrid_data.history.assign(
+            "Data has been degridded by dividing by the mesh pattern extracted from a reference"
+        )
+
     # Ensure data is a 2D scan, if not raise an error
     if len(data.dims) == 2:
         # Copy the input data to prevent overwrite issues
         data_to_degrid = data.copy(deep=True)
     else:
-        raise Exception("Inputted data must be a 2D scan.")
+        raise Exception(
+            "Inputted data must be a 2D scan. For data with more dimensions, pass a 2D reference to extract the mesh "
+            "from, e.g. the mean of the data over its scan dimension: data.degrid(reference=data.mean('polar'))."
+        )
 
-    # Perform fast Fourier transform (FFT) of data_to_degrid
-    FFT = fft2(data_to_degrid.data)
+    # The mesh is multiplicative, so filter the log of the data. The offset keeps the argument positive and stops
+    # noise in dark regions dominating (a large offset recovers the linear, i.e. additive, filter)
+    values = np.asarray(data_to_degrid.data, dtype=float)
+    offset = 0.2 * np.abs(values).mean() - min(values.min(), 0)
+    if offset <= 0:
+        raise Exception("Inputted data must not be zero everywhere.")
+
+    # Perform fast Fourier transform (FFT) of the log of data_to_degrid
+    FFT = fft2(np.log(values + offset))
 
     # Rearrange the FFT by shifting the zero-frequency component to the centre of the np.array (equivalent to changing
     # range from (0, 2 Pi) to (-Pi, Pi) since FFT is periodic according to period defined by grid size). Useful for
@@ -1160,29 +1284,47 @@ def degrid(data, width=0.1, height=0.1, cutoff=4):
     # can filter
     centre_subtracted_FFT_DataArray = FFT_DataArray - centre_FFT_DataArray
 
-    # Redefine cutoff as cutoff multiples of the mean of the FFT
-    cutoff = float(FFT_DataArray.mean()) * cutoff
+    # Local background of the FFT magnitude: a 10 pixel Gaussian smooth of its log, which the mesh peaks barely shift
+    background = np.exp(
+        gaussian_filter(
+            np.log(np.maximum(FFT_DataArray.data, np.finfo(float).tiny)),
+            10,
+            mode="wrap",
+        )
+    )
+    peak_height = centre_subtracted_FFT_DataArray.data / background
 
-    # Create a filter where any points of centre_subtracted_FFT_DataArray for which the intensity is above the cutoff is
-    # assigned to 0. All other points are assigned to 1
+    # Ensure n=0 components are unaffected by excluding them from the peak search
+    peak_height[int(np.where(n1_values == 0)[0].item())] = 0
+    peak_height[:, int(np.where(n2_values == 0)[0].item())] = 0
+
+    # Identify the mesh peaks as any points above the cutoff, and any points above cutoff / 2 connected to them (the
+    # shoulders of the mesh peaks)
+    peaks = apply_hysteresis_threshold(peak_height, cutoff / 2, cutoff)
+
+    # The mesh is periodic, so its peaks lie on a lattice: halve the thresholds around the predicted harmonics
+    harmonics = _degrid_harmonics(peak_height, peaks)
+    if harmonics is not None:
+        peaks |= apply_hysteresis_threshold(
+            np.where(harmonics, peak_height, 0), cutoff / 4, cutoff / 2
+        )
+
+    # Create a filter where the mesh peaks are assigned to 0. All other points are assigned to 1
     FFT_filter = xr.DataArray(
-        np.where(centre_subtracted_FFT_DataArray.data > cutoff, 0, 1),
+        np.where(peaks, 0, 1),
         dims=("n1", "n2"),
         coords={"n1": n1_values, "n2": n2_values},
     )
 
-    # Ensure n=0 components are unaffected by changing their values in the filter to 1
-    FFT_filter[int(np.where(n1_values == 0)[0].item())] = 1
-    FFT_filter[:, int(np.where(n2_values == 0)[0].item())] = 1
-
-    # Define degrid_data, and assign its contents to the inverse FFT of the original FFT of the data, multiplied by the
-    # filter to remove intense high frequency Fourier components
+    # Define degrid_data, and assign its contents to the inverse of the log transform of the data, with the FFT
+    # multiplied by the filter to remove the mesh Fourier peaks
     degrid_data = data_to_degrid.copy(deep=True)
-    degrid_data.data = abs(ifft2(FFT * FFT_filter.data))
+    degrid_data.data = np.exp(ifft2(ifftshift(FFT * FFT_filter.data)).real) - offset
 
     # Update the analysis history
     degrid_data.history.add(
-        "Data has been degridded by removing intense high frequency Fourier components"
+        "Data has been degridded by removing intense high frequency Fourier components "
+        "of the log of the data"
     )
 
     # Determine the grid that was removed by calculating the difference between the inputted and degridded data
@@ -1219,7 +1361,7 @@ def degrid(data, width=0.1, height=0.1, cutoff=4):
         c="yellow",
         linewidth=2,
     )
-    axes[0].set_title("Data transformed to \nFourier space")
+    axes[0].set_title("Log of data transformed to \nFourier space")
 
     # Plot the FFT with the central central low-frequency region removed
     centre_subtracted_FFT_DataArray.plot(
@@ -1229,13 +1371,15 @@ def degrid(data, width=0.1, height=0.1, cutoff=4):
 
     # Plot the filter
     FFT_filter.plot(ax=axes[2], y="n2", add_colorbar=False, cmap="binary_r")
-    axes[2].set_title("Filter determined by \npoints above cutoff")
+    axes[2].set_title(
+        "Filter: peaks above local background \nand predicted mesh harmonics"
+    )
 
     # Plot the FFT multiplied by the filter (thus with intense high frequency Fourier components removed)
     (FFT_DataArray * FFT_filter).plot(
         ax=axes[3], y="n2", robust=True, add_colorbar=False, cmap="binary"
     )
-    axes[3].set_title("Apply filter to data to \nremove points above cutoff")
+    axes[3].set_title("Apply filter to remove \nthe mesh peaks")
 
     plt.tight_layout()
 
@@ -1246,8 +1390,15 @@ def degrid(data, width=0.1, height=0.1, cutoff=4):
     data_to_degrid.plot(ax=axes[0], add_colorbar=False, cmap="binary")
     axes[0].set_title("Input data")
 
-    # Plot the degridded data
-    degrid_data.plot(ax=axes[1], add_colorbar=False, cmap="binary")
+    # Plot the degridded data on the colour scale of the inputted data (it can go slightly negative in dark regions,
+    # which would otherwise switch xarray to a colour scale centred on 0)
+    degrid_data.plot(
+        ax=axes[1],
+        add_colorbar=False,
+        cmap="binary",
+        vmin=float(data_to_degrid.min()),
+        vmax=float(data_to_degrid.max()),
+    )
     axes[1].set_title("Degridded data")
 
     # Plot the difference between the inputted and degridded data, representing the mesh grid removed
