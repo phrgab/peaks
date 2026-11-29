@@ -15,6 +15,7 @@ from peaks.core.metadata.metadata_methods import compare_metadata
 from peaks.core.process.fermi_level_correction import _flatten_EF
 from peaks.core.utils.datatree_utils import get_list_of_DataArrays_from_DataTree
 from peaks.core.utils.interpolation import (
+    _dask_interp_kwargs,
     _fast_bilinear_interpolate_rectilinear,
     _fast_linear_interpolate,
 )
@@ -725,6 +726,9 @@ def rotate(data, rotation, **centre_kwargs):
             vectorize=True,
             exclude_dims=set(rot_dims),
             dask="parallelized",
+            **_dask_interp_kwargs(
+                data, **{rot_dims[0]: new_coord0.size, rot_dims[1]: new_coord1.size}
+            ),
             keep_attrs=True,
         )
         .assign_coords(
@@ -1008,6 +1012,9 @@ def sym_nfold(data, nfold, expand=True, fillna=True, **centre_kwargs):
                     vectorize=True,
                     exclude_dims=set([dim0, dim1]),
                     dask="parallelized",
+                    **_dask_interp_kwargs(
+                        entry, **{dim0: dim0_values.size, dim1: dim1_values.size}
+                    ),
                     keep_attrs=True,
                 )
                 .assign_coords(

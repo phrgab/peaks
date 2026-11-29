@@ -20,6 +20,18 @@ def _empty_result_numba(n_points, orig_values):
     return lambda n_points, orig_values: np.empty(n_points, dtype)
 
 
+def _dask_interp_kwargs(data, **output_sizes):
+    """Keywords for `xr.apply_ufunc` so the interpolators accept dask-backed `data`.
+
+    `output_sizes` gives the new length of each output core dimension whose size changes: dask needs these (and the
+    output dtype) up front, where numpy input does not.
+    """
+    return {
+        "output_dtypes": [np.float32 if data.dtype == np.float32 else np.float64],
+        "dask_gufunc_kwargs": {"output_sizes": output_sizes, "allow_rechunk": True},
+    }
+
+
 def _is_linearly_spaced(array, tol=1e-8):
     """
     Check if a numpy array is linearly spaced within some numerical precision.

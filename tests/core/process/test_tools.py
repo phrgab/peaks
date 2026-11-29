@@ -967,3 +967,36 @@ def test_norm_by_I0_without_I0_raises():
     data = xr.DataArray(np.ones((2, 2)), dims=("eV", "theta_par"))
     with pytest.raises(ValueError, match="No I0 coordinate"):
         norm_by_I0(data)
+
+
+def _as_dask(data):
+    # Chunk the magnitude, as lazy loading does (chunking quantified data also chunks its coordinates)
+    return data.pint.dequantify().chunk().pint.quantify()
+
+
+@pytest.mark.parametrize(
+    "tool, kwargs",
+    [
+        ("k_convert", {"quiet": True}),
+        ("rotate", {"rotation": 10}),
+        ("sym_nfold", {"nfold": 3}),
+        ("sym_nfold", {"nfold": 3, "expand": False}),
+    ],
+)
+def test_interpolation_tools_accept_dask_data(disp, tool, kwargs):
+    # These used to raise for dask-backed data: the resized output dimensions were not declared to dask
+    if tool == "k_convert":
+        data = disp
+    else:
+        rng = np.random.default_rng(0)
+        data = _simulate_fake_scan(
+            rng.random((30, 40)).astype("float32"), dims=("kx", "ky")
+        )
+
+    expected = getattr(data, tool)(**kwargs).pint.dequantify()
+    lazy_result = getattr(_as_dask(data), tool)(**kwargs).pint.dequantify()
+
+    assert lazy_result.chunks is not None  # still lazy
+    result = lazy_result.compute()
+    assert result.dtype == expected.dtype
+    xr.testing.assert_allclose(result, expected)

@@ -5,7 +5,10 @@ import numpy as np
 import pint_xarray
 import xarray as xr
 
-from peaks.core.utils.interpolation import _fast_bilinear_interpolate_rectilinear
+from peaks.core.utils.interpolation import (
+    _dask_interp_kwargs,
+    _fast_bilinear_interpolate_rectilinear,
+)
 from peaks.core.utils.misc import analysis_warning
 
 
@@ -127,6 +130,7 @@ def _flatten_EF(da):
         exclude_dims={"eV"},
         vectorize=True,
         dask="parallelized",
+        **_dask_interp_kwargs(da, eV=EK_new.size),
         keep_attrs=True,
     )
     # Update co-ords for new EK values

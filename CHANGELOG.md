@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `k_convert` crashing on data with no photon energy in the metadata ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `correct_swept_scan_bad_pixels` interpolating incorrectly across bad regions wider than one pixel ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - Pixel-size error in the Gaussian convolution of fit models (e.g. `fit_gold`) and in `estimate_EF` ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `k_convert`, `rotate`, `sym_nfold` and `merge_data` (EF alignment) failing on lazily loaded (dask) data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Changed
 
