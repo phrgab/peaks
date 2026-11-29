@@ -10,6 +10,7 @@ if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import peaks as pks  # noqa: E402, F401
+from peaks.core.GUI.fit_panel import fit_panel  # noqa: E402
 from peaks.core.GUI.fit_panel.fit_panel import _FitPanel  # noqa: E402
 from peaks.core.GUI.GUI_utils import qt_runtime  # noqa: E402
 
@@ -83,7 +84,8 @@ def test_1d_build_drag_fit_and_code(make_panel):
     # Fit range and generated code
     panel.range_region.setRegion((-0.8, 0.8))
     code = panel.code_text.toPlainText()
-    assert '.sel({"eV": slice(-0.8, 0.8)})' in code
+    assert '.sel({"eV": slice(-0.802, 0.802)})' in code  # half-way to the next point
+    assert data.sel(eV=slice(-0.802, 0.802)).size == panel._range_mask().sum()
     result = run_code(panel, data)
     assert float(result["p0_center"]) == pytest.approx(
         panel.params["p0_center"].value, abs=1e-3
@@ -198,3 +200,67 @@ def test_constraints(make_panel):
     assert panel.params["p1_sigma"].value == sigma
     assert "p0_" not in panel.code_text.toPlainText()
     run_code(panel, data)
+
+
+def dispersion(n_eV=40):
+    theta = np.linspace(-10, 10, 201)
+    eV = np.linspace(0, -0.4, n_eV)
+    centres = 2 + 10 * eV
+    y = gaussian(theta[None, :], 1, centres[:, None], 0.5) + 0.1
+    da = xr.DataArray(y, coords={"eV": eV, "theta_par": theta}, dims=("eV", "theta_par"))
+    return da, centres
+
+
+def test_2d_crop_modes_and_fit_all(make_panel):
+    data, centres = dispersion()
+    panel = make_panel(data)
+    panel._add_component("Constant")
+    panel._add_component("Gaussian")
+    panel._test_fit()
+
+    # Crop: the box drives the fit range and keeps the slice inside it
+    panel.crop.setPos((-8, -0.3), finish=False)
+    panel.crop.setSize((14, 0.25))
+    assert panel.range_region.getRegion() == pytest.approx((-8, 6))
+    assert -0.3 <= data.eV.values[panel.slice_index] <= -0.05
+    code = panel.code_text.toPlainText()
+    selected = data.sel(theta_par=slice(-8, 6), eV=slice(-0.05, -0.3))
+    sel_text = code.split("data.sel(")[1].split(").fit")[0]
+    assert eval(f"data.sel({sel_text})").shape == selected.shape
+
+    # Dragging the range on the curve plot moves the box
+    panel.range_region.setRegion((-5, 5))
+    assert panel._crop_bounds()[0] == pytest.approx((-5, 5))
+
+    # Sequential from the slice (start omitted at the crop's first slice)
+    first = int(np.flatnonzero(data.eV.values <= -0.05)[0])
+    panel._restore_slice(first)
+    assert "sequential_start" not in panel.code_text.toPlainText()
+    panel._restore_slice(first + 10)
+    assert "sequential_start" in panel.code_text.toPlainText()
+    assert panel.slice_line.label.format == "start"
+
+    panel._fit_all()
+    fitted = panel.fit_all
+    np.testing.assert_allclose(fitted.eV, data.eV.sel(eV=slice(-0.05, -0.3)))
+    np.testing.assert_allclose(
+        fitted["p0_center"], centres[(data.eV <= -0.05) & (data.eV >= -0.3)], atol=1e-3
+    )
+    assert len(panel.overlay) == 1 and "0 failed" in panel.status.text()
+    assert len(panel.fit_all_curve.getData()[0]) > 0  # this slice's fit is shown
+
+    # Independent mode
+    panel.mode_tabs.setCurrentIndex(list(fit_panel.MODES).index("Independent"))
+    assert "sequential=False" in panel.code_text.toPlainText()
+    assert panel.slice_line.label.format == "preview"
+    panel._fit_all()
+    assert "independent" in panel.status.text()
+
+    # A change to the model clears the stale result
+    panel._add_component("Gaussian")
+    assert panel.fit_all is None and panel.overlay == []
+
+    # State round trip keeps the mode and crop
+    other = make_panel(data)
+    other.set_state(panel.get_state())
+    assert other.code_text.toPlainText() == panel.code_text.toPlainText()

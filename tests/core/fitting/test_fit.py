@@ -120,6 +120,100 @@ class TestFit:
             fake_disp.fit(model, params)
 
 
+class TestFitStartAndPerSlice:
+    @staticmethod
+    def _band():
+        # A Gaussian MDC peak dispersing strongly with energy
+        eV = np.linspace(0, -0.4, 41)
+        k = np.linspace(-1, 1, 201)
+        centres = 0.6 + 2 * eV
+        values = np.exp(-((k[None] - centres[:, None]) ** 2) / (2 * 0.03**2))
+        da = xr.DataArray(values, coords={"eV": eV, "k": k}, dims=("eV", "k"))
+        return da, centres
+
+    @staticmethod
+    def _params(center):
+        model = GaussianModel()
+        return model, model.make_params(center=center, sigma=0.03, amplitude=0.075)
+
+    def test_sequential_start_fits_outwards_in_data_order(self):
+        da, centres = self._band()
+        model, params = self._params(centres[20])
+        result = da.fit(
+            model, params, independent_var="k", sequential_start={"eV": da.eV[20]}
+        )
+        np.testing.assert_allclose(result.eV, da.eV)
+        np.testing.assert_allclose(result["center"], centres, atol=1e-4)
+
+    def test_reverse_returns_data_order(self):
+        da, centres = self._band()
+        model, params = self._params(centres[-1])
+        result = da.fit(
+            model, params, independent_var="k", reverse_sequential_fit_order=True
+        )
+        np.testing.assert_allclose(result.eV, da.eV)
+        np.testing.assert_allclose(result["center"], centres, atol=1e-4)
+
+    def test_sequential_start_errors(self):
+        da, centres = self._band()
+        model, params = self._params(centres[0])
+        with pytest.raises(ValueError, match="single key"):
+            da.fit(model, params, independent_var="k", sequential_start={"k": 0})
+        with pytest.raises(ValueError, match="not both"):
+            da.fit(
+                model,
+                params,
+                independent_var="k",
+                sequential_start={"eV": 0},
+                reverse_sequential_fit_order=True,
+            )
+        with pytest.raises(ValueError, match="only to a sequential fit"):
+            da.fit(
+                model,
+                params,
+                independent_var="k",
+                sequential=False,
+                sequential_start={"eV": 0},
+            )
+
+    def test_keyframe_params_per_slice_fit(self):
+        from peaks.core.fitting.fit import keyframe_params
+
+        da, centres = self._band()
+        model, params = self._params(0)
+        params["sigma"].set(min=0)
+        keyframes = {
+            float(da.eV[0]): {"center": centres[0]},
+            float(da.eV[-1]): {"center": centres[-1]},
+        }
+        per_slice = keyframe_params(params, keyframes, da.eV)
+        assert per_slice.dims == ("eV",)
+        assert per_slice.values[20]["center"].value == pytest.approx(centres[20])
+        assert per_slice.values[20]["sigma"].min == 0
+        result = da.fit(model, per_slice, independent_var="k")
+        np.testing.assert_allclose(result["center"], centres, atol=1e-4)
+
+    def test_failed_slices_are_nan(self):
+        da, centres = self._band()
+        da = da.where(da.eV > -0.355)  # last 5 slices all NaN: the fit raises for them
+        model, params = self._params(centres[0])
+        from peaks.core.fitting import fit as fit_module
+
+        # Call the function directly: the accessor reloads the module, undoing the patch
+        with patch.object(fit_module, "analysis_warning") as warn:
+            result = fit_module.fit(da, model, params, independent_var="k")
+        assert "failed for 5 of 41" in warn.call_args.args[0]
+        assert np.isnan(result["center"][-5:]).all()
+        np.testing.assert_allclose(result["center"][:-5], centres[:-5], atol=1e-4)
+        assert result["fit_model"].values[-1] is None
+
+    def test_all_failed_raises(self):
+        da, centres = self._band()
+        model, params = self._params(centres[0])
+        with pytest.raises(ValueError):
+            (da * np.nan).fit(model, params, independent_var="k", sequential=False)
+
+
 class TestEstimateEF:
     def test_estimate_EF(self):
         from peaks.core.fitting.fit_functions import _fermi_function

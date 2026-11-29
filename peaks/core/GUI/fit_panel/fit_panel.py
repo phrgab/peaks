@@ -24,6 +24,14 @@ COMPONENTS = {
 }
 COLOURS = [(238, 119, 51), (51, 187, 238), (0, 153, 136), (204, 51, 153), (238, 204, 17)]
 TABLE_COLUMNS = ["Parameter", "Value", "Min", "Max", "Vary", "Expr", "± Err"]
+# Modes for fitting all slices of 2D data: tab name -> explanation
+MODES = {
+    "Sequential": "Start at the red line with the parameters in the table; each next "
+    "slice starts from its neighbour's fit, working outwards in both directions.",
+    "Independent": "Every slice starts from the parameters in the table, set at the "
+    "red line. Suits features that barely move; runs in parallel for lazy data.",
+}
+SLICE_ROLES = {"Sequential": "start", "Independent": "preview"}
 
 
 def fit_panel(data, independent_var=None, backend=None):
@@ -37,10 +45,9 @@ def fit_panel(data, independent_var=None, backend=None):
     Parameters
     ----------
     data : xarray.DataArray
-        1D data (e.g. an EDC or MDC), or 2D data to fit sequentially along the
-        independent variable (e.g. MDCs of a dispersion). Pick the slice used to set
-        the starting parameters by dragging the line on the image; the generated code
-        starts the sequential fit from that slice.
+        1D data (e.g. an EDC or MDC), or 2D data to fit slice by slice along the
+        independent variable (e.g. MDCs of a dispersion). For 2D data, pick the slice
+        used to set the starting parameters by dragging the red line on the image.
     independent_var : str, optional
         Dimension of the independent variable for 2D data. Defaults to the last
         dimension (fit MDCs of a conventional ``(eV, theta_par)`` dispersion); can be
@@ -72,6 +79,13 @@ def fit_panel(data, independent_var=None, backend=None):
     fit range. **Test fit** fits the current slice (**Undo** restores the previous
     values); **Copy code** copies code that rebuilds the model and parameters and runs
     the full fit.
+
+    For 2D data, drag the dashed box on the image to crop the data. The tabs under
+    **Fitting all slices** choose how the full fit treats the slices: *Sequential*
+    starts at the red line and works outwards, each slice starting from its
+    neighbour's fit; *Independent* starts every slice from the table's parameters.
+    **Fit all slices** runs the generated code in the panel and marks the fitted peak
+    centres on the image, with the current slice's fit in green.
     """
     if isinstance(data, xr.DataArray) and 1 in data.shape:
         data = data.squeeze()
@@ -102,6 +116,15 @@ def _variable_name(data):
 
 def _fmt(value):
     return "" if value is None or not np.isfinite(value) else f"{value:.6g}"
+
+
+def _fmt_close(value, tol):
+    """Shortest text for ``value`` that is within ``tol`` of it."""
+    for digits in range(3, 18):
+        text = f"{value:.{digits}g}"
+        if abs(float(text) - value) <= tol:
+            return text
+    return repr(float(value))
 
 
 def _parse(text, default):
@@ -144,6 +167,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.slice_index = 0
         self.updating = False  # set while plot items are moved by code
         self.fermi_line = None
+        self.fit_all = None  # result of the last Fit all
+        self.overlay = []  # Fit all markers on the image
 
         self._init_UI()
         self._set_indep(self.indep)
@@ -153,7 +178,7 @@ class _FitPanel(QtWidgets.QMainWindow):
     # ##############################
     def _init_UI(self):
         self.setWindowTitle("Fit Panel")
-        self.setGeometry(100, 100, 1050, 760)
+        self.setGeometry(100, 100, 1050, 840)
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
         layout = QtWidgets.QHBoxLayout(central)
@@ -164,17 +189,37 @@ class _FitPanel(QtWidgets.QMainWindow):
         controls = QtWidgets.QVBoxLayout()
         layout.addLayout(controls, stretch=2)
 
-        # Independent variable and slice (2D data only)
+        # Independent variable, slice and crop (2D data only)
         self.slice_box = QtWidgets.QGroupBox("Data")
-        slice_layout = QtWidgets.QHBoxLayout(self.slice_box)
-        slice_layout.addWidget(QtWidgets.QLabel("Fit along:"))
+        slice_layout = QtWidgets.QGridLayout(self.slice_box)
+        slice_layout.addWidget(QtWidgets.QLabel("Fit along:"), 0, 0)
         self.indep_combo = QtWidgets.QComboBox()
         self.indep_combo.addItems(self.data.dims)
-        slice_layout.addWidget(self.indep_combo)
+        slice_layout.addWidget(self.indep_combo, 0, 1)
         self.slice_label = QtWidgets.QLabel()
-        slice_layout.addWidget(self.slice_label, stretch=1)
+        slice_layout.addWidget(self.slice_label, 0, 2)
+        crop_hint = QtWidgets.QLabel("Crop: drag the box on the image.")
+        crop_hint.setStyleSheet("color: grey;")
+        slice_layout.addWidget(crop_hint, 1, 0, 1, 2)
+        self.reset_crop_button = QtWidgets.QPushButton("Reset crop")
+        slice_layout.addWidget(self.reset_crop_button, 1, 2)
         self.slice_box.setVisible(self.data.ndim == 2)
         controls.addWidget(self.slice_box)
+
+        # How the full fit treats the slices (2D data only)
+        self.mode_box = QtWidgets.QGroupBox("Fitting all slices")
+        mode_layout = QtWidgets.QVBoxLayout(self.mode_box)
+        self.mode_tabs = QtWidgets.QTabWidget()
+        for name, text in MODES.items():
+            page = QtWidgets.QLabel(text)
+            page.setWordWrap(True)
+            page.setMargin(6)
+            self.mode_tabs.addTab(page, name)
+        mode_layout.addWidget(self.mode_tabs)
+        self.fit_all_button = QtWidgets.QPushButton("Fit all slices")
+        mode_layout.addWidget(self.fit_all_button)
+        self.mode_box.setVisible(self.data.ndim == 2)
+        controls.addWidget(self.mode_box)
 
         # Components
         comp_box = QtWidgets.QGroupBox("Model")
@@ -228,6 +273,9 @@ class _FitPanel(QtWidgets.QMainWindow):
         controls.addWidget(self.status)
 
         self.indep_combo.currentTextChanged.connect(self._set_indep)
+        self.reset_crop_button.clicked.connect(self._reset_crop)
+        self.mode_tabs.currentChanged.connect(self._mode_changed)
+        self.fit_all_button.clicked.connect(self._fit_all)
         self.graphics_layout.scene().sigMouseClicked.connect(self._mouse_clicked)
         self.add_button.clicked.connect(lambda: self._add_component())
         self.remove_button.clicked.connect(self._remove_component)
@@ -252,7 +300,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         if self.data.ndim == 2:
             self.other = next(d for d in self.data.dims if d != indep)
             y = self.data[self.other].values
-            image_plot = self.graphics_layout.addPlot(row, 0)
+            self.image_plot = image_plot = self.graphics_layout.addPlot(row, 0)
             image_plot.setLabels(bottom=indep, left=self.other)
             image = pg.ImageItem(
                 self.data.transpose(self.other, indep).values, axisOrder="row-major"
@@ -267,11 +315,30 @@ class _FitPanel(QtWidgets.QMainWindow):
             image_plot.addItem(image)
             self.slice_index = min(self.slice_index, len(y) - 1)
             self.slice_line = pg.InfiniteLine(
-                y[self.slice_index], angle=0, movable=True, pen=pg.mkPen("r", width=2)
+                y[self.slice_index],
+                angle=0,
+                movable=True,
+                pen=pg.mkPen("r", width=2),
+                label="",
+                labelOpts=dict(position=0.05, color="r", anchors=[(0, 1), (0, 1)]),
             )
             self.slice_line.setBounds((min(y), max(y)))
             image_plot.addItem(self.slice_line)
             self.slice_line.sigPositionChanged.connect(self._slice_moved)
+            self.crop = pg.RectROI(
+                (min(self.x), min(y)),
+                (np.ptp(self.x), np.ptp(y)),
+                pen=pg.mkPen(
+                    (255, 255, 255), width=1.5, style=QtCore.Qt.PenStyle.DashLine
+                ),
+                maxBounds=QtCore.QRectF(min(self.x), min(y), np.ptp(self.x), np.ptp(y)),
+                removable=False,
+            )
+            for corner in ([0, 0], [1, 0], [0, 1]):
+                self.crop.addScaleHandle(corner, [1 - corner[0], 1 - corner[1]])
+            image_plot.addItem(self.crop)
+            self.crop.sigRegionChanged.connect(self._crop_changed)
+            self.slice_line.label.setFormat(SLICE_ROLES[self._mode()])
             row += 1
         self.dc_plot = self.graphics_layout.addPlot(row, 0)
         self.dc_plot.setLabels(bottom=indep)
@@ -285,7 +352,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.range_region.setBounds((min(self.x), max(self.x)))
         self.range_region.setZValue(-10)
         self.dc_plot.addItem(self.range_region)
-        self.range_region.sigRegionChanged.connect(self._refresh)
+        self.range_region.sigRegionChanged.connect(self._range_changed)
+        self.fit_all_curve = self.dc_plot.plot(pen=pg.mkPen((0, 200, 0), width=1.5))
         self.resid_plot = self.graphics_layout.addPlot(row + 1, 0)
         self.resid_plot.setXLink(self.dc_plot)
         self.resid_plot.setLabels(left="residual")
@@ -297,6 +365,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         for comp in self.components:
             comp["items"] = []
         self.fermi_line = None
+        self.overlay = []
+        self.fit_all = None
         self._make_component_items()
         self._update_slice()
 
@@ -314,14 +384,63 @@ class _FitPanel(QtWidgets.QMainWindow):
         if self.data.ndim == 2:
             self.y = self.data.isel({self.other: self.slice_index}).values
             value = self.data[self.other].values[self.slice_index]
-            self.slice_label.setText(f"{self.other} = {value:.4g}")
+            coord = self.data[self.other].values
+            step = abs(coord[1] - coord[0]) if len(coord) > 1 else 1
+            self.slice_label.setText(f"{self.other} = {_fmt_close(value, step / 4)}")
             self.updating = True
             self.slice_line.setValue(value)
             self.updating = False
         else:
             self.y = self.data.values
         self.data_curve.setData(self.x, self.y)
+        self._show_fit_all_slice()
         self._refresh()
+
+    def _crop_bounds(self):
+        """``((x0, x1), (y0, y1))`` of the crop box (2D data)."""
+        (x0, y0), (w, h) = self.crop.pos(), self.crop.size()
+        return (x0, x0 + w), (y0, y0 + h)
+
+    def _crop_changed(self):
+        """Crop box moved: follow with the fit range and keep the slice inside it."""
+        if self.updating:
+            return
+        (x0, x1), (y0, y1) = self._crop_bounds()
+        self.updating = True
+        self.range_region.setRegion((x0, x1))
+        self.slice_line.setBounds((y0, y1))
+        self.updating = False
+        coord = self.data[self.other].values
+        inside = np.flatnonzero((coord >= y0) & (coord <= y1))
+        if len(inside) and self.slice_index not in inside:
+            self.slice_index = int(inside[np.argmin(np.abs(inside - self.slice_index))])
+        self._update_slice()
+
+    def _range_changed(self):
+        """Fit range dragged on the curve plot: follow with the crop box."""
+        if self.updating:
+            return
+        if self.data.ndim == 2:
+            (lo, hi), (y0, y1) = self.range_region.getRegion(), self._crop_bounds()[1]
+            self.updating = True
+            self.crop.setPos((lo, y0), finish=False)
+            self.crop.setSize((hi - lo, y1 - y0), finish=False)
+            self.updating = False
+        self._refresh()
+
+    def _reset_crop(self):
+        y = self.data[self.other].values
+        self.crop.setPos((min(self.x), min(y)), finish=False)
+        self.crop.setSize((np.ptp(self.x), np.ptp(y)))
+
+    def _mode(self):
+        return self.mode_tabs.tabText(self.mode_tabs.currentIndex())
+
+    def _mode_changed(self):
+        """Label the slice line with its role in the current mode."""
+        if self.data.ndim == 2:
+            self.slice_line.label.setFormat(SLICE_ROLES[self._mode()])
+            self._refresh()
 
     def _range_mask(self):
         lo, hi = self.range_region.getRegion()
@@ -439,6 +558,7 @@ class _FitPanel(QtWidgets.QMainWindow):
                 if name in self.params and name not in self.derived:
                     _copy_param(self.params[name], param)
         self.result = None
+        self._clear_fit_all()
         self.status.setText("" if self.components else "Add a component to start.")
         self._drop_broken_constraints(old)
         self.comp_list.clear()
@@ -769,11 +889,6 @@ class _FitPanel(QtWidgets.QMainWindow):
             classes.append("FermiFunctionModel")
         if self.conv_check.isChecked():
             classes.append("GaussianConvolvedFitModel")
-        if (
-            self.data.ndim == 2
-            and 0 < self.slice_index < self.data.sizes[self.other] - 1
-        ):
-            lines.append("import xarray as xr")
         lines += [
             f"from peaks.core.fitting.models import {', '.join(classes)}",
             "",
@@ -799,33 +914,94 @@ class _FitPanel(QtWidgets.QMainWindow):
         return "\n".join(lines + self._fit_code())
 
     def _fit_code(self):
-        data = self.data_name
-        mask = self._range_mask() | ~np.isfinite(self.y)
-        if not mask.all():
-            lo, hi = self.range_region.getRegion()
-            if self.x[0] > self.x[-1]:
-                lo, hi = hi, lo
-            data += f'.sel({{"{self.indep}": slice({lo:.6g}, {hi:.6g})}})'
+        sels = [self._sel_text(self.indep, *self.range_region.getRegion())]
+        if self.data.ndim == 2:
+            sels.append(self._sel_text(self.other, *self._crop_bounds()[1]))
+        sels = [text for text in sels if text]
+        data = self.data_name + (f".sel({{{', '.join(sels)}}})" if sels else "")
         if self.data.ndim == 1:
             return [f"fit_result = {data}.fit(model, params)"]
-        other, i, n = self.other, self.slice_index, self.data.sizes[self.other]
-        fit = f'.fit(model, params, independent_var="{self.indep}"'
-        reverse = ", reverse_sequential_fit_order=True)"
-        if i == 0:
-            return [f"fit_result = {data}{fit})"]
-        if i == n - 1:
-            return [
-                f'fit_result = {data}{fit}{reverse}.isel({{"{other}": slice(None, None, -1)}})'
-            ]
-        # Sequential fits out from the slice the parameters were set on
-        return [
-            f"data_to_fit = {data}",
-            f'fit_up = data_to_fit.isel({{"{other}": slice({i}, None)}}){fit})',
-            f'fit_down = data_to_fit.isel({{"{other}": slice(None, {i + 1})}}){fit}{reverse}',
-            "fit_result = xr.concat(",
-            f'    [fit_down.isel({{"{other}": slice(None, 0, -1)}}), fit_up], dim="{other}"',
-            ")",
-        ]
+        call = f'fit_result = {data}.fit(model, params, independent_var="{self.indep}"'
+        if self._mode() == "Independent":
+            return [call + ", sequential=False)"]
+        coord = self.data[self.other].values
+        y0, y1 = self._crop_bounds()[1]
+        first = np.flatnonzero((coord >= y0) & (coord <= y1))[:1]
+        if self.slice_index in first:
+            return [call + ")"]
+        step = abs(coord[1] - coord[0])
+        start = _fmt_close(coord[self.slice_index], step / 4)
+        return [call + f', sequential_start={{"{self.other}": {start}}})']
+
+    def _sel_text(self, dim, lo, hi):
+        """``.sel`` entry selecting exactly the co-ordinates of ``dim`` in [lo, hi]."""
+        coord = self.data[dim].values
+        inside = (coord >= lo) & (coord <= hi)
+        if inside.all() or not inside.any():
+            return None
+        # Bounds half-way to the first co-ordinates outside: short but exact
+        ordered = np.sort(coord)
+        step = np.min(np.diff(ordered))
+        a, b = coord[inside].min(), coord[inside].max()
+        below, above = ordered[ordered < a], ordered[ordered > b]
+        lower = _fmt_close((a + below[-1]) / 2, step / 4) if len(below) else "None"
+        upper = _fmt_close((b + above[0]) / 2, step / 4) if len(above) else "None"
+        if coord[0] > coord[-1]:
+            lower, upper = upper, lower
+        return f'"{dim}": slice({lower}, {upper})'
+
+    # ##############################
+    # Fit all slices
+    # ##############################
+    def _fit_all(self):
+        """Run the generated code, so the result matches what the user will paste."""
+        if self.model is None:
+            return
+        namespace = {self.data_name: self.data}
+        try:
+            exec(self._code(), namespace)
+        except Exception as e:
+            self.status.setText(f"Fit all failed: {e}")
+            return
+        self._clear_fit_all()
+        self.fit_all = namespace["fit_result"]
+        model_results = self.fit_all["fit_model"].values
+        failed = sum(m is None for m in model_results.flat)
+        self.status.setText(
+            f"Fitted {model_results.size} slices ({self._mode().lower()}), {failed} "
+            "failed. Fitted centres are on the image; the green curve is this slice's fit."
+        )
+        for i, comp in enumerate(self.components):
+            name = f"{comp['prefix']}center"
+            if name in self.fit_all:
+                x, y = self.fit_all[name].values, self.fit_all[self.other].values
+                ok = np.isfinite(x)
+                item = pg.ScatterPlotItem(
+                    x[ok], y[ok], size=5, pen=None, brush=COLOURS[i % len(COLOURS)]
+                )
+                self.image_plot.addItem(item, ignoreBounds=True)  # keep the zoom
+                self.overlay.append(item)
+        self._show_fit_all_slice()
+
+    def _clear_fit_all(self):
+        for item in self.overlay:
+            self.image_plot.removeItem(item)
+        self.overlay = []
+        self.fit_all = None
+        self.fit_all_curve.setData([], [])
+
+    def _show_fit_all_slice(self):
+        """Show the Fit all result for the current slice, if it was fitted."""
+        model_result = None
+        if self.fit_all is not None:
+            value = self.data[self.other].values[self.slice_index]
+            match = np.flatnonzero(self.fit_all[self.other].values == value)
+            if len(match):
+                model_result = self.fit_all["fit_model"].values[match[0]]
+        if model_result is None:
+            self.fit_all_curve.setData([], [])
+        else:
+            self.fit_all_curve.setData(model_result.userkws["x"], model_result.best_fit)
 
     # ##############################
     # Notebook cell re-run
@@ -845,6 +1021,12 @@ class _FitPanel(QtWidgets.QMainWindow):
             "conv": self.conv_check.isChecked(),
             "params": params,
             "range": [float(v) for v in self.range_region.getRegion()],
+            "mode": self.mode_tabs.currentIndex(),
+            "crop": (
+                [[float(v) for v in b] for b in self._crop_bounds()]
+                if self.data.ndim == 2
+                else None
+            ),
         }
 
     def set_state(self, state):
@@ -853,10 +1035,18 @@ class _FitPanel(QtWidgets.QMainWindow):
         steps = [
             ("independent variable", lambda: self._set_indep(state["indep"])),
             ("slice", lambda: self._restore_slice(state["slice_index"])),
+            ("mode", lambda: self.mode_tabs.setCurrentIndex(state["mode"])),
+            ("crop", lambda: self._restore_crop(state["crop"])),
             ("range", lambda: self.range_region.setRegion(state["range"])),
             ("model", lambda: self._restore_model(state)),
         ]
         qt_runtime.apply_state_steps(steps)
+
+    def _restore_crop(self, crop):
+        if crop is not None:
+            (x0, x1), (y0, y1) = crop
+            self.crop.setPos((x0, y0), finish=False)
+            self.crop.setSize((x1 - x0, y1 - y0))
 
     def _restore_slice(self, index):
         if self.data.ndim == 2:

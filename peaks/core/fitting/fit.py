@@ -18,6 +18,7 @@ def fit(
     independent_var=None,
     sequential=True,
     reverse_sequential_fit_order=False,
+    sequential_start=None,
 ):
     """
     Fit an :class:`lmfit.Model` to an :class:`xarray.DataArray`, specifying the co-ordinate correspinding to
@@ -30,8 +31,11 @@ def fit(
           The data to fit the model to.
     model: lmfit.Model
         The model to fit to the data.
-    params: lmfit.Parameters
-        Initial parameters for the model fitting.
+    params: lmfit.Parameters or xarray.DataArray
+        Initial parameters for the model fitting. For different starting values on each slice, pass an
+        :class:`xarray.DataArray` of :class:`lmfit.Parameters` (all with the same parameter names) along the
+        non-independent dimension(s), e.g. from :func:`keyframe_params`; slices are then fitted independently
+        (``sequential`` is ignored).
     independent_var: str, optional
          The name of the dimension that represents the independent variable. If the data_array only has a single
          dimension, then this parameter can be omitted, but if the data_array has multiple dimensions, then it
@@ -39,20 +43,36 @@ def fit(
     sequential: bool
         If True, and `data_array` is 2D, use the results of the previous fit to update the starting parameters
         for the next iteration. Assumes that the initial parameters are for the first slice
-        (i.e. `data_array.isel(dim=0)` slice) along the non-independent dimension.
+        (i.e. `data_array.isel(dim=0)` slice) along the non-independent dimension, or for the slice given by
+        `sequential_start`.
         Defaults to True.
         If False, fit the model to the entire data array at once.
     reverse_sequential_fit_order: bool
-        Use to reverse the order of a sequential fit along the non-independent dimension. Defaults to False.
+        Use to reverse the order of a sequential fit along the non-independent dimension, i.e. start from the
+        last slice. Defaults to False.
+    sequential_start: dict, optional
+        For a sequential fit, the slice to start from, as ``{dim: value}`` for the non-independent dimension
+        (the nearest slice is used), e.g. ``{"eV": 105.0}``. The initial parameters are for this slice; the fit
+        proceeds from it to the end of the data, then from it back to the start. Defaults to the first slice.
 
     Returns
     -------
     xarray.DataSet
-        A DataSet containing the best-fit parameters, their uncertainties, and the :class:`lmfit.ModelResult` object.
+        A DataSet containing the best-fit parameters, their uncertainties, and the :class:`lmfit.ModelResult` object,
+        in the order of the data. Slices whose fit fails (e.g. too few points after masking) are NaN, with a
+        warning; if every slice fails, the error is raised.
     """
+    per_slice = isinstance(params, xr.DataArray)
+    template = params.values.flat[0] if per_slice else params
+    n_params = len(template)
+    failures = []
 
-    def fit_func(y, x, model, initial_params):
-        result = model.fit(y, params=initial_params, x=x)
+    def fit_func(y, x, initial_params):
+        try:
+            result = model.fit(y, params=initial_params, x=x)
+        except Exception as e:
+            failures.append(e)
+            return np.array([np.nan] * (2 * n_params) + [None], dtype=object)
         best_values = np.array([result.params[param].value for param in result.params])
         uncertainties = np.array(
             [
@@ -84,16 +104,26 @@ def fit(
             )
         else:
             independent_var = data_array.dims[0]
+    if per_slice and independent_var in params.dims:
+        raise ValueError(
+            "Per-slice `params` must not vary along the independent variable."
+        )
 
-    if data_array.ndim > 2 and sequential:
+    if data_array.ndim > 2 and sequential and not per_slice:
         sequential = False
         analysis_warning(
             "Sequential fitting only supported for 2D data. Defaulting to non-sequential.",
             title="Analysis info",
             warn_type="info",
         )
+    sequential = sequential and data_array.ndim == 2 and not per_slice
+    if sequential_start is not None and not sequential:
+        raise ValueError(
+            "`sequential_start` applies only to a sequential fit of 2D data."
+        )
+
     # Sequential fitting, updating params each iteration
-    if sequential and len(data_array.dims) == 2:
+    if sequential:
         if isinstance(data_array.data, da.array.core.Array):
             raise ValueError(
                 "Dask arrays are not supported for sequential fitting. Either set `sequential=False` or load your "
@@ -102,53 +132,91 @@ def fit(
 
         non_indep_dim = list(set(data_array.dims) - set([independent_var]))[0]
         non_indep_dim_len = data_array.sizes[non_indep_dim]
+        if sequential_start is not None:
+            if reverse_sequential_fit_order:
+                raise ValueError(
+                    "Use either `sequential_start` or `reverse_sequential_fit_order`, not both."
+                )
+            if set(sequential_start) != {non_indep_dim}:
+                raise ValueError(
+                    f"`sequential_start` should be a dict with the single key {non_indep_dim!r}."
+                )
+            coord = data_array[non_indep_dim].values
+            start = int(
+                np.argmin(np.abs(coord - float(sequential_start[non_indep_dim])))
+            )
+        else:
+            start = non_indep_dim_len - 1 if reverse_sequential_fit_order else 0
 
-        if reverse_sequential_fit_order:
-            # Reverse the order of the non-independent dimension
-            data_array = data_array.isel({non_indep_dim: slice(None, None, -1)})
-
-        fit_results = []
-        # Iterate through all slices along the non-independent dimension
-        for i in tqdm(range(non_indep_dim_len), desc="Fitting"):
-            data_array_slice = data_array.isel({non_indep_dim: i})
+        # Fit from the start slice to the end, then from the start back to the beginning
+        order = list(range(start, non_indep_dim_len)) + list(range(start - 1, -1, -1))
+        fit_results = {}
+        start_params = params
+        for i in tqdm(order, desc="Fitting"):
+            if i == start - 1:
+                params = start_params
             results_subset = xr.apply_ufunc(
                 fit_func,
-                data_array_slice,
+                data_array.isel({non_indep_dim: i}),
                 data_array.coords[independent_var],
-                kwargs={"model": model, "initial_params": params},
+                kwargs={"initial_params": params},
                 input_core_dims=[[independent_var], [independent_var]],
                 output_core_dims=[["fit_params"]],
                 vectorize=True,
                 output_dtypes=[object],
                 keep_attrs=False,
             )
-            fit_results.append(results_subset)
+            fit_results[i] = results_subset
 
-            # Update the initial parameters for the next iteration
-            params = results_subset.isel(fit_params=-1).item().params
+            # Update the initial parameters for the next iteration (unless this slice failed)
+            model_result = results_subset.isel(fit_params=-1).item()
+            if model_result is not None:
+                params = model_result.params
+                if i == start:
+                    start_params = params
         # Concatenate the results along the non-independent dimension into a single DataArray
-        results = xr.concat(fit_results, dim=non_indep_dim)
+        results = xr.concat(
+            [fit_results[i] for i in range(non_indep_dim_len)], dim=non_indep_dim
+        )
     else:
         # Apply the fitting function across all dimensions except the independent variable
+        args = [data_array, data_array.coords[independent_var]]
+        core_dims = [[independent_var], [independent_var]]
+        kwargs = {}
+        if per_slice:
+            args.append(params)
+            core_dims.append([])
+        else:
+            kwargs["initial_params"] = params
         results = xr.apply_ufunc(
             fit_func,
-            data_array,
-            data_array.coords[independent_var],
-            kwargs={"model": model, "initial_params": params},
-            input_core_dims=[[independent_var], [independent_var]],
+            *args,
+            kwargs=kwargs,
+            input_core_dims=core_dims,
             output_core_dims=[["fit_params"]],
             vectorize=True,
             dask="parallelized",
             output_dtypes=[object],
             dask_gufunc_kwargs={
-                "output_sizes": {"fit_params": len(params) * 2 + 1},
+                "output_sizes": {"fit_params": n_params * 2 + 1},
                 "allow_rechunk": True,
             },
             keep_attrs=False,
         )
 
+    if failures:
+        n_slices = results.size // (2 * n_params + 1)
+        if len(failures) >= n_slices:
+            raise failures[0]
+        analysis_warning(
+            f"The fit failed for {len(failures)} of {n_slices} slices, which are NaN in the result. "
+            f"First error: {failures[0]}",
+            title="Analysis warning",
+            warn_type="warning",
+        )
+
     # Create parameter names, adding "_stderr" for uncertainties, and "model_result" for the serialized data
-    param_names = list(params.keys())
+    param_names = list(template.keys())
     all_param_names = (
         param_names + [f"{name}_stderr" for name in param_names] + ["fit_model"]
     )
@@ -169,6 +237,60 @@ def fit(
 
     results_ds.attrs["independent_var"] = independent_var
     return results_ds
+
+
+def keyframe_params(params, keyframes, coord):
+    """Per-slice starting parameters, interpolated linearly between keyframes.
+
+    Use with :func:`fit` to give each slice of 2D data its own starting values, e.g. to follow a dispersing band,
+    and fit all slices independently (in parallel for lazily loaded data).
+
+    Parameters
+    ----------
+    params : lmfit.Parameters
+        Parameters for the model, giving bounds, vary, constraints, and the values of any parameter not in the
+        keyframes.
+    keyframes : dict
+        ``{coord_value: {param_name: value}}``: the starting values at a few slices. Values are held constant
+        beyond the first and last keyframes. Constrained parameters are set by their expressions.
+    coord : xarray.DataArray
+        The 1D co-ordinate of the non-independent dimension, e.g. ``data["eV"]``.
+
+    Returns
+    -------
+    xarray.DataArray
+        :class:`lmfit.Parameters` along ``coord``, to pass as ``params`` to :func:`fit`.
+
+    Examples
+    --------
+    Example usage is as follows::
+
+        params = model.make_params()  # ... set bounds etc.
+        keyframes = {
+            105.02: {"p0_center": 3.1, "p0_sigma": 0.2},
+            104.90: {"p0_center": 4.5, "p0_sigma": 0.3},
+        }
+        params_per_slice = keyframe_params(params, keyframes, data["eV"])
+        fit_result = data.fit(model, params_per_slice, independent_var="theta_par")
+    """
+    positions = np.array(sorted(keyframes), dtype=float)
+    frames = [keyframes[k] for k in sorted(keyframes)]
+    names = {name for frame in frames for name in frame}
+    per_slice = np.empty(coord.size, dtype=object)
+    for i, x in enumerate(np.asarray(coord.values, dtype=float)):
+        slice_params = params.copy()
+        for name in names:
+            if slice_params[name].expr:
+                continue
+            known = [
+                (pos, f[name])
+                for pos, f in zip(positions, frames, strict=True)
+                if name in f
+            ]
+            xs, ys = zip(*known, strict=True)
+            slice_params[name].set(value=float(np.interp(x, xs, ys)))
+        per_slice[i] = slice_params
+    return xr.DataArray(per_slice, coords={coord.name: coord.values}, dims=coord.name)
 
 
 def fit_gold(data, EF_correction_type="poly4", **kwargs):
