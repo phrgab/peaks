@@ -228,6 +228,45 @@ class TestDOS:
         assert "eV" in result.dims
         assert result.size == disp["eV"].size
 
+    def test_DOS_skips_nans(self):
+        # NaN borders, as after k-conversion, plus a fully NaN energy row
+        values = np.random.default_rng(1).random((50, 100))
+        values[:, :10] = np.nan
+        values[5, 50] = np.nan
+        values[7, :] = np.nan
+        da = _simulate_fake_scan(values)
+        result = da.DOS()
+        with np.errstate(all="ignore"), pytest.warns(RuntimeWarning):
+            expected = np.nanmean(values, axis=1)
+        np.testing.assert_array_equal(result.data.magnitude, expected)
+        assert result.data.units == da.data.units
+
+    def test_DOS_stays_lazy_on_dask_data(self):
+        import dask
+        import dask.array
+
+        values = np.random.default_rng(2).random((50, 100))
+        values[:, :10] = np.nan
+        da = _simulate_fake_scan(dask.array.from_array(values, chunks=(25, 50)))
+
+        def no_compute(*args, **kwargs):
+            raise AssertionError("DOS computed dask-backed data")
+
+        with dask.config.set(scheduler=no_compute):
+            result = da.DOS()
+        assert isinstance(result.data.magnitude, dask.array.Array)
+        expected = _simulate_fake_scan(values).DOS()
+        np.testing.assert_allclose(
+            result.data.magnitude.compute(), expected.data.magnitude, rtol=1e-12
+        )
+
+
+def test_tot_skips_nans():
+    values = np.random.default_rng(3).random((50, 100))
+    assert _simulate_fake_scan(values).tot().data.magnitude == values.mean()
+    values[:, :10] = np.nan
+    assert _simulate_fake_scan(values).tot().data.magnitude == np.nanmean(values)
+
 
 class TestRadialCuts:
     def test_radial_cuts_on_circle_returns_straight_line(self):

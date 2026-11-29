@@ -7,6 +7,7 @@ from peaks.core.metadata.base_metadata_models import (
     ARPESCalibrationModel,
     PhotonMetadataModel,
 )
+from peaks.core.process import k_conversion as kc
 from peaks.core.process.fermi_level_correction import _add_estimated_hv, _get_wf
 from peaks.core.utils.sample_data import ExampleData
 
@@ -70,6 +71,26 @@ def test_k_convert_estimates_stay_off_the_original_data(blank_hv):
     assert len(_history(data)) == n_records
     assert out.metadata.photon.hv is not None
     assert out.metadata.calibration.EF_correction is not None
+
+
+@pytest.mark.parametrize("EF_set", [True, False])
+def test_k_convert_shares_no_metadata_with_the_input(monkeypatch, EF_set):
+    # k_convert writes estimates to the metadata of its working copy of the data, so in-place
+    # edits there or on the output must not reach the input
+    data = ExampleData.dispersion()
+    if EF_set:
+        data.metadata.set_EF_correction(data.estimate_EF())
+    values = data.pint.magnitude.copy()
+    working = []
+    get_wf = kc._get_wf
+    monkeypatch.setattr(kc, "_get_wf", lambda da: working.append(da) or get_wf(da))
+
+    out = kc.k_convert(data, quiet=True)
+
+    np.testing.assert_array_equal(data.pint.magnitude, values)
+    for key, value in data.attrs.items():
+        assert working[0].attrs[key] is not value, key
+        assert out.attrs[key] is not value, key
 
 
 def test_estimated_hv_leaves_single_history_record():

@@ -306,6 +306,17 @@ def EDC(data, k=0, dk=0):
     return edc
 
 
+def _nanmean(data, dims):
+    """NaN-skipping mean of `data` over `dims`, keeping the attributes."""
+    # For numpy data the NaN-skipping mean copies the whole array, so take the plain mean
+    # (identical without NaNs) and only redo it skipping NaNs if they show up
+    if isinstance(data.pint.magnitude, np.ndarray):
+        mean = data.mean(dims, keep_attrs=True, skipna=False)
+        if not mean.isnull().any():
+            return mean
+    return data.mean(dims, keep_attrs=True)
+
+
 def DOS(data):
     """Integrate over all but the energy axis to return the best approximation to the DOS possible from the data.
 
@@ -339,8 +350,7 @@ def DOS(data):
     # Get relevant dimensions to integrate over
     int_dim = list(filter(lambda i: i != "eV", data.dims))
 
-    # Calculate the DOS
-    dos = data.mean(int_dim, keep_attrs=True)
+    dos = _nanmean(data, int_dim)
 
     # Update the analysis history
     hist = "Integrated along axes: " + str(int_dim)
@@ -382,7 +392,7 @@ def tot(data, spatial_int=False):
     """
     # Integrate over spatial dimensions
     if spatial_int:
-        data_tot = data.mean(["x1", "x2"], keep_attrs=True)
+        data_tot = _nanmean(data, ["x1", "x2"])
         hist = "Integrated along axes: " + str(["x1", "x2"])
 
     # Integrate over non-spatial dimensions
@@ -390,7 +400,7 @@ def tot(data, spatial_int=False):
         # Get relevant dimensions to integrate over
         int_dim = list(filter(lambda n: n != "x1" and n != "x2", data.dims))
         hist = "Integrated along axes: " + str(int_dim)
-        data_tot = data.mean(int_dim, keep_attrs=True)
+        data_tot = _nanmean(data, int_dim)
 
     # Update the analysis history
     data_tot = data_tot.history.assign(hist)

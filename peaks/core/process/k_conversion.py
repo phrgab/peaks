@@ -1,5 +1,7 @@
 """Functions used to apply k-space conversions to data."""
 
+import copy
+
 import numba_progress
 import numexpr as ne
 import numpy as np
@@ -897,7 +899,18 @@ def k_convert(
         for axis, angle in angles.items()
     }
     angles = unit_stripped_angles
-    da = da.pint.to({"hv": "eV", "eV": "eV"}).pint.dequantify()
+    da = da.pint.to({"hv": "eV", "eV": "eV"})
+    # Dequantify without .pint.dequantify(), which copies the data. The attrs are deep-copied on
+    # purpose: the EF/hv estimates written to da's metadata below must not reach the caller's data
+    # (.pint.to also copies them, but only incidentally)
+    units = da.pint.units or da.attrs.get("units")
+    da = xr.DataArray(
+        da.pint.magnitude,
+        coords=da.coords.to_dataset().pint.dequantify().coords,
+        dims=da.dims,
+        name=da.name,
+        attrs=copy.deepcopy(da.attrs) | ({} if units is None else {"units": str(units)}),
+    )
 
     # Make a progressbar
     pb_steps = 3
