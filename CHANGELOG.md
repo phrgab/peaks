@@ -11,7 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Interpolation at grid edges (e.g. in `k_convert`): no extrapolation, and spurious negative values, just below the first coordinate; points exactly on the first or last coordinate are no longer NaN ([PR#98](https://github.com/phrgab/peaks/pull/98))
+- NaN on the analyser axis in the angle transformations for analysers with deflectors ([PR#98](https://github.com/phrgab/peaks/pull/98))
+
 ### Changed
+
+- `k_convert` no longer sets negative values to zero, and leaves regions outside the measured range as NaN ([PR#98](https://github.com/phrgab/peaks/pull/98))
 
 ### Removed
 

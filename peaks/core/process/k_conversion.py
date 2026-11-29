@@ -203,7 +203,11 @@ def _fIp(alpha, beta, delta_, xi_, chi_, Ek):  # Type I with deflector
     kvac_str = "KVAC_CONST * sqrt(Ek)"
 
     # Mapping functions
-    sinc_a2b2_str = "sin(sqrt(alpha**2 + beta**2))/(sqrt(alpha**2 + beta**2))"
+    # sinc(sqrt(alpha^2 + beta^2)) -> 1 on the analyser axis (alpha = beta = 0), where the literal form is 0/0
+    sinc_a2b2_str = (
+        "where(alpha**2 + beta**2 > 0, "
+        "sin(sqrt(alpha**2 + beta**2)) / sqrt(alpha**2 + beta**2), 1.0)"
+    )
     kx = ne.evaluate(
         f"{kvac_str} * ("
         "(((-alpha * cos(delta_) * cos(xi_)) + (beta * sin(delta_) * cos(chi_)) "
@@ -252,7 +256,11 @@ def _fIIp(alpha, beta, delta_, xi_, chi_, Ek):  # Type II with deflector
     kvac_str = "KVAC_CONST * sqrt(Ek)"
 
     # Mapping function
-    sinc_a2b2_str = "sin(sqrt(alpha**2 + beta**2))/(sqrt(alpha**2 + beta**2))"
+    # sinc(sqrt(alpha^2 + beta^2)) -> 1 on the analyser axis (alpha = beta = 0), where the literal form is 0/0
+    sinc_a2b2_str = (
+        "where(alpha**2 + beta**2 > 0, "
+        "sin(sqrt(alpha**2 + beta**2)) / sqrt(alpha**2 + beta**2), 1.0)"
+    )
     kx = ne.evaluate(
         f"{kvac_str} * ("
         "(((-beta * cos(delta_) * cos(xi_)) - (alpha * sin(delta_) * cos(chi_)) "
@@ -431,12 +439,15 @@ def _fIp_inv(kx, ky, delta_, xi_, chi_, Ek):  # Type I, with deflector
         f"(({_tij(21)}) * kx) + (({_tij(22)}) * ky) + (({_tij(23)}) * ({k2p_str}))"
     )
 
-    alpha = ne.evaluate(
-        f"-arccos(({arg1_str}) / ({kvac_str})) * ({arg2_str}) / sqrt(({kvac_str})**2 - ({arg1_str})**2)"
+    # arccos(u)/sqrt(1-u^2) -> 1 as u -> 1: take that limit on the analyser axis (and where rounding gives u > 1)
+    ratio_str = (
+        f"where(({kvac_str})**2 - ({arg1_str})**2 > 0, "
+        f"arccos(({arg1_str}) / ({kvac_str})) / sqrt(({kvac_str})**2 - ({arg1_str})**2), "
+        f"1 / ({kvac_str}))"
     )
-    beta = ne.evaluate(
-        f"-arccos(({arg1_str}) / ({kvac_str})) * ({arg3_str}) / sqrt(({kvac_str})**2 - ({arg1_str})**2)"
-    )
+
+    alpha = ne.evaluate(f"-({arg2_str}) * {ratio_str}")
+    beta = ne.evaluate(f"-({arg3_str}) * {ratio_str}")
 
     return alpha, beta
 
@@ -482,12 +493,15 @@ def _fIIp_inv(kx, ky, delta_, xi_, chi_, Ek):  # Type II, with deflector
         f"(({_tij(11)}) * kx) + (({_tij(12)}) * ky) + (({_tij(13)}) * ({k2p_str}))"
     )
 
-    alpha = ne.evaluate(
-        f"arccos(({arg1_str}) / ({kvac_str})) * ({arg2_str}) / sqrt(({kvac_str})**2 - ({arg1_str})**2) "
+    # arccos(u)/sqrt(1-u^2) -> 1 as u -> 1: take that limit on the analyser axis (and where rounding gives u > 1)
+    ratio_str = (
+        f"where(({kvac_str})**2 - ({arg1_str})**2 > 0, "
+        f"arccos(({arg1_str}) / ({kvac_str})) / sqrt(({kvac_str})**2 - ({arg1_str})**2), "
+        f"1 / ({kvac_str}))"
     )
-    beta = ne.evaluate(
-        f"-arccos(({arg1_str}) / ({kvac_str})) * ({arg3_str}) / sqrt(({kvac_str})**2 - ({arg1_str})**2) "
-    )
+
+    alpha = ne.evaluate(f"({arg2_str}) * {ratio_str} ")
+    beta = ne.evaluate(f"-({arg3_str}) * {ratio_str} ")
 
     return alpha, beta
 
@@ -1103,10 +1117,6 @@ def k_convert(
         interpolated_data = _convert_to_kz(
             interpolated_data, kz, wf, [np.min(Ek_new), np.max(Ek_new)]
         )
-
-    # Do a hack to remove some noise at the boundary which can give negative values, screwing up the plots
-    if da.min() <= 0:
-        interpolated_data = interpolated_data.where(interpolated_data > 0, 0)
 
     # Update the energy type in data attributes
     interpolated_data.metadata.analyser.scan.eV_type = "Binding Energy"
