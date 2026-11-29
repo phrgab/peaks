@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `k_convert`, `rotate`, `sym_nfold` and `merge_data` (EF alignment) failing on lazily loaded (dask) data ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Analysis warnings printing only an object repr outside notebooks ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Lazily loaded ARPES data being promoted to float64 rather than staying float32 as when loaded eagerly ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- `disp_from_hv` and `estimate_EF` overwriting the photon energies in the metadata of the hv scan they were called on ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- `estimate_EF` (and so `k_convert`) reading a lazily loaded hv scan from file once per photon energy ([PR#100](https://github.com/phrgab/peaks/pull/100))
 
 ### Changed
 

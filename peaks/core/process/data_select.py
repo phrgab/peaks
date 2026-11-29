@@ -888,7 +888,8 @@ def disp_from_hv(da, hv):
     del hv_scan["hv"]
     del hv_scan["KE_delta"]
 
-    # Update the hv attribute
+    # Update the hv attribute, on a copy as the selection shares its metadata with the hv scan
+    hv_scan.attrs["_photon"] = copy.deepcopy(hv_scan.attrs["_photon"])
     hv_scan.metadata.photon.set("hv", float(hv), add_history=False)
 
     # Update analysis history

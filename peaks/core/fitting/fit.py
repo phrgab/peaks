@@ -362,10 +362,14 @@ def estimate_EF(da):
     # Check for an hv scan
     if "hv" in da.dims and "kinetic" in da.metadata.analyser.scan.eV_type.lower():
         # Iterate through the photon energies and estimate at each
+        # Integrate over angle for all hv at once: for lazy data, computing each DOS on its own
+        # would re-read the data from file once per hv
+        int_dim = [dim for dim in da.dims if dim not in ("hv", "eV")]
+        dos = da.mean(int_dim, keep_attrs=True).compute()
         EF_values = []
         for hv in da.hv.data:
-            data_hv = da.disp_from_hv(hv=hv)
-            EF = _estimate_EF(data_hv.DOS().fillna(0).data, data_hv.eV.data)
+            data_hv = dos.disp_from_hv(hv=hv)
+            EF = _estimate_EF(data_hv.fillna(0).data, data_hv.eV.data)
             EF_values.append(EF)
         EF_data = xr.DataArray(EF_values, dims=["hv"], coords={"hv": da.hv.data})
         # Fit the result to a 2nd order polynomial
