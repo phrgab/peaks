@@ -1,6 +1,8 @@
 """Miscellaneous helper functions."""
 
 import contextlib
+import html
+import re
 import sys
 import time
 import warnings
@@ -23,9 +25,22 @@ _MARIMO_CALLOUT_KINDS: dict[str, _CalloutKind] = {
 }
 
 
+class _Callout(Markdown):
+    """Markdown alert box that falls back to readable plain text where Markdown is not rendered
+    (scripts, terminal IPython), since ``display`` prints the ``repr`` there."""
+
+    def __init__(self, data, plain_text):
+        super().__init__(data)
+        self._plain_text = plain_text
+
+    def __repr__(self):
+        return self._plain_text
+
+
 def analysis_warning(text, warn_type="info", title="Analysis info", quiet=False):
     """Tool to display a string as a warning in a formatted box.
-    In marimo notebooks, renders as a ``marimo.callout`` instead.
+    In marimo notebooks, renders as a ``marimo.callout`` instead. Outside a notebook (scripts, terminal IPython),
+    prints the title and text as plain text with any HTML markup stripped.
 
     Parameters
     ----------
@@ -66,10 +81,12 @@ def analysis_warning(text, warn_type="info", title="Analysis info", quiet=False)
             w_kind = _MARIMO_CALLOUT_KINDS.get(warn_type, "info")
             mo.output.append(mo.callout(mo.md(f"**{title}:** {text}"), kind=w_kind))
         else:
+            plain_text = re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", str(text)))
             display(
-                Markdown(
+                _Callout(
                     '<div class="alert alert-block alert-%s"><b>%s: </b> %s </div>'
-                    % (warn_type, title, text)
+                    % (warn_type, title, text),
+                    f"{title}: {html.unescape(plain_text)}",
                 )
             )
 

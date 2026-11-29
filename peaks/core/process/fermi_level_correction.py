@@ -2,9 +2,13 @@
 
 import numexpr as ne
 import numpy as np
+import pint_xarray
 import xarray as xr
 
-from peaks.core.utils.interpolation import _fast_bilinear_interpolate_rectilinear
+from peaks.core.utils.interpolation import (
+    _dask_interp_kwargs,
+    _fast_bilinear_interpolate_rectilinear,
+)
 from peaks.core.utils.misc import analysis_warning
 
 
@@ -126,6 +130,7 @@ def _flatten_EF(da):
         exclude_dims={"eV"},
         vectorize=True,
         dask="parallelized",
+        **_dask_interp_kwargs(da, eV=EK_new.size),
         keep_attrs=True,
     )
     # Update co-ords for new EK values
@@ -164,11 +169,10 @@ def _get_wf(da):
     if "hv" in da.dims:
         hv = da.hv.data
     else:
-        hv = da.metadata.photon.hv
-        if hv is not None:
-            hv = hv.to("eV").magnitude
-    if hv is None:
-        hv = _add_estimated_hv(da)
+        # Get hv from the metadata, estimating if not present
+        if da.metadata.photon.hv is None:
+            _add_estimated_hv(da)
+        hv = da.metadata.photon.hv.to("eV").magnitude
 
     return hv - Ek_at_EF
 
@@ -280,9 +284,7 @@ def _add_estimated_hv(da):
 
     """
     # Check no existing hv value exists
-    if "hv" in da.dims or (
-        hasattr(hasattr(da.metadata, "photon"), "hv") and da.metadata.photon.hv
-    ):
+    if "hv" in da.dims or da.metadata.photon.hv is not None:
         return
 
     # Check if EF correction is present and estimate if not
@@ -305,11 +307,14 @@ def _add_estimated_hv(da):
         hv_est = EF + 4.4  # Taking 4.4 eV as a reasonable work function
         hv_est_str = str(hv_est) + " eV."
 
-    da.metadata.photon.hv = hv_est
+    # add_history=False: the generic "manually set" record would be misleading for an estimate
+    da.metadata.photon.set(
+        "hv", hv_est * pint_xarray.unit_registry.eV, add_history=False
+    )
 
     # Update history and warning
     update_str = (
-        f"hv set from automatic estimation of photon energy to: {hv_est_str}. "
+        f"hv set from automatic estimation of photon energy to: {hv_est_str} "
         f"Check for accuracy."
     )
     analysis_warning(update_str, "warning", "Analysis warning")

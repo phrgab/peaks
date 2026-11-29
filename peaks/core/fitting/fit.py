@@ -327,7 +327,7 @@ def _estimate_EF(y, x):
         return noise
 
     # Smooth the data and compute its derivative
-    sigma_px = 0.01 / (abs(x[-1] - x[0]) / len(x))
+    sigma_px = 0.01 / (abs(x[-1] - x[0]) / (len(x) - 1))
     deriv = np.gradient(gaussian_filter1d(y, sigma=sigma_px), x)
     y_filtered = -gaussian_filter1d(deriv, 2)
     noise = noise_level(y_filtered)
@@ -362,10 +362,14 @@ def estimate_EF(da):
     # Check for an hv scan
     if "hv" in da.dims and "kinetic" in da.metadata.analyser.scan.eV_type.lower():
         # Iterate through the photon energies and estimate at each
+        # Integrate over angle for all hv at once: for lazy data, computing each DOS on its own
+        # would re-read the data from file once per hv
+        int_dim = [dim for dim in da.dims if dim not in ("hv", "eV")]
+        dos = da.mean(int_dim, keep_attrs=True).compute()
         EF_values = []
         for hv in da.hv.data:
-            data_hv = da.disp_from_hv(hv=hv)
-            EF = _estimate_EF(data_hv.DOS().fillna(0).data, data_hv.eV.data)
+            data_hv = dos.disp_from_hv(hv=hv)
+            EF = _estimate_EF(data_hv.fillna(0).data, data_hv.eV.data)
             EF_values.append(EF)
         EF_data = xr.DataArray(EF_values, dims=["hv"], coords={"hv": da.hv.data})
         # Fit the result to a 2nd order polynomial

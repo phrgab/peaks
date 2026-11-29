@@ -107,7 +107,7 @@ class GaussianConvolvedFitModel(create_xarray_compatible_lmfit_model(CompositeMo
     def __init__(self, model):
         def _gauss_conv(x, sigma_conv):
             """Convert sigma_conv from eV units to pixels."""
-            return sigma_conv / (abs(x[-1] - x[0]) / len(x))
+            return sigma_conv / (abs(x[-1] - x[0]) / (len(x) - 1))
 
         def _convolve_gauss(model, sigma_conv_pxl):
             """Apply Gaussian convolution."""
