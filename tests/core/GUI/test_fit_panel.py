@@ -1,0 +1,200 @@
+"""Headless tests for the fit set-up panel."""
+
+import os
+
+import numpy as np
+import pytest
+import xarray as xr
+
+if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import peaks as pks  # noqa: E402, F401
+from peaks.core.GUI.fit_panel.fit_panel import _FitPanel  # noqa: E402
+from peaks.core.GUI.GUI_utils import qt_runtime  # noqa: E402
+
+
+@pytest.fixture
+def make_panel():
+    qt_runtime._get_runtime(headless_fallback=True)
+    panels = []
+
+    def make(data, independent_var=None):
+        panels.append(_FitPanel(data, independent_var, "data"))
+        return panels[-1]
+
+    yield make
+    for panel in panels:
+        qt_runtime.flush_deletes(qt_runtime.destroy_widget(panel))
+
+
+def gaussian(x, amplitude, center, sigma):
+    return (
+        amplitude
+        / (sigma * np.sqrt(2 * np.pi))
+        * np.exp(-((x - center) ** 2) / (2 * sigma**2))
+    )
+
+
+def edc():
+    x = np.linspace(-1, 1, 401)
+    rng = np.random.default_rng(0)
+    y = gaussian(x, 1, -0.3, 0.05) + gaussian(x, 0.5, 0.25, 0.08) + 0.5 + 0.2 * x
+    return xr.DataArray(y + rng.normal(0, 0.05, x.size), coords={"eV": x}, dims="eV")
+
+
+def run_code(panel, data):
+    namespace = {"data": data}
+    exec(panel.code_text.toPlainText(), namespace)
+    return namespace["fit_result"]
+
+
+def test_1d_build_drag_fit_and_code(make_panel):
+    data = edc()
+    panel = make_panel(data)
+    panel._add_component("Linear")
+    panel._add_component("Gaussian", x=-0.3, y=10)  # double-click placement
+    assert panel.params["p0_center"].value == pytest.approx(-0.3)
+    assert panel._peak_height(panel.components[1])[1] == pytest.approx(
+        10 - panel._eval(np.array([-0.3]), exclude="p0_")[0]
+    )
+
+    # Drag the peak and width handles
+    centre_handle, width_handle = panel.components[1]["items"][1:]
+    centre_handle.setPos(-0.28, 6)
+    assert panel.params["p0_center"].value == pytest.approx(-0.28)
+    assert panel._peak_height(panel.components[1])[1] == pytest.approx(6)
+    width_handle.setPos(-0.28 + 0.1, 3)
+    assert panel._hwhm(panel.components[1]) == pytest.approx(0.1)
+
+    centre_handle.setPos(-0.3, 8)  # roughly on the first peak
+    width_handle.setPos(-0.3 + 0.06, 4)
+    panel._add_component("Gaussian")  # placed at the largest residual
+    assert panel.params["p1_center"].value == pytest.approx(0.25, abs=0.1)
+
+    panel._test_fit()
+    assert panel.result.success
+    centres = sorted(panel.params[f"p{i}_center"].value for i in range(2))
+    assert centres == pytest.approx([-0.3, 0.25], abs=0.01)
+    panel._undo()
+    assert panel.params["p0_center"].value == -0.3
+    panel._test_fit()
+
+    # Fit range and generated code
+    panel.range_region.setRegion((-0.8, 0.8))
+    code = panel.code_text.toPlainText()
+    assert '.sel({"eV": slice(-0.8, 0.8)})' in code
+    result = run_code(panel, data)
+    assert float(result["p0_center"]) == pytest.approx(
+        panel.params["p0_center"].value, abs=1e-3
+    )
+
+    # Edit the table: fix a parameter and constrain another
+    names = [panel.table.item(r, 0).text() for r in range(panel.table.rowCount())]
+    assert "p0_fwhm" not in names  # derived parameters are hidden
+    row = names.index("p1_sigma")
+    panel.table.item(row, 5).setText("p0_sigma")
+    assert panel.params["p1_sigma"].expr == "p0_sigma"
+    panel.table.item(row, 5).setText("not_a_param")
+    assert not panel.params["p1_sigma"].expr  # invalid expressions are rejected
+    assert "Invalid entry" in panel.status.text()
+
+
+def test_fermi_and_convolution_and_state(make_panel):
+    data = edc()
+    panel = make_panel(data)
+    panel._add_component("Constant")
+    panel.fermi_check.setChecked(True)
+    panel.conv_check.setChecked(True)
+    assert panel.params["fermi_EF"].value == 0
+    panel.fermi_line.setValue(0.1)
+    assert panel.params["fermi_EF"].value == pytest.approx(0.1)
+    panel.components[0]["items"][1].setValue(2.0)
+    assert panel.params["bg0_c"].value == pytest.approx(2.0)
+    code = panel.code_text.toPlainText()
+    assert "FermiFunctionModel" in code and "GaussianConvolvedFitModel(model)" in code
+    run_code(panel, data)
+
+    state = panel.get_state()
+    other = make_panel(data)
+    other.set_state(state)
+    assert other.code_text.toPlainText() == code
+
+
+@pytest.mark.parametrize("index", [0, 10, 39])
+def test_2d_sequential_code_from_chosen_slice(make_panel, index):
+    theta = np.linspace(-10, 10, 201)
+    eV = np.linspace(0, -0.4, 40)  # descending, as can happen after loading
+    centres = 2 + 10 * eV
+    y = gaussian(theta[None, :], 1, centres[:, None], 0.5) + 0.1
+    data = xr.DataArray(
+        y, coords={"eV": eV, "theta_par": theta}, dims=("eV", "theta_par")
+    )
+    panel = make_panel(data)
+    assert panel.indep == "theta_par"
+    panel._restore_slice(index)
+    panel._add_component("Constant")
+    panel._add_component("Gaussian")
+    panel._test_fit()
+    result = run_code(panel, data)
+    np.testing.assert_allclose(result.eV, eV)
+    np.testing.assert_allclose(result["p0_center"], centres, atol=1e-3)
+
+    panel._set_indep("eV")  # switching the fit direction rebuilds the plots
+    assert panel.other == "theta_par"
+    assert 'independent_var="eV"' in panel.code_text.toPlainText()
+
+
+def test_accessor_rejects_3d():
+    with pytest.raises(ValueError):
+        xr.DataArray(np.zeros((2, 3, 4))).fit_panel()
+
+
+def test_constraints(make_panel):
+    data = edc()
+    panel = make_panel(data)
+    panel._add_component("Linear")
+    panel._add_component("Gaussian", x=-0.3, y=8)
+    panel._add_component("Gaussian", x=0.25, y=3)
+
+    def cell(name, col):
+        names = [panel.table.item(r, 0).text() for r in range(panel.table.rowCount())]
+        return panel.table.item(names.index(name), col)
+
+    def edit(name, col, text):
+        cell(name, col).setText(text)
+        qt_runtime.run_qt_events()
+
+    edit("p1_sigma", 5, "p0_sigma")
+    edit("p1_center", 5, "p0_center + 0.55")
+    edit("p1_sigma", 1, "0.2")  # a constrained value cannot be typed over
+    assert panel.params["p1_sigma"].expr == "p0_sigma"
+
+    # The test fit and the generated code keep the constraints
+    panel._test_fit()
+    p = panel.params
+    assert p["p1_sigma"].expr == "p0_sigma"
+    assert p["p1_sigma"].value == p["p0_sigma"].value
+    assert p["p1_center"].value - p["p0_center"].value == pytest.approx(0.55)
+    assert (
+        'params["p1_sigma"].set(expr="p0_sigma", min=0)' in panel.code_text.toPlainText()
+    )
+    result = run_code(panel, data)
+    assert float(result.p1_sigma) == float(result.p0_sigma)
+    assert float(result.p1_center - result.p0_center) == pytest.approx(0.55)
+
+    edit("p1_center", 5, "")  # a cleared constraint varies again
+    assert not p["p1_center"].expr and p["p1_center"].vary
+
+    edit("p1_center", 5, "p1_center")
+    assert not p["p1_center"].expr
+    assert "circular" in panel.status.text()
+
+    # Removing p0 frees the parameter constrained to it, at its last value
+    sigma = p["p1_sigma"].value
+    panel.comp_list.setCurrentRow(1)
+    panel._remove_component()
+    assert not panel.params["p1_sigma"].expr and panel.params["p1_sigma"].vary
+    assert panel.params["p1_sigma"].value == sigma
+    assert "p0_" not in panel.code_text.toPlainText()
+    run_code(panel, data)

@@ -1,0 +1,878 @@
+"""Interactive panel for building an lmfit model and starting parameters for `.fit`."""
+
+import operator
+from functools import reduce
+
+import numpy as np
+import pyqtgraph as pg
+import xarray as xr
+from PyQt6 import QtCore, QtWidgets
+
+from peaks.core.fitting import models
+from peaks.core.GUI.GUI_utils import qt_runtime
+
+# Component label -> (lmfit model class in peaks.core.fitting.models, prefix stem)
+COMPONENTS = {
+    "Gaussian": ("GaussianModel", "p"),
+    "Lorentzian": ("LorentzianModel", "p"),
+    "Voigt": ("VoigtModel", "p"),
+    "Pseudo-Voigt": ("PseudoVoigtModel", "p"),
+    "Doniach-Sunjic": ("DoniachModel", "p"),
+    "Constant": ("ConstantModel", "bg"),
+    "Linear": ("LinearModel", "bg"),
+    "Quadratic": ("QuadraticModel", "bg"),
+}
+COLOURS = [(238, 119, 51), (51, 187, 238), (0, 153, 136), (204, 51, 153), (238, 204, 17)]
+TABLE_COLUMNS = ["Parameter", "Value", "Min", "Max", "Vary", "Expr", "± Err"]
+
+
+def fit_panel(data, independent_var=None, backend=None):
+    """Interactive panel to set up a fit of a 1D or 2D :class:`xarray.DataArray`.
+
+    Build a model from peak and background components, set the starting parameters by
+    dragging handles on the plot or editing the parameter table, check them with a
+    test fit, and copy the Python code that runs the full fit with `.fit` in the
+    notebook.
+
+    Parameters
+    ----------
+    data : xarray.DataArray
+        1D data (e.g. an EDC or MDC), or 2D data to fit sequentially along the
+        independent variable (e.g. MDCs of a dispersion). Pick the slice used to set
+        the starting parameters by dragging the line on the image; the generated code
+        starts the sequential fit from that slice.
+    independent_var : str, optional
+        Dimension of the independent variable for 2D data. Defaults to the last
+        dimension (fit MDCs of a conventional ``(eV, theta_par)`` dispersion); can be
+        changed in the panel.
+    backend : {"qt", "notebook"}, optional
+        Where to show the panel; defaults to ``pks.opts.gui.backend``.
+
+    Returns
+    -------
+    QWidgetRFB or None
+        The inline viewer for the notebook backend, otherwise None.
+
+    Examples
+    --------
+    Example usage is as follows::
+
+        import peaks as pks
+
+        disp = pks.load("disp.ibw")
+        disp.MDC(E=-0.2, dE=0.01).fit_panel()  # Set up a fit of a single MDC
+        disp.fit_panel(independent_var="theta_par")  # Set up an MDC fit of the dispersion
+
+    Notes
+    -----
+    Add components from the **Add** menu, or double-click the plot to add the
+    selected component at the cursor. Drag a peak's round handle to set its centre and
+    height and its bar handle to set its width; drag the lines of constant and Fermi
+    components and the end handles of linear ones. Drag the shaded region to set the
+    fit range. **Test fit** fits the current slice (**Undo** restores the previous
+    values); **Copy code** copies code that rebuilds the model and parameters and runs
+    the full fit.
+    """
+    if isinstance(data, xr.DataArray) and 1 in data.shape:
+        data = data.squeeze()
+    if not isinstance(data, xr.DataArray) or data.ndim not in (1, 2):
+        raise ValueError("`fit_panel` supports only 1D or 2D xarray.DataArrays.")
+    if independent_var is not None and independent_var not in data.dims:
+        raise ValueError(
+            f"`independent_var` {independent_var!r} is not one of {data.dims}."
+        )
+    return qt_runtime.show_viewer(
+        _FitPanel, data, independent_var, _variable_name(data), backend=backend
+    )
+
+
+def _variable_name(data):
+    """Return the notebook variable name of ``data``, for the generated code."""
+    try:
+        from IPython import get_ipython
+
+        namespace = get_ipython().user_ns
+    except Exception:  # not in IPython
+        return "data"
+    for name, value in namespace.items():
+        if value is data and name.isidentifier() and not name.startswith("_"):
+            return name
+    return "data"
+
+
+def _fmt(value):
+    return "" if value is None or not np.isfinite(value) else f"{value:.6g}"
+
+
+def _parse(text, default):
+    text = text.strip()
+    return default if text == "" else float(text)
+
+
+def _copy_param(dst, src):
+    """Copy value, bounds, vary and constraint between lmfit Parameters."""
+    dst.set(expr=src.expr or "", min=src.min, max=src.max, vary=src.vary)
+    if not src.expr:
+        dst.set(value=src.value)
+
+
+class _Saved:
+    """Saved parameter settings, in the form `_copy_param` reads."""
+
+    def __init__(self, value, min, max, vary, expr):
+        self.value, self.min, self.max, self.vary, self.expr = (
+            value,
+            min,
+            max,
+            vary,
+            expr,
+        )
+
+
+class _FitPanel(QtWidgets.QMainWindow):
+    def __init__(self, data, independent_var, data_name):
+        super().__init__()
+        self.data = data.compute().pint.dequantify()
+        self.data_name = data_name
+        self.indep = independent_var or self.data.dims[-1]
+        self.components = []  # dicts: kind, prefix, model, items
+        self.model = None
+        self.params = None
+        self.derived = set()  # parameters with a default constraint, e.g. fwhm
+        self.undo_params = None
+        self.result = None
+        self.slice_index = 0
+        self.updating = False  # set while plot items are moved by code
+        self.fermi_line = None
+
+        self._init_UI()
+        self._set_indep(self.indep)
+
+    # ##############################
+    # GUI layout
+    # ##############################
+    def _init_UI(self):
+        self.setWindowTitle("Fit Panel")
+        self.setGeometry(100, 100, 1050, 760)
+        central = QtWidgets.QWidget()
+        self.setCentralWidget(central)
+        layout = QtWidgets.QHBoxLayout(central)
+
+        self.graphics_layout = pg.GraphicsLayoutWidget()
+        layout.addWidget(self.graphics_layout, stretch=3)
+
+        controls = QtWidgets.QVBoxLayout()
+        layout.addLayout(controls, stretch=2)
+
+        # Independent variable and slice (2D data only)
+        self.slice_box = QtWidgets.QGroupBox("Data")
+        slice_layout = QtWidgets.QHBoxLayout(self.slice_box)
+        slice_layout.addWidget(QtWidgets.QLabel("Fit along:"))
+        self.indep_combo = QtWidgets.QComboBox()
+        self.indep_combo.addItems(self.data.dims)
+        slice_layout.addWidget(self.indep_combo)
+        self.slice_label = QtWidgets.QLabel()
+        slice_layout.addWidget(self.slice_label, stretch=1)
+        self.slice_box.setVisible(self.data.ndim == 2)
+        controls.addWidget(self.slice_box)
+
+        # Components
+        comp_box = QtWidgets.QGroupBox("Model")
+        comp_layout = QtWidgets.QGridLayout(comp_box)
+        self.kind_combo = QtWidgets.QComboBox()
+        self.kind_combo.addItems(COMPONENTS)
+        self.add_button = QtWidgets.QPushButton("Add")
+        self.remove_button = QtWidgets.QPushButton("Remove")
+        self.comp_list = QtWidgets.QListWidget()
+        self.comp_list.setFixedHeight(90)
+        self.fermi_check = QtWidgets.QCheckBox("× Fermi function")
+        self.conv_check = QtWidgets.QCheckBox("⊗ Gaussian resolution")
+        comp_layout.addWidget(self.kind_combo, 0, 0)
+        comp_layout.addWidget(self.add_button, 0, 1)
+        comp_layout.addWidget(self.remove_button, 0, 2)
+        comp_layout.addWidget(self.comp_list, 1, 0, 1, 3)
+        comp_layout.addWidget(self.fermi_check, 2, 0)
+        comp_layout.addWidget(self.conv_check, 2, 1, 1, 2)
+        hint = QtWidgets.QLabel(
+            "Double-click the plot to add the selected component there. Drag the "
+            "handles to set parameters and the shaded region to set the fit range."
+        )
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: grey;")
+        comp_layout.addWidget(hint, 3, 0, 1, 3)
+        controls.addWidget(comp_box)
+
+        # Parameters and code
+        tabs = QtWidgets.QTabWidget()
+        self.table = QtWidgets.QTableWidget(0, len(TABLE_COLUMNS))
+        self.table.setHorizontalHeaderLabels(TABLE_COLUMNS)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(
+            QtWidgets.QHeaderView.ResizeMode.ResizeToContents
+        )
+        tabs.addTab(self.table, "Parameters")
+        self.code_text = QtWidgets.QPlainTextEdit(readOnly=True)
+        self.code_text.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
+        tabs.addTab(self.code_text, "Code")
+        controls.addWidget(tabs, stretch=1)
+
+        buttons = QtWidgets.QHBoxLayout()
+        self.fit_button = QtWidgets.QPushButton("Test fit")
+        self.undo_button = QtWidgets.QPushButton("Undo", enabled=False)
+        self.copy_button = QtWidgets.QPushButton("Copy code")
+        for button in (self.fit_button, self.undo_button, self.copy_button):
+            buttons.addWidget(button)
+        controls.addLayout(buttons)
+        self.status = QtWidgets.QLabel("Add a component to start.")
+        self.status.setWordWrap(True)
+        controls.addWidget(self.status)
+
+        self.indep_combo.currentTextChanged.connect(self._set_indep)
+        self.graphics_layout.scene().sigMouseClicked.connect(self._mouse_clicked)
+        self.add_button.clicked.connect(lambda: self._add_component())
+        self.remove_button.clicked.connect(self._remove_component)
+        self.fermi_check.toggled.connect(self._rebuild_model)
+        self.conv_check.toggled.connect(self._rebuild_model)
+        self.table.itemChanged.connect(self._table_edited)
+        self.fit_button.clicked.connect(self._test_fit)
+        self.undo_button.clicked.connect(self._undo)
+        self.copy_button.clicked.connect(
+            lambda: qt_runtime.copy_text(self, self.code_text.toPlainText())
+        )
+
+    def _set_indep(self, indep):
+        """(Re)build the plots for fitting along ``indep``."""
+        self.indep = indep
+        if self.indep_combo.currentText() != indep:
+            self.indep_combo.setCurrentText(indep)  # re-enters via the signal
+            return
+        self.graphics_layout.clear()
+        self.x = self.data[indep].values
+        row = 0
+        if self.data.ndim == 2:
+            self.other = next(d for d in self.data.dims if d != indep)
+            y = self.data[self.other].values
+            image_plot = self.graphics_layout.addPlot(row, 0)
+            image_plot.setLabels(bottom=indep, left=self.other)
+            image = pg.ImageItem(
+                self.data.transpose(self.other, indep).values, axisOrder="row-major"
+            )
+            dx = (self.x[-1] - self.x[0]) / max(len(self.x) - 1, 1) or 1
+            dy = (y[-1] - y[0]) / max(len(y) - 1, 1) or 1
+            image.setTransform(
+                pg.QtGui.QTransform(
+                    dx, 0, 0, 0, dy, 0, self.x[0] - dx / 2, y[0] - dy / 2, 1
+                )
+            )
+            image_plot.addItem(image)
+            self.slice_index = min(self.slice_index, len(y) - 1)
+            self.slice_line = pg.InfiniteLine(
+                y[self.slice_index], angle=0, movable=True, pen=pg.mkPen("r", width=2)
+            )
+            self.slice_line.setBounds((min(y), max(y)))
+            image_plot.addItem(self.slice_line)
+            self.slice_line.sigPositionChanged.connect(self._slice_moved)
+            row += 1
+        self.dc_plot = self.graphics_layout.addPlot(row, 0)
+        self.dc_plot.setLabels(bottom=indep)
+        self.data_curve = self.dc_plot.plot(
+            pen=None, symbol="o", symbolSize=4, symbolBrush=(150, 150, 150)
+        )
+        self.model_curve = self.dc_plot.plot(pen=pg.mkPen("r", width=2))
+        self.range_region = pg.LinearRegionItem(
+            (min(self.x), max(self.x)), brush=(100, 100, 255, 25)
+        )
+        self.range_region.setBounds((min(self.x), max(self.x)))
+        self.range_region.setZValue(-10)
+        self.dc_plot.addItem(self.range_region)
+        self.range_region.sigRegionChanged.connect(self._refresh)
+        self.resid_plot = self.graphics_layout.addPlot(row + 1, 0)
+        self.resid_plot.setXLink(self.dc_plot)
+        self.resid_plot.setLabels(left="residual")
+        self.resid_plot.addLine(
+            y=0, pen=pg.mkPen((150, 150, 150), style=QtCore.Qt.PenStyle.DashLine)
+        )
+        self.resid_curve = self.resid_plot.plot(pen=pg.mkPen((150, 150, 150)))
+        self.graphics_layout.ci.layout.setRowStretchFactor(row, 3)
+        for comp in self.components:
+            comp["items"] = []
+        self.fermi_line = None
+        self._make_component_items()
+        self._update_slice()
+
+    # ##############################
+    # Data selection
+    # ##############################
+    def _slice_moved(self):
+        if self.updating:
+            return
+        y = self.data[self.other].values
+        self.slice_index = int(np.argmin(np.abs(y - self.slice_line.value())))
+        self._update_slice()
+
+    def _update_slice(self):
+        if self.data.ndim == 2:
+            self.y = self.data.isel({self.other: self.slice_index}).values
+            value = self.data[self.other].values[self.slice_index]
+            self.slice_label.setText(f"{self.other} = {value:.4g}")
+            self.updating = True
+            self.slice_line.setValue(value)
+            self.updating = False
+        else:
+            self.y = self.data.values
+        self.data_curve.setData(self.x, self.y)
+        self._refresh()
+
+    def _range_mask(self):
+        lo, hi = self.range_region.getRegion()
+        return (self.x >= lo) & (self.x <= hi) & np.isfinite(self.y)
+
+    def _range_xy(self):
+        mask = self._range_mask()
+        return self.x[mask], self.y[mask]
+
+    # ##############################
+    # Model building
+    # ##############################
+    def _add_component(self, kind=None, x=None, y=None):
+        """Add a component, guessing its parameters from the current residual.
+
+        A peak goes at the largest residual, or with ``x`` and ``y`` (a double-click)
+        at ``x`` with its top at ``y``; its width is that of the residual there.
+        """
+        kind = kind or self.kind_combo.currentText()
+        class_name, stem = COMPONENTS[kind]
+        used = {c["prefix"] for c in self.components}
+        prefix = next(
+            f"{stem}{i}_" for i in range(len(used) + 1) if f"{stem}{i}_" not in used
+        )
+        model = getattr(models, class_name)(prefix=prefix)
+
+        xs, ys = self._range_xy()
+        resid = ys - self._eval(xs) if self.model is not None else ys
+        guess = self._guess(kind, model, xs, resid)
+        self.components.append(dict(kind=kind, prefix=prefix, model=model, items=[]))
+        self._rebuild_model()
+        for name, param in guess.items():
+            if name in self.params and name not in self.derived:
+                _copy_param(self.params[name], param)
+        if stem == "p" and len(xs) > 2:
+            i = int(np.argmax(resid)) if x is None else int(np.argmin(np.abs(xs - x)))
+            x = xs[i] if x is None else x
+            height = resid[i] if y is None else y - (ys[i] - resid[i])
+            self.params[f"{prefix}center"].set(value=x)
+            self.params[f"{prefix}sigma"].set(value=self._residual_hwhm(xs, resid, i))
+            self._set_height(self.components[-1], height)
+        self._refresh()
+
+    def _residual_hwhm(self, x, resid, i):
+        """Half width at half maximum of the residual around index ``i``, as a sigma."""
+        span = abs(x[-1] - x[0])
+        if resid[i] <= 0:
+            return span / 30
+        half = resid > resid[i] / 2
+        lo = hi = i
+        while lo > 0 and half[lo - 1]:
+            lo -= 1
+        while hi < len(x) - 1 and half[hi + 1]:
+            hi += 1
+        hwhm = min(abs(x[hi] - x[lo]) / 2, span / 4) or span / 30
+        return (
+            hwhm
+            * self.params[f"{self.components[-1]['prefix']}sigma"].value
+            / (self._hwhm(self.components[-1]))
+        )
+
+    def _guess(self, kind, model, x, y):
+        """Starting parameters for a new component fitted to the residual ``y``."""
+        prefix = model.prefix
+        params = model.make_params()
+        if len(x) < 3:
+            return params
+        if kind == "Constant":
+            params[f"{prefix}c"].set(value=np.min(y))
+        elif kind == "Linear":  # line through the two ends of the range
+            n = max(len(x) // 10, 1)
+            x0, x1, y0, y1 = x[:n].mean(), x[-n:].mean(), y[:n].mean(), y[-n:].mean()
+            slope = (y1 - y0) / (x1 - x0) if x1 != x0 else 0
+            params[f"{prefix}slope"].set(value=slope)
+            params[f"{prefix}intercept"].set(value=y0 - slope * x0)
+        elif kind == "Quadratic":
+            try:
+                params = model.guess(xr.DataArray(y, coords={"x": x}, dims="x"))
+            except Exception:
+                pass
+        return params
+
+    def _remove_component(self):
+        row = self.comp_list.currentRow()
+        if row < 0:
+            return
+        self._remove_items(self.components.pop(row))
+        self._rebuild_model()
+
+    def _rebuild_model(self):
+        """Rebuild the composite model, keeping the values of existing parameters."""
+        old = self.params
+        if not self.components:
+            self.model = self.params = None
+        else:
+            model = reduce(operator.add, [c["model"] for c in self.components])
+            if self.fermi_check.isChecked():
+                model = model * models.FermiFunctionModel(prefix="fermi_")
+            if self.conv_check.isChecked():
+                model = models.GaussianConvolvedFitModel(model)
+            self.model = model
+            self.params = model.make_params()
+            self.derived = {n for n, p in self.params.items() if p.expr}
+            if "fermi_EF" in self.params and not np.isfinite(
+                self.params["fermi_EF"].value
+            ):
+                self.params["fermi_EF"].set(
+                    value=0.0
+                    if min(self.x) <= 0 <= max(self.x)
+                    else float(np.mean(self.x))
+                )
+            if "sigma_conv" in self.params:
+                self.params["sigma_conv"].set(value=0.01, vary=True)
+            for name, param in (old or {}).items():
+                if name in self.params and name not in self.derived:
+                    _copy_param(self.params[name], param)
+        self.result = None
+        self.status.setText("" if self.components else "Add a component to start.")
+        self._drop_broken_constraints(old)
+        self.comp_list.clear()
+        self.comp_list.addItems([f"{c['prefix']}  {c['kind']}" for c in self.components])
+        self._make_component_items()
+        self._refresh()
+
+    def _drop_broken_constraints(self, old):
+        """Free parameters whose Expr refers to a removed parameter, at their old value."""
+        broken = []
+        for name in self._visible_params():
+            try:
+                _ = self.params[name].value  # evaluates the Expr
+            except Exception:
+                broken.append(name)
+                self.params[name].set(expr="", vary=True, value=old[name].value)
+        if broken:
+            self.status.setText(f"Removed constraints that no longer apply: {broken}")
+
+    def _eval(self, x, exclude=None):
+        """Evaluate the model (or, with ``exclude``, the sum of the other components)."""
+        if exclude is None:
+            return self.model.eval(self.params, x=x)
+        return sum(
+            c["model"].eval(self.params, x=x)
+            for c in self.components
+            if c["prefix"] != exclude
+        )
+
+    # ##############################
+    # Plot handles
+    # ##############################
+    def _remove_items(self, comp):
+        for item in comp["items"]:
+            if item.getViewBox() is not None:
+                self.dc_plot.removeItem(item)
+        comp["items"] = []
+
+    def _make_component_items(self):
+        """Create the dashed curve and drag handles of each component."""
+        for i, comp in enumerate(self.components):
+            self._remove_items(comp)
+            colour = COLOURS[i % len(COLOURS)]
+            pen = pg.mkPen(colour, width=1.5, style=QtCore.Qt.PenStyle.DashLine)
+            items = [self.dc_plot.plot(pen=pen)]
+            kind = comp["kind"]
+            target = dict(pen=pg.mkPen(colour, width=2), brush=pg.mkBrush(*colour, 80))
+            if COMPONENTS[kind][1] == "p":
+                items.append(pg.TargetItem(symbol="o", size=12, **target))
+                items.append(pg.TargetItem(symbol="|", size=14, **target))
+                items[1].sigPositionChanged.connect(lambda _, c=comp: self._drag_peak(c))
+                items[2].sigPositionChanged.connect(
+                    lambda _, c=comp: self._drag_width(c)
+                )
+            elif kind == "Constant":
+                items.append(pg.InfiniteLine(angle=0, movable=True, pen=target["pen"]))
+                items[1].sigPositionChanged.connect(
+                    lambda line, c=comp: self._set_params(
+                        {f"{c['prefix']}c": line.value()}
+                    )
+                )
+            elif kind == "Linear":
+                items += [pg.TargetItem(symbol="s", size=10, **target) for _ in range(2)]
+                for item in items[1:]:
+                    item.sigPositionChanged.connect(
+                        lambda _, c=comp: self._drag_linear(c)
+                    )
+            for item in items[1:]:
+                self.dc_plot.addItem(item)
+            comp["items"] = items
+        if self.fermi_line is not None:
+            self.dc_plot.removeItem(self.fermi_line)
+            self.fermi_line = None
+        if self.params is not None and "fermi_EF" in self.params:
+            self.fermi_line = pg.InfiniteLine(
+                angle=90, movable=True, pen=pg.mkPen("m", width=2), label="EF"
+            )
+            self.dc_plot.addItem(self.fermi_line)
+            self.fermi_line.sigPositionChanged.connect(
+                lambda line: self._set_params({"fermi_EF": line.value()})
+            )
+
+    def _set_params(self, values):
+        """Set parameter values from a drag; constrained parameters are left alone."""
+        if self.updating or self.params is None:
+            return
+        for name, value in values.items():
+            if not self.params[name].expr and np.isfinite(value):
+                self.params[name].set(value=float(value))
+        self._refresh()
+
+    def _peak_height(self, comp):
+        center = self.params[f"{comp['prefix']}center"].value
+        return center, comp["model"].eval(self.params, x=np.array([center]))[0]
+
+    def _hwhm(self, comp):
+        prefix = comp["prefix"]
+        if f"{prefix}fwhm" in self.params:
+            return self.params[f"{prefix}fwhm"].value / 2
+        return self.params[f"{prefix}sigma"].value
+
+    def _set_height(self, comp, height):
+        """Scale the peak amplitude to give ``height`` at its centre."""
+        amplitude = self.params[f"{comp['prefix']}amplitude"]
+        current = self._peak_height(comp)[1]
+        if current != 0 and not amplitude.expr:
+            amplitude.set(value=amplitude.value * height / current)
+
+    def _drag_peak(self, comp):
+        if self.updating:
+            return
+        pos = comp["items"][1].pos()
+        center = self.params[f"{comp['prefix']}center"]
+        if not center.expr:
+            center.set(value=pos.x())
+        self._set_height(comp, pos.y())
+        self._refresh()
+
+    def _drag_width(self, comp):
+        if self.updating:
+            return
+        sigma = self.params[f"{comp['prefix']}sigma"]
+        center = self._peak_height(comp)[0]
+        hwhm, new = self._hwhm(comp), abs(comp["items"][2].pos().x() - center)
+        if hwhm > 0 and new > 0 and not sigma.expr:
+            sigma.set(value=sigma.value * new / hwhm)
+        self._refresh()
+
+    def _drag_linear(self, comp):
+        (x0, y0), (x1, y1) = [(i.pos().x(), i.pos().y()) for i in comp["items"][1:]]
+        if x1 != x0:
+            slope = (y1 - y0) / (x1 - x0)
+            self._set_params(
+                {
+                    f"{comp['prefix']}slope": slope,
+                    f"{comp['prefix']}intercept": y0 - slope * x0,
+                }
+            )
+
+    # ##############################
+    # Refresh
+    # ##############################
+    def _refresh(self):
+        """Redraw the model, components, handles, table and code."""
+        if self.updating:
+            return
+        self.updating = True
+        try:
+            self._redraw()
+        except Exception as e:  # e.g. an invalid constraint expression
+            self.status.setText(f"Could not evaluate the model: {e}")
+        finally:
+            self.updating = False
+        self._fill_table()
+        self.code_text.setPlainText(self._code())
+
+    def _redraw(self):
+        xs, ys = self._range_xy()
+        if self.model is None:
+            for curve in (self.model_curve, self.resid_curve):
+                curve.setData([], [])
+            return
+        self.model_curve.setData(xs, self._eval(xs))
+        self.resid_curve.setData(xs, ys - self._eval(xs))
+        lo, hi = (xs.min(), xs.max()) if len(xs) else (0, 1)
+        for comp in self.components:
+            items = comp["items"]
+            items[0].setData(
+                xs, comp["model"].eval(self.params, x=xs) * np.ones_like(xs)
+            )
+            prefix = comp["prefix"]
+            if COMPONENTS[comp["kind"]][1] == "p":
+                center, height = self._peak_height(comp)
+                items[1].setPos(center, height)
+                items[2].setPos(center + self._hwhm(comp), height / 2)
+            elif comp["kind"] == "Constant":
+                items[1].setValue(self.params[f"{prefix}c"].value)
+            elif comp["kind"] == "Linear":
+                for item, x in zip(items[1:], (lo, hi), strict=True):
+                    item.setPos(x, comp["model"].eval(self.params, x=np.array([x]))[0])
+        if self.fermi_line is not None:
+            self.fermi_line.setValue(self.params["fermi_EF"].value)
+
+    def _visible_params(self):
+        return [n for n in (self.params or {}) if n not in self.derived]
+
+    def _fill_table(self):
+        """Show the parameters, updating cells in place while the names are unchanged."""
+        names = self._visible_params()
+        self.table.blockSignals(True)
+        try:
+            current = [
+                self.table.item(r, 0).text() for r in range(self.table.rowCount())
+            ]
+            if current != names:
+                self.table.setRowCount(len(names))
+                for row in range(len(names)):
+                    for col in range(len(TABLE_COLUMNS)):
+                        item = QtWidgets.QTableWidgetItem()
+                        if col in (0, 6):
+                            item.setFlags(
+                                item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable
+                            )
+                        if col == 4:
+                            item.setFlags(
+                                QtCore.Qt.ItemFlag.ItemIsUserCheckable
+                                | QtCore.Qt.ItemFlag.ItemIsEnabled
+                            )
+                        self.table.setItem(row, col, item)
+            for row, name in enumerate(names):
+                p = self.params[name]
+                stderr = None
+                if self.result is not None and (p.vary or p.expr):
+                    stderr = self.result.params[name].stderr
+                texts = [
+                    name,
+                    _fmt(p.value),
+                    _fmt(p.min),
+                    _fmt(p.max),
+                    None,
+                    p.expr or "",
+                    _fmt(stderr),
+                ]
+                for col, text in enumerate(texts):
+                    item = self.table.item(row, col)
+                    if col == 4:
+                        state = (
+                            QtCore.Qt.CheckState.Checked
+                            if p.vary
+                            else QtCore.Qt.CheckState.Unchecked
+                        )
+                        item.setCheckState(state)
+                    elif item.text() != text:
+                        item.setText(text)
+        finally:
+            self.table.blockSignals(False)
+
+    def _table_edited(self, item):
+        name = self.table.item(item.row(), 0).text()
+        p = self.params[name]
+        text = item.text()
+        try:
+            col = item.column()
+            if col == 1 and p.expr:
+                self.status.setText(f"{name} is set by its Expr; clear that to edit it.")
+            elif col == 1:
+                p.set(value=_parse(text, p.value))
+            elif col == 2:
+                p.set(min=_parse(text, -np.inf))
+            elif col == 3:
+                p.set(max=_parse(text, np.inf))
+            elif col == 4:
+                p.set(vary=item.checkState() == QtCore.Qt.CheckState.Checked)
+            elif col == 5 and not text.strip():
+                p.set(expr="", vary=True)  # lmfit fixed it when it was constrained
+            elif col == 5:
+                try:
+                    p.set(expr=text.strip())
+                    self.params.update_constraints()
+                except Exception:
+                    p.set(expr="")
+                    raise
+        except RecursionError:
+            self.status.setText(f"Invalid entry for {name}: circular constraint")
+        except Exception as e:
+            self.status.setText(f"Invalid entry for {name}: {e}")
+        QtCore.QTimer.singleShot(0, self._refresh)  # not inside the table's signal
+
+    def _mouse_clicked(self, event):
+        """Double-click on the data plot adds the selected component there."""
+        if not event.double() or not self.dc_plot.sceneBoundingRect().contains(
+            event.scenePos()
+        ):
+            return
+        pos = self.dc_plot.vb.mapSceneToView(event.scenePos())
+        event.accept()
+        self._add_component(x=pos.x(), y=pos.y())
+
+    # ##############################
+    # Fitting
+    # ##############################
+    def _test_fit(self):
+        if self.model is None:
+            return
+        xs, ys = self._range_xy()
+        try:
+            result = self.model.fit(ys, self.params, x=xs)
+        except Exception as e:
+            self.status.setText(f"Fit failed: {e}")
+            return
+        self.undo_params = self.params.copy()
+        self.undo_button.setEnabled(True)
+        for name in self._visible_params():
+            if not self.params[name].expr:  # setting a value drops the constraint
+                self.params[name].set(value=result.params[name].value)
+        self.result = result
+        self.status.setText(
+            f"{'Converged' if result.success else 'Not converged'}: "
+            f"reduced χ² = {result.redchi:.4g}, {result.nfev} evaluations. "
+            f"{result.message}"
+        )
+        self._refresh()
+
+    def _undo(self):
+        if self.undo_params is None:
+            return
+        for name in self._visible_params():
+            if name in self.undo_params:
+                _copy_param(self.params[name], self.undo_params[name])
+        self.undo_params = self.result = None
+        self.undo_button.setEnabled(False)
+        self.status.setText("Restored the parameters from before the test fit.")
+        self._refresh()
+
+    # ##############################
+    # Code generation
+    # ##############################
+    def _code(self):
+        if self.model is None:
+            return "# Add a component to the model"
+        classes = sorted({COMPONENTS[c["kind"]][0] for c in self.components})
+        terms = [
+            f'{COMPONENTS[c["kind"]][0]}(prefix="{c["prefix"]}")'
+            for c in self.components
+        ]
+        lines = []
+        if self.fermi_check.isChecked():
+            classes.append("FermiFunctionModel")
+        if self.conv_check.isChecked():
+            classes.append("GaussianConvolvedFitModel")
+        if (
+            self.data.ndim == 2
+            and 0 < self.slice_index < self.data.sizes[self.other] - 1
+        ):
+            lines.append("import xarray as xr")
+        lines += [
+            f"from peaks.core.fitting.models import {', '.join(classes)}",
+            "",
+            f"model = {' + '.join(terms)}",
+        ]
+        if self.fermi_check.isChecked():
+            lines.append('model = model * FermiFunctionModel(prefix="fermi_")')
+        if self.conv_check.isChecked():
+            lines.append("model = GaussianConvolvedFitModel(model)")
+        lines.append("params = model.make_params()")
+        for name in self._visible_params():
+            p = self.params[name]
+            args = [f'expr="{p.expr}"'] if p.expr else [f"value={_fmt(p.value) or 0}"]
+            args += [
+                f"{b}={_fmt(v)}"
+                for b, v in (("min", p.min), ("max", p.max))
+                if np.isfinite(v)
+            ]
+            if not p.vary and not p.expr:
+                args.append("vary=False")
+            lines.append(f'params["{name}"].set({", ".join(args)})')
+        lines.append("")
+        return "\n".join(lines + self._fit_code())
+
+    def _fit_code(self):
+        data = self.data_name
+        mask = self._range_mask() | ~np.isfinite(self.y)
+        if not mask.all():
+            lo, hi = self.range_region.getRegion()
+            if self.x[0] > self.x[-1]:
+                lo, hi = hi, lo
+            data += f'.sel({{"{self.indep}": slice({lo:.6g}, {hi:.6g})}})'
+        if self.data.ndim == 1:
+            return [f"fit_result = {data}.fit(model, params)"]
+        other, i, n = self.other, self.slice_index, self.data.sizes[self.other]
+        fit = f'.fit(model, params, independent_var="{self.indep}"'
+        reverse = ", reverse_sequential_fit_order=True)"
+        if i == 0:
+            return [f"fit_result = {data}{fit})"]
+        if i == n - 1:
+            return [
+                f'fit_result = {data}{fit}{reverse}.isel({{"{other}": slice(None, None, -1)}})'
+            ]
+        # Sequential fits out from the slice the parameters were set on
+        return [
+            f"data_to_fit = {data}",
+            f'fit_up = data_to_fit.isel({{"{other}": slice({i}, None)}}){fit})',
+            f'fit_down = data_to_fit.isel({{"{other}": slice(None, {i + 1})}}){fit}{reverse}',
+            "fit_result = xr.concat(",
+            f'    [fit_down.isel({{"{other}": slice(None, 0, -1)}}), fit_up], dim="{other}"',
+            ")",
+        ]
+
+    # ##############################
+    # Notebook cell re-run
+    # ##############################
+    def get_state(self):
+        params = {
+            n: dict(value=p.value, min=p.min, max=p.max, vary=p.vary, expr=p.expr)
+            for n, p in (self.params or {}).items()
+            if n not in self.derived
+        }
+        return {
+            "dims": list(self.data.dims),
+            "indep": self.indep,
+            "slice_index": self.slice_index,
+            "components": [[c["kind"], c["prefix"]] for c in self.components],
+            "fermi": self.fermi_check.isChecked(),
+            "conv": self.conv_check.isChecked(),
+            "params": params,
+            "range": [float(v) for v in self.range_region.getRegion()],
+        }
+
+    def set_state(self, state):
+        if state["dims"] != list(self.data.dims):
+            return
+        steps = [
+            ("independent variable", lambda: self._set_indep(state["indep"])),
+            ("slice", lambda: self._restore_slice(state["slice_index"])),
+            ("range", lambda: self.range_region.setRegion(state["range"])),
+            ("model", lambda: self._restore_model(state)),
+        ]
+        qt_runtime.apply_state_steps(steps)
+
+    def _restore_slice(self, index):
+        if self.data.ndim == 2:
+            self.slice_index = min(index, self.data.sizes[self.other] - 1)
+            self._update_slice()
+
+    def _restore_model(self, state):
+        for kind, prefix in state["components"]:
+            model = getattr(models, COMPONENTS[kind][0])(prefix=prefix)
+            self.components.append(dict(kind=kind, prefix=prefix, model=model, items=[]))
+        for check, key in ((self.fermi_check, "fermi"), (self.conv_check, "conv")):
+            check.blockSignals(True)
+            check.setChecked(state[key])
+            check.blockSignals(False)
+        self._rebuild_model()
+        for name, values in state["params"].items():
+            if name in self.params:
+                _copy_param(self.params[name], _Saved(**values))
+        self._refresh()

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- (Alpha) `fit_panel` interactive panel for setting up fits of 1D or 2D data: build the model, drag handles to set starting parameters, test fit, and copy the code for `.fit`
+
 ### Fixed
 
 - Inner potential sign in kz conversion: `V0` is now the usual positive sign; if you passed a negative `V0` to compensate before, now flip its sign ([PR#96](https://github.com/phrgab/peaks/pull/96))

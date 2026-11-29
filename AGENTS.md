@@ -523,6 +523,19 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
 - strategy: interactive_hvplot
 - cost: low
 
+### fit_panel
+
+- description: Interactive panel for setting up a fit of a 1D DataArray (EDC/MDC) or a sequential fit of 2D data. Build a model from peak (Gaussian, Lorentzian, Voigt, Pseudo-Voigt, Doniach-Sunjic) and background (constant, linear, quadratic) components, optionally × Fermi function and ⊗ Gaussian resolution; set starting parameters by dragging handles or editing the parameter table (value, bounds, vary, constraint expression); run a test fit on the selected slice and range; copy Python code that rebuilds the lmfit model and parameters and runs `.fit`.
+- function: xr.DataArray accessor .fit_panel()
+- parameters:
+  - independent_var: str (optional, default=None) — for 2D data, the dimension to fit along; defaults to the last dimension (MDC fits of an (eV, theta_par) dispersion)
+  - backend: str (optional, default=None) — 'qt' or 'notebook'; defaults to `pks.opts.gui.backend`
+- returns: None for native windows; the inline viewer widget for the notebook backend
+- when_to_use: Choosing a model and starting parameters before `.fit`; for 2D data the generated code fits sequentially outwards from the slice the parameters were set on
+- family: fitting
+- strategy: interactive_gui
+- cost: low
+
 ### plot_DCs
 
 - description: Plot a stack of 1D distribution curves (MDCs, EDCs, or any 1D profiles) as coloured lines, with optional colormap, per-curve vertical offset, and normalisation. Accepts a list of 1D DataArrays, a 2D DataArray (stack), or an `xr.DataTree` of DCs.

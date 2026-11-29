@@ -15,6 +15,7 @@ functions_to_register = {
     ],
     "fitting.fit": ["fit", "fit_gold", "estimate_EF"],
     "GUI.disp_panels.disp": ["disp"],
+    "GUI.fit_panel.fit_panel": ["fit_panel"],
     "process.data_select": [
         "drop_nan_borders",
         "drop_zero_borders",
