@@ -13,6 +13,7 @@ from peaks.core.fileIO.base_arpes_data_classes.base_arpes_data_class import (
     BaseARPESDataLoader,
 )
 from peaks.core.fileIO.base_arpes_data_classes.base_ses_class import SESDataLoader
+from peaks.core.fileIO.base_data_classes.base_data_class import _spatial_map_chunks
 from peaks.core.fileIO.base_data_classes.base_hdf5_class import BaseHDF5DataLoader
 from peaks.core.fileIO.loc_registry import register_loader
 from peaks.core.options import opts
@@ -717,9 +718,12 @@ class BlochNexusLoader(BaseHDF5DataLoader, BaseARPESDataLoader):
                 stack = np.asarray(frames[()], dtype=np.float32)
                 stack = _mask_invalid_frames(stack, valid)
                 spectrum = _fold_frames(stack, geometry.index)
-                if lazy_loading:
-                    spectrum = dask.array.from_array(spectrum, chunks="auto")
                 dims = [geometry.slow_dim, geometry.fast_dim, y_dim, x_dim]
+                if lazy_loading:
+                    spectrum = dask.array.from_array(
+                        spectrum,
+                        chunks=_spatial_map_chunks(dims, spectrum.shape, spectrum.dtype),
+                    )
                 coords = {
                     geometry.slow_dim: geometry.slow_values,
                     geometry.fast_dim: geometry.fast_values,

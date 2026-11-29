@@ -8,6 +8,8 @@ import numpy as np
 import pint_xarray  # noqa: F401
 import xarray as xr
 
+from peaks.core.fileIO.base_data_classes.base_data_class import _spatial_map_chunks
+
 
 def _serialise_attrs(attrs):
     """Serialises attributes of a :class:`xarray.DataArray` or similar for saving in
@@ -155,6 +157,19 @@ def _save_dt(data, fpath):
 
         # Dequantify the Dataset
         ds = ds.pint.dequantify()
+
+        # Store spatial maps in the chunks they are lazily loaded in (Zarr's default chunks
+        # split the spectra), replacing any stored chunking they were loaded with
+        for name, var in ds.data_vars.items():
+            chunks = _spatial_map_chunks(var.dims, var.shape, var.dtype)
+            if chunks != "auto":
+                var = var.chunk(dict(zip(var.dims, chunks, strict=True)))
+                var.encoding = {
+                    key: value
+                    for key, value in var.encoding.items()
+                    if key not in ("chunks", "preferred_chunks", "shards")
+                }
+                ds[name] = var
         return ds
 
     # Iterate through the DataTree and store the original attributes of each node

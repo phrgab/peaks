@@ -13,6 +13,7 @@ from peaks.core.accessors.accessor_methods import register_accessor
 from peaks.core.fileIO.base_arpes_data_classes.base_arpes_data_class import (
     BaseARPESDataLoader,
 )
+from peaks.core.fileIO.base_data_classes.base_data_class import _spatial_map_chunks
 from peaks.core.fileIO.base_data_classes.base_hdf5_class import BaseHDF5DataLoader
 from peaks.core.fileIO.base_data_classes.base_optics_class import BaseOpticsDataLoader
 from peaks.core.fileIO.loc_registry import register_loader
@@ -526,14 +527,35 @@ class I05ARPESLoader(DiamondNXSLoader, BaseARPESDataLoader):
                         "Unrecognised fly scan",
                     )
 
+        # Peaks names for the dims, using _manipulator_name_conventions and _analyser_name_conventions
+        dim_names_to_update = {}
+        names_to_check = cls._manipulator_name_conventions.copy()
+        names_to_check.update(cls._analyser_name_conventions.copy())
+        for peaks_name, i05_names in names_to_check.items():
+            if isinstance(i05_names, str):
+                if i05_names in dims:
+                    dim_names_to_update[i05_names] = peaks_name
+                    units[peaks_name] = units.pop(i05_names)
+            elif isinstance(i05_names, list):
+                for i05_name in i05_names:
+                    if i05_name in dims:
+                        dim_names_to_update[i05_name] = peaks_name
+                        units[peaks_name] = units.pop(i05_name)
+                        break
+
         # Load the core data in a way that supports lazy loading
-        ds = xr.open_dataset(
-            fpath,
-            group=data_group_addr,
-            engine="h5netcdf",
-            phony_dims="sort",
-            chunks="auto",
+        open_kwargs = dict(group=data_group_addr, engine="h5netcdf", phony_dims="sort")
+        ds = xr.open_dataset(fpath, chunks="auto", **open_kwargs)
+        core = ds[core_data_key]
+        chunks = _spatial_map_chunks(
+            [dim_names_to_update.get(dim, dim) for dim in dims], core.shape, core.dtype
         )
+        if chunks != "auto":
+            # The chunks must be keyed by the (phony) dim names in the file
+            ds.close()
+            ds = xr.open_dataset(
+                fpath, chunks=dict(zip(core.dims, chunks, strict=True)), **open_kwargs
+            )
         # Map local dimension names keeping I05 convention for now
         ds = ds.rename(
             {orig: new for orig, new in zip(ds[core_data_key].dims, dims, strict=True)}
@@ -582,21 +604,7 @@ class I05ARPESLoader(DiamondNXSLoader, BaseARPESDataLoader):
             units["I0"] = cls._parse_nxs_axis_attr(I0.attrs.get("units", "mA"))
             da = da.assign_coords(I0=(I0.dims, I0.data))
 
-        # Rename to peaks conventions using _manipulator_name_conventions and _analyser_name_conventions
-        dim_names_to_update = {}
-        names_to_check = cls._manipulator_name_conventions.copy()
-        names_to_check.update(cls._analyser_name_conventions.copy())
-        for peaks_name, i05_names in names_to_check.items():
-            if isinstance(i05_names, str):
-                if i05_names in dims:
-                    dim_names_to_update[i05_names] = peaks_name
-                    units[peaks_name] = units.pop(i05_names)
-            elif isinstance(i05_names, list):
-                for i05_name in i05_names:
-                    if i05_name in dims:
-                        dim_names_to_update[i05_name] = peaks_name
-                        units[peaks_name] = units.pop(i05_name)
-                        break
+        # Rename to peaks conventions
         da = da.rename(dim_names_to_update)
 
         # EDGE CASE - Handle problem with ana_polar data sometimes having non-monotonic/repeated points at end of range

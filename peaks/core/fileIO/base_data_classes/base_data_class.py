@@ -2,6 +2,7 @@ import inspect
 import os
 from datetime import datetime
 
+import dask.array
 import pint_xarray  # noqa: F401
 import xarray as xr
 
@@ -12,6 +13,25 @@ from peaks.core.metadata.base_metadata_models import (
 from peaks.core.utils.misc import analysis_warning
 
 ureg = pint_xarray.unit_registry
+
+
+def _spatial_map_chunks(dims, shape, dtype):
+    """Dask chunks for lazily loading data with dims ``dims``, shape ``shape`` and dtype ``dtype``.
+
+    Spatial maps (data with both ``x1`` and ``x2``) are chunked only along the spatial dims, in
+    ~64 MiB chunks of whole spectra (at least one spectrum per chunk), returned as a tuple of
+    chunk sizes per dim. Other data return ``"auto"``.
+    """
+    if not {"x1", "x2"} <= set(dims):
+        return "auto"
+    # Whole spectra keep reads contiguous and suit per-spectrum tools; ~64 MiB rather than dask's
+    # default 128 MiB keeps lazy k_convert peak memory down
+    return dask.array.core.normalize_chunks(
+        tuple("auto" if dim in ("x1", "x2") else -1 for dim in dims),
+        shape,
+        limit="64MiB",
+        dtype=dtype,
+    )
 
 
 class BaseDataLoader:

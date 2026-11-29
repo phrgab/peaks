@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Small updates to tutorials ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - `k_convert` of Fermi maps and hv scans works out the new grid in slabs, greatly reducing memory use ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `k_convert`, `DOS`, `tot` and `estimate_EF` no longer make full-size copies of the input data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Lazily loaded spatial maps (and those saved in a DataTree) are chunked only along the spatial dimensions (~64 MiB chunks of whole spectra), making `tot`, `DOS` and `MDC` faster and lazy `k_convert` use less memory ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Removed
 
