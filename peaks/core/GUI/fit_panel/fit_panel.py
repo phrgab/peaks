@@ -1,5 +1,6 @@
 """Interactive panel for building an lmfit model and starting parameters for `.fit`."""
 
+import html
 import operator
 import os
 import re
@@ -97,12 +98,13 @@ def fit_panel(data, independent_var=None, backend=None):
     values); **Copy code** copies code that rebuilds the model and parameters and runs
     the full fit.
 
-    For 2D data, the controls under the image set up the full fit. Crop the data
-    with the dashed box on the image, or choose *Polygon* to draw a region that
+    For 2D data, crop the data (row under the image) with the dashed box on the
+    image, or choose *Polygon* to draw a region that
     follows a dispersing feature: each slice is then fitted over its row of the
     polygon (the code masks with `mask_data` and sets the model's
-    ``nan_policy = "omit"``). The highlighted **Fit all** mode sets how the slices
-    are fitted: *Sequential* starts at the red line and works outwards, each slice
+    ``nan_policy = "omit"``); the red line stays within the crop. In the **Fit all**
+    tab (its label shows the mode), the highlighted mode sets how the slices are
+    fitted: *Sequential* starts at the red line and works outwards, each slice
     starting from its neighbour's fit; *Independent* starts every slice from the
     table's parameters; *Keyframes* interpolates starting values between slices you
     set up and store with **Set keyframe** (**Release** removes one; edits between
@@ -167,34 +169,57 @@ def _copy_param(dst, src):
 
 
 class _ExprEdit(QtWidgets.QLineEdit):
-    """Line edit for an Expr: Tab completes the parameter name before the cursor."""
+    """Line edit for an Expr, completing parameter names like a shell.
 
-    matched = QtCore.pyqtSignal(list)  # names still matching after an ambiguous Tab
+    Tab completes the name before the cursor as far as the matching names agree;
+    with several matches, further Tabs cycle through them (Shift+Tab backwards).
+    """
+
+    # Matching names and the index of the one filled in (-1: none yet)
+    matched = QtCore.pyqtSignal(list, int)
 
     def __init__(self):
         super().__init__()
         self.names = []
+        self._cycle = None  # (start of the name, matches, index, text after a Tab)
 
     def event(self, event):
         # Tab is handled here, before Qt uses it to move the focus
-        if (
-            event.type() == QtCore.QEvent.Type.KeyPress
-            and event.key() == QtCore.Qt.Key.Key_Tab
+        if event.type() == QtCore.QEvent.Type.KeyPress and event.key() in (
+            QtCore.Qt.Key.Key_Tab,
+            QtCore.Qt.Key.Key_Backtab,
         ):
-            self.complete()
+            self.complete(backwards=event.key() == QtCore.Qt.Key.Key_Backtab)
             return True
         return super().event(event)
 
-    def complete(self):
-        """Complete as far as the matching names agree; list them if several."""
-        token = re.search(r"[A-Za-z_]\w*$", self.text()[: self.cursorPosition()])
-        token = token.group() if token else ""
-        matches = [name for name in self.names if name.startswith(token)]
-        if matches:
+    def complete(self, backwards=False):
+        """Complete the name before the cursor, or fill in the next match."""
+        if self._cycle is not None and self._cycle[3] == self.text():
+            start, matches, index, _ = self._cycle
+            index = (index + (-1 if backwards else 1)) % len(matches)
+            self._replace_name(start, matches[index])
+        else:
+            before = self.text()[: self.cursorPosition()]
+            token = re.search(r"[A-Za-z_]\w*$", before)
+            token = token.group() if token else ""
+            start = len(before) - len(token)
+            matches = [name for name in self.names if name.startswith(token)]
+            self._cycle = None
+            if not matches:
+                return matches
             self.insert(os.path.commonprefix(matches)[len(token) :])
-        if len(matches) > 1:
-            self.matched.emit(matches)
+            if len(matches) == 1:
+                return matches
+            index = -1
+        self._cycle = (start, matches, index, self.text())
+        self.matched.emit(matches, index)
         return matches
+
+    def _replace_name(self, start, name):
+        """Replace the name from ``start`` to the cursor with ``name``."""
+        self.setSelection(start, self.cursorPosition() - start)
+        self.insert(name)
 
 
 class _Saved:
@@ -262,7 +287,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             self.plot_splitter.addWidget(widget)
         image_pane.setVisible(self.data.ndim == 2)
         self.plot_splitter.setSizes(
-            [400, 330, 120] if self.data.ndim == 2 else [0, 600, 180]
+            [330, 400, 130] if self.data.ndim == 2 else [0, 600, 180]
         )
         layout.addWidget(self.plot_splitter, stretch=3)
 
@@ -293,10 +318,13 @@ class _FitPanel(QtWidgets.QMainWindow):
         hint.setWordWrap(True)
         hint.setStyleSheet("color: grey;")
         comp_layout.addWidget(hint, 3, 0, 1, 3)
-        controls.addWidget(comp_box)
+        model_page = QtWidgets.QWidget()
+        model_layout = QtWidgets.QVBoxLayout(model_page)
+        model_layout.setContentsMargins(4, 4, 4, 4)
+        model_layout.addWidget(comp_box)
 
         # Parameters and code
-        tabs = QtWidgets.QTabWidget()
+        self.side_tabs = tabs = QtWidgets.QTabWidget()
         self.table = QtWidgets.QTableWidget(0, len(TABLE_COLUMNS))
         self.table.setHorizontalHeaderLabels(TABLE_COLUMNS)
         self.table.verticalHeader().setVisible(False)
@@ -329,7 +357,10 @@ class _FitPanel(QtWidgets.QMainWindow):
         params_layout.addLayout(expr_box)
         self.expr_target = None  # the parameter the editor is for
         self._set_expr_target(None)
-        tabs.addTab(params_page, "Parameters")
+        model_layout.addWidget(params_page, stretch=1)
+        tabs.addTab(model_page, "Model")
+        self.fit_tab = tabs.addTab(self._build_fit_all_page(), "Fit all: Sequential")
+        tabs.setTabVisible(self.fit_tab, self.data.ndim == 2)
         self.code_text = QtWidgets.QPlainTextEdit(readOnly=True)
         self.code_text.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
         tabs.addTab(self.code_text, "Code")
@@ -392,28 +423,36 @@ class _FitPanel(QtWidgets.QMainWindow):
         )
 
     def _build_slice_controls(self):
-        """Controls under the image (2D data): data, crop, fitting mode, keyframes."""
+        """One row under the image (2D data): fit direction, slice and crop."""
         box = QtWidgets.QWidget()
-        grid = QtWidgets.QGridLayout(box)
-        grid.setContentsMargins(4, 2, 4, 2)
-        grid.addWidget(QtWidgets.QLabel("Fit along:"), 0, 0)
+        row = QtWidgets.QHBoxLayout(box)
+        row.setContentsMargins(4, 2, 4, 2)
+        row.addWidget(QtWidgets.QLabel("Fit along:"))
         self.indep_combo = QtWidgets.QComboBox()
         self.indep_combo.addItems(self.data.dims)
-        grid.addWidget(self.indep_combo, 0, 1)
+        row.addWidget(self.indep_combo)
         self.slice_label = QtWidgets.QLabel()
-        grid.addWidget(self.slice_label, 0, 2)
-        grid.addWidget(QtWidgets.QLabel("Crop:"), 0, 3)
+        row.addWidget(self.slice_label, stretch=1)
+        row.addWidget(QtWidgets.QLabel("Crop:"))
         self.crop_combo = QtWidgets.QComboBox()
         self.crop_combo.addItems(CROP_HINTS)
         self.crop_combo.setToolTip("\n".join(f"{k}: {v}" for k, v in CROP_HINTS.items()))
-        grid.addWidget(self.crop_combo, 0, 4)
+        row.addWidget(self.crop_combo)
         self.reset_crop_button = QtWidgets.QPushButton("Reset crop")
-        grid.addWidget(self.reset_crop_button, 0, 5)
+        row.addWidget(self.reset_crop_button)
+        return box
 
-        # The fitting mode as a segmented control: the checked one is highlighted
+    def _build_fit_all_page(self):
+        """The Fit all tab (2D data): mode, keyframes, Fit all and Clear fit."""
+        page = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(page)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.addWidget(QtWidgets.QLabel("How each slice's fit starts:"))
+
+        # The mode as a segmented control: the checked one is highlighted
         modes = QtWidgets.QHBoxLayout()
         modes.setSpacing(0)
-        self.mode_group = QtWidgets.QButtonGroup(box)
+        self.mode_group = QtWidgets.QButtonGroup(page)
         self.mode_buttons = {}
         for name, text in MODES.items():
             button = QtWidgets.QPushButton(name, checkable=True)
@@ -425,39 +464,41 @@ class _FitPanel(QtWidgets.QMainWindow):
             self.mode_buttons[name] = button
             modes.addWidget(button)
         self.mode_buttons["Sequential"].setChecked(True)
-        grid.addWidget(QtWidgets.QLabel("Fit all:"), 1, 0)
-        grid.addLayout(modes, 1, 1, 1, 3)
-        self.fit_all_button = QtWidgets.QPushButton("Fit all slices")
-        self.clear_fit_button = QtWidgets.QPushButton("Clear fit", enabled=False)
-        self.clear_fit_button.setToolTip("Remove the Fit all result from the plots")
-        grid.addWidget(self.fit_all_button, 1, 4)
-        grid.addWidget(self.clear_fit_button, 1, 5)
-
-        # Keyframe controls, shown in Keyframes mode only
-        self.keyframe_row = QtWidgets.QWidget()
-        row = QtWidgets.QHBoxLayout(self.keyframe_row)
-        row.setContentsMargins(0, 0, 0, 0)
-        self.set_keyframe_button = QtWidgets.QPushButton("Set keyframe")
-        self.release_keyframe_button = QtWidgets.QPushButton("Release")
-        self.clear_keyframes_button = QtWidgets.QPushButton("Clear all")
-        self.keyframe_combo = QtWidgets.QComboBox()
-        self.keyframe_combo.setToolTip("Jump to a keyframe")
-        for widget in (
-            self.set_keyframe_button,
-            self.release_keyframe_button,
-            self.clear_keyframes_button,
-        ):
-            row.addWidget(widget)
-        row.addWidget(self.keyframe_combo, stretch=1)
-        self.keyframe_row.setVisible(False)
-        grid.addWidget(self.keyframe_row, 2, 0, 1, 6)
-
+        layout.addLayout(modes)
         self.mode_hint = QtWidgets.QLabel(MODES["Sequential"])
         self.mode_hint.setWordWrap(True)
         self.mode_hint.setStyleSheet("color: grey;")
-        grid.addWidget(self.mode_hint, 3, 0, 1, 6)
-        grid.setColumnStretch(2, 1)
-        return box
+        layout.addWidget(self.mode_hint)
+
+        # Keyframe controls, shown in Keyframes mode only
+        self.keyframe_row = QtWidgets.QGroupBox("Keyframes")
+        grid = QtWidgets.QGridLayout(self.keyframe_row)
+        self.set_keyframe_button = QtWidgets.QPushButton("Set keyframe")
+        self.release_keyframe_button = QtWidgets.QPushButton("Release")
+        self.clear_keyframes_button = QtWidgets.QPushButton("Clear all")
+        for col, widget in enumerate(
+            (
+                self.set_keyframe_button,
+                self.release_keyframe_button,
+                self.clear_keyframes_button,
+            )
+        ):
+            grid.addWidget(widget, 0, col)
+        self.keyframe_combo = QtWidgets.QComboBox()
+        self.keyframe_combo.setToolTip("Jump to a keyframe")
+        grid.addWidget(self.keyframe_combo, 1, 0, 1, 3)
+        self.keyframe_row.setVisible(False)
+        layout.addWidget(self.keyframe_row)
+
+        buttons = QtWidgets.QHBoxLayout()
+        self.fit_all_button = QtWidgets.QPushButton("Fit all slices")
+        self.clear_fit_button = QtWidgets.QPushButton("Clear fit", enabled=False)
+        self.clear_fit_button.setToolTip("Remove the Fit all result from the plots")
+        buttons.addWidget(self.fit_all_button, stretch=1)
+        buttons.addWidget(self.clear_fit_button)
+        layout.addLayout(buttons)
+        layout.addStretch()
+        return page
 
     def _set_indep(self, indep):
         """(Re)build the plots for fitting along ``indep``."""
@@ -618,13 +659,20 @@ class _FitPanel(QtWidgets.QMainWindow):
         (x0, x1), (y0, y1) = self._crop_bounds()
         self.updating = True
         self.range_region.setRegion((x0, x1))
-        self.slice_line.setBounds((y0, y1))
+        self.updating = False
+        if self._crop_mode() == "Box":
+            self._keep_slice_in(y0, y1)
+        self._update_slice()
+
+    def _keep_slice_in(self, y0, y1):
+        """Limit the red line to [y0, y1] (the crop) and move the slice inside it."""
+        self.updating = True
+        self.slice_line.setBounds((min(y0, y1), max(y0, y1)))
         self.updating = False
         coord = self.data[self.other].values
-        inside = np.flatnonzero((coord >= y0) & (coord <= y1))
+        inside = np.flatnonzero((coord >= min(y0, y1)) & (coord <= max(y0, y1)))
         if len(inside) and self.slice_index not in inside:
             self.slice_index = int(inside[np.argmin(np.abs(inside - self.slice_index))])
-        self._update_slice()
 
     def _range_changed(self):
         """Fit range dragged on the curve plot: follow with the crop box."""
@@ -642,7 +690,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         y = self.data[self.other].values
         self.crop.setPos((min(self.x), min(y)), finish=False)
         self.crop.setSize((np.ptp(self.x), np.ptp(y)))
-        self.polygon.setPoints(self._box_corners())
+        self._set_polygon(self._box_corners())
         self._polygon_changed()
 
     def _crop_mode(self):
@@ -662,12 +710,16 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.polygon.setVisible(polygon)
         if polygon:
             if self.poly_mask is None:
-                self.polygon.setPoints(self._box_corners())
-            y = self.data[self.other].values
-            self.slice_line.setBounds((min(y), max(y)))
+                self._set_polygon(self._box_corners())
             self._polygon_changed()
         else:
             self._crop_changed()
+
+    def _set_polygon(self, points):
+        """Set the polygon's corners at once (setPoints signals after each corner)."""
+        self.polygon.blockSignals(True)
+        self.polygon.setPoints(points)
+        self.polygon.blockSignals(False)
 
     def _roi(self):
         """The polygon's vertices as `mask_data` takes them, as text for the code.
@@ -696,7 +748,13 @@ class _FitPanel(QtWidgets.QMainWindow):
         except Exception:  # e.g. a polygon with no data points inside
             inside = xr.zeros_like(self.data, dtype=bool)
         self.poly_mask = inside.transpose(self.other, self.indep).values
-        self._refresh()
+        ys = [float(v) for v in self._roi()[self.other]]
+        if self._crop_mode() == "Polygon" and ys:
+            # The red line spans the polygon, from its lowest corner to its highest
+            self._keep_slice_in(min(ys), max(ys))
+            self._update_slice()
+        else:
+            self._refresh()
 
     def _mode(self):
         return next(n for n, b in self.mode_buttons.items() if b.isChecked())
@@ -708,6 +766,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         """Show the mode's controls and explanation; relabel the slice line."""
         self.keyframe_row.setVisible(self._mode() == "Keyframes")
         self.mode_hint.setText(MODES[self._mode()])
+        self.side_tabs.setTabText(self.fit_tab, f"Fit all: {self._mode()}")
         if self.data.ndim == 2:
             self._refresh()
 
@@ -1302,9 +1361,15 @@ class _FitPanel(QtWidgets.QMainWindow):
         self._refresh()
         self._check_expr()
 
-    def _show_matches(self, names):
-        self.expr_check.setText("Tab: " + ", ".join(names))
-        self.expr_check.setStyleSheet("color: grey;")
+    def _show_matches(self, names, index):
+        """List the names a Tab can fill in (the current one in bold), then the check."""
+        self._check_expr()  # of the text as it is now
+        shown = [f"<b>{n}</b>" if i == index else n for i, n in enumerate(names)]
+        check = html.escape(self.expr_check.text())
+        self.expr_check.setText(
+            '<span style="color: grey;">Tab / Shift+Tab to choose: '
+            f"{', '.join(shown)}</span><br>{check}"
+        )
 
     def _insert_expr_name(self, index):
         if index > 0:
@@ -1604,7 +1669,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         if state["polygon"] is not None:
             self.crop_combo.setCurrentText(state["crop_mode"])  # before the points
             xs, ys = state["polygon"]
-            self.polygon.setPoints([[x, y] for x, y in zip(xs, ys, strict=True)])
+            self._set_polygon([[x, y] for x, y in zip(xs, ys, strict=True)])
             self._polygon_changed()
 
     def _restore_slice(self, index):

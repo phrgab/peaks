@@ -479,13 +479,32 @@ def test_expr_tab_completion(make_panel):
     assert edit.text() == "2 * p0_sigma"
     assert panel.expr_check.text().startswith("✓")
 
-    edit.setText("p")
-    tab()  # p0_ and p1_ both match: nothing to add, the names are listed
-    assert edit.text() == "p"
-    assert panel.expr_check.text().startswith("Tab: p0_amplitude")
-    QTest.keyClicks(edit, "0_c")
+    edit.setText("p0_")
+    tab()  # several match: nothing to add, the names are listed
+    assert edit.text() == "p0_"
+    assert "p0_amplitude, p0_center, p0_sigma" in panel.expr_check.text()
+    tab()  # further Tabs fill in each match in turn, shown in bold
+    assert edit.text() == "p0_amplitude"
+    assert "<b>p0_amplitude</b>" in panel.expr_check.text()
+    assert "✓" in panel.expr_check.text()  # and the check of the expression
+    matches = [n for n in panel.params if n.startswith("p0_")]  # incl. p0_fwhm
+    for name in matches[1:] + matches[:1]:  # round to the first again
+        tab()
+        assert edit.text() == name
+    QTest.keyClick(edit, QtCore.Qt.Key.Key_Backtab)  # Shift+Tab goes back
+    assert edit.text() == matches[-1]
+    QTest.keyClick(edit, QtCore.Qt.Key.Key_Backtab)
+    QTest.keyClick(edit, QtCore.Qt.Key.Key_Backtab)
+    assert edit.text() == "p0_sigma"
+    QTest.keyClicks(edit, " * 2")  # typing keeps the choice
+    assert edit.text() == "p0_sigma * 2"
+    QTest.keyClick(edit, QtCore.Qt.Key.Key_Return)
+    assert panel.params["p1_sigma"].expr == "p0_sigma * 2"
+
+    # A new name starts a new completion
+    edit.setText("p0_sigma * 2 + p1_a")
     tab()
-    assert edit.text() == "p0_center"
+    assert edit.text() == "p0_sigma * 2 + p1_amplitude"
 
     # Completes the name at the cursor, not at the end of the text
     edit.setText("p0_a + 1")
@@ -504,6 +523,7 @@ def test_2d_layout_colour_bar_and_modes(make_panel):
     panel.mode_buttons["Keyframes"].click()
     assert panel._mode() == "Keyframes" and not panel.keyframe_row.isHidden()
     assert "Set keyframe" in panel.mode_hint.text()
+    assert panel.side_tabs.tabText(panel.fit_tab) == "Fit all: Keyframes"
 
     # Colour map and range: kept when the plots are rebuilt and when the cell re-runs
     panel.colorbar.setColorMap(pg.colormap.get("viridis"))
@@ -520,3 +540,23 @@ def test_1d_hides_the_image_pane(make_panel):
     panel = make_panel(edc())
     assert panel.colorbar is None
     assert panel.plot_splitter.widget(0).isHidden()
+    assert not panel.side_tabs.isTabVisible(panel.fit_tab)
+
+
+def test_slice_line_spans_the_polygon(make_panel):
+    data, _ = dispersion()
+    panel = make_panel(data)
+    panel.crop.setPos((-5, -0.3), finish=False)
+    panel.crop.setSize((10, 0.2))  # box: eV -0.3 to -0.1
+    assert panel.slice_line.maxRange == pytest.approx((-0.3, -0.1))
+    panel.crop_combo.setCurrentText("Polygon")
+    # Move one corner lower than the others: the line reaches it
+    panel.polygon.setPoints([[-5, -0.1], [5, -0.1], [5, -0.3], [-5, -0.38]])
+    panel._polygon_changed()
+    assert panel.slice_line.maxRange == pytest.approx((-0.38, -0.1))
+    panel.slice_line.setValue(-0.37)
+    assert data.eV.values[panel.slice_index] == pytest.approx(-0.37, abs=0.006)
+    # Raising the polygon moves the slice back inside it
+    panel.polygon.setPoints([[-5, -0.05], [5, -0.05], [5, -0.2], [-5, -0.2]])
+    panel._polygon_changed()
+    assert -0.2 - 1e-9 <= data.eV.values[panel.slice_index] <= -0.05 + 1e-9

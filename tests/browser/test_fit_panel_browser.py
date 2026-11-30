@@ -43,3 +43,14 @@ def test_tab_completes_without_leaving_the_viewer(notebook):
     )
     assert in_viewer
     assert nb.probe()["text"] == "2 * p0_sigma + 1"
+
+    # Several matches: further Tabs cycle through them. (The probe ran a cell, which
+    # took the focus: click back into the box.)
+    nb.click(1, s["edit"])
+    page.keyboard.press("End")
+    page.keyboard.type(" + p1_")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    time.sleep(1)
+    assert nb.probe()["text"] == "2 * p0_sigma + 1 + p1_center"
