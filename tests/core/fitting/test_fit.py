@@ -207,6 +207,41 @@ class TestFitStartAndPerSlice:
         np.testing.assert_allclose(result["center"][:-5], centres[:-5], atol=1e-4)
         assert result["fit_model"].values[-1] is None
 
+    def test_method_least_squares_through_zero(self):
+        # A band crossing 0 deg, masked by a polygon. leastsq can land the centre at ~1e-13
+        # at the crossing, where it then freezes (its steps are relative to the value); that
+        # depends on floating-point details, so only least_squares is checked here
+        from peaks.core.fitting.models import ConstantModel
+
+        theta = np.linspace(-10, 10, 201)
+        eV = np.linspace(0, -0.4, 41)
+        centres = 2 + 10 * eV
+
+        def gauss(c):
+            g = np.exp(-((theta[None] - c) ** 2) / (2 * 0.5**2))
+            return g / (0.5 * np.sqrt(2 * np.pi))
+
+        values = gauss(centres[:, None]) + gauss(-6 + 0 * eV[:, None]) + 0.1
+        da = xr.DataArray(
+            values, coords={"eV": eV, "theta_par": theta}, dims=("eV", "theta_par")
+        )
+        roi = {"theta_par": [0, 3, 0, -3], "eV": [-0.05, -0.05, -0.35, -0.35]}
+        masked = da.mask_data(roi, return_integrated=False)
+        model = ConstantModel(prefix="bg0_") + GaussianModel(prefix="p0_")
+        model.nan_policy = "omit"
+        params = model.make_params(
+            bg0_c=0.1, p0_amplitude=1, p0_center=1.0, p0_sigma=0.5
+        )
+        result = masked.fit(
+            model,
+            params,
+            independent_var="theta_par",
+            sequential_start={"eV": -0.1},
+            method="least_squares",
+        )
+        assert result["fit_model"].values[0].method == "least_squares"
+        np.testing.assert_allclose(result["p0_center"], 2 + 10 * result.eV, atol=1e-3)
+
     def test_all_failed_raises(self):
         da, centres = self._band()
         model, params = self._params(centres[0])

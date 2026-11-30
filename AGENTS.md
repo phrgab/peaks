@@ -186,7 +186,9 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
   - independent_var: str (optional, default=None) — dimension name for the independent variable; required for 2D+ data
   - sequential: bool (optional, default=True) — update initial params from previous slice when fitting 2D data
   - reverse_sequential_fit_order: bool (optional, default=False) — start a sequential fit from the last slice
-  - sequential_start: dict (optional, default=None) — start a sequential fit from the nearest slice to {dim: value}, fitting outwards in both directions
+  - sequential_start: dict (optional, default=None) — start a sequential fit from the nearest slice to {dim: value}, fitting outwards in both directions; not with reverse_sequential_fit_order
+  - method: str (optional, default='leastsq') — lmfit fitting method, e.g. 'least_squares' (avoids leastsq freezing a parameter that lands on ~0, e.g. a band centre at normal emission)
+  - fit_kws: dict (optional, default=None) — options for the fitting method
 - returns: xr.Dataset with best-fit parameter values, uncertainties, and lmfit ModelResult objects, in data order; slices whose fit fails are NaN (with a warning)
 - when_to_use: Peak fitting (MDCs, EDCs), lineshape analysis, extracting band positions and widths
 - addresses: peak_extraction
@@ -540,7 +542,7 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
 
 ### fit_panel
 
-- description: Interactive panel for setting up a fit of a 1D DataArray (EDC/MDC) or a sequential fit of 2D data. Build a model from peak (Gaussian, Lorentzian, Voigt, Pseudo-Voigt, Doniach-Sunjic) and background (constant, linear, quadratic) components, optionally × Fermi function and ⊗ Gaussian resolution; set starting parameters by dragging handles or editing the parameter table (value, bounds, vary, constraint expression); run a test fit on the selected slice and range; copy Python code that rebuilds the lmfit model and parameters and runs `.fit`. For 2D data: crop with a box or a polygon (following a dispersing band) on the image, choose Sequential (outwards from the chosen slice), Independent, or Keyframes (starting values interpolated between a few set-up slices, fitted independently) for all slices, and run the full fit in the panel with the fitted centres overlaid.
+- description: Interactive panel for setting up a fit of a 1D DataArray (EDC/MDC) or a sequential fit of 2D data. Build a model from peak (Gaussian, Lorentzian, Voigt, Pseudo-Voigt, Doniach-Sunjic) and background (constant, linear, quadratic) components, optionally × Fermi function and ⊗ Gaussian resolution; set starting parameters by dragging handles or editing the parameter table (value, bounds, vary, constraint expression); run a test fit on the selected slice and range; copy Python code that rebuilds the lmfit model and parameters and runs `.fit`. For 2D data: crop with a box or a polygon (following a dispersing band) on the image, choose Sequential (outwards from the chosen slice), Independent, or Keyframes (starting values interpolated between slices stored with Set keyframe, fitted independently) for all slices, and run the full fit in the panel with the fitted centres overlaid.
 - function: xr.DataArray accessor .fit_panel()
 - parameters:
   - independent_var: str (optional, default=None) — for 2D data, the dimension to fit along; defaults to the last dimension (MDC fits of an (eV, theta_par) dispersion)

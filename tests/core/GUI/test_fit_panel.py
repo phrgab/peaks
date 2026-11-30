@@ -334,31 +334,47 @@ def test_keyframes(make_panel):
     panel._add_component("Gaussian")
     panel._test_fit()
     panel.mode_tabs.setCurrentIndex(list(fit_panel.MODES).index("Keyframes"))
-    assert list(panel.keyframes) == [0]  # the current slice is the first keyframe
+    assert panel.keyframes == {}
+    assert panel.slice_line.label.format == "no keyframes"
+    assert "No keyframes set" in panel.code_text.toPlainText()
+    panel._set_keyframe()
+    assert list(panel.keyframes) == [0]
     assert panel.slice_line.label.format == "keyframe"
 
     # Moving to another slice shows the interpolated (here: held) values
     panel._restore_slice(40)
     assert panel.slice_line.label.format == "interpolated"
     assert panel.params["p0_center"].value == pytest.approx(centres[0], abs=1e-3)
-    assert list(panel.keyframes) == [0]
 
-    # Dragging the peak there makes it a keyframe
+    # Edits between keyframes are only tried out until Set keyframe
     handle = panel.components[1]["items"][1]
     handle.setPos(centres[40], handle.pos().y())
+    assert list(panel.keyframes) == [0]
+    assert panel.slice_line.label.format == "interpolated (edited)"
+    panel._restore_slice(39)
+    panel._restore_slice(40)  # moving away discards the trial values
+    assert panel.params["p0_center"].value == pytest.approx(centres[0], abs=1e-3)
+    handle.setPos(centres[40], handle.pos().y())
+    panel._set_keyframe()
     assert sorted(panel.keyframes) == [0, 40]
-    assert "Added a keyframe" in panel.status.text()
     assert panel.keyframe_list.count() == 2
     assert len(panel.keyframe_items) == 3  # two lines and the dotted track
 
-    # A slice in between starts half way; a test fit there adds a third keyframe
+    # Editing a keyframe shows it as edited until it is set again
+    handle.setPos(centres[40] + 0.05, handle.pos().y())
+    assert panel.slice_line.label.format == "keyframe (edited)"
+    assert panel.keyframes[40]["p0_center"] == pytest.approx(centres[40])
+    handle.setPos(centres[40], handle.pos().y())
+
+    # A slice in between starts half way; put the peak on the band and test fit
     panel._restore_slice(20)
     assert panel.params["p0_center"].value == pytest.approx(
         (centres[0] + centres[40]) / 2, abs=1e-3
     )
-    # The band is 6 widths away there: put the peak on it, then a test fit
     handle.setPos(centres[20], handle.pos().y())
     panel._test_fit()
+    assert sorted(panel.keyframes) == [0, 40]  # not stored by the test fit
+    panel._set_keyframe()
     assert sorted(panel.keyframes) == [0, 20, 40]
     assert panel.keyframes[20]["p0_center"] == pytest.approx(centres[20], abs=1e-3)
 
@@ -366,19 +382,31 @@ def test_keyframes(make_panel):
     assert "keyframe_params(params, keyframes" in code
     result = run_code(panel, data)
     np.testing.assert_allclose(result["p0_center"], centres, atol=1e-3)
-
     panel._fit_all()
     assert "0 failed" in panel.status.text()
 
-    # Remove a keyframe; the state round trip keeps them
-    panel.keyframe_list.setCurrentRow(1)
-    panel._remove_keyframe()
+    # Release the keyframe here: the values become interpolated again
+    panel._release_keyframe()
     assert sorted(panel.keyframes) == [0, 40]
+    assert panel.slice_line.label.format == "interpolated"
+
+    # The state round trip keeps the keyframes
     other = make_panel(data)
     other.set_state(panel.get_state())
     assert sorted(other.keyframes) == [0, 40]
     assert other.code_text.toPlainText() == panel.code_text.toPlainText()
 
-    # Clear keeps the current slice's values as the only keyframe
     panel._clear_keyframes()
-    assert list(panel.keyframes) == [panel.slice_index]
+    assert panel.keyframes == {}
+
+
+def test_fitting_method(make_panel):
+    data = edc()
+    panel = make_panel(data)
+    panel._add_component("Gaussian", x=-0.3, y=8)
+    assert "method=" not in panel.code_text.toPlainText()  # leastsq is the default
+    panel.method_combo.setCurrentText("least_squares")
+    assert 'fit(model, params, method="least_squares")' in panel.code_text.toPlainText()
+    panel._test_fit()
+    assert panel.result.method == "least_squares"
+    assert run_code(panel, data)["fit_model"].item().method == "least_squares"

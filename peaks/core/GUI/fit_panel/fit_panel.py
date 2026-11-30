@@ -31,11 +31,12 @@ MODES = {
     "slice starts from its neighbour's fit, working outwards in both directions.",
     "Independent": "Every slice starts from the parameters in the table, set at the "
     "red line. Suits features that barely move; runs in parallel for lazy data.",
-    "Keyframes": "Set the parameters at a few slices (keyframes, dashed lines): editing "
-    "a value on another slice makes it a keyframe. Slices in between start from "
-    "interpolated values (dotted tracks) and are fitted independently. Bounds, Vary "
-    "and Expr are shared.",
+    "Keyframes": "Set up the parameters on a slice and press Set keyframe (dashed "
+    "lines); Release removes it. Between keyframes the starting values are "
+    "interpolated (dotted tracks); edits there are only for trying things out. All "
+    "slices are fitted independently. Bounds, Vary and Expr are shared.",
 }
+METHODS = ["leastsq", "least_squares"]  # the first is lmfit's (and `.fit`'s) default
 SLICE_ROLES = {"Sequential": "start", "Independent": "preview"}  # Keyframes: dynamic
 KEYFRAME_PEN = dict(color=(238, 204, 17), width=1.5)
 CROP_HINTS = {
@@ -98,9 +99,11 @@ def fit_panel(data, independent_var=None, backend=None):
     **Fitting all slices** choose how the full fit treats the slices: *Sequential*
     starts at the red line and works outwards, each slice starting from its
     neighbour's fit; *Independent* starts every slice from the table's parameters;
-    *Keyframes* interpolates starting values between a few slices you set up
-    (editing a value on a slice makes it a keyframe) and fits every slice
-    independently, with the interpolated peak centres drawn as dotted tracks.
+    *Keyframes* interpolates starting values between slices you set up and store with
+    **Set keyframe** (**Release** removes one; edits between keyframes are only for
+    trying things out), fits every slice independently, and draws the interpolated
+    peak centres as dotted tracks. The fitting method (``leastsq`` or
+    ``least_squares``) is chosen next to **Test fit**.
     **Fit all slices** runs the generated code in the panel and marks the fitted peak
     centres on the image, with the current slice's fit in green.
     """
@@ -244,13 +247,18 @@ class _FitPanel(QtWidgets.QMainWindow):
             if name == "Keyframes":
                 row = QtWidgets.QHBoxLayout()
                 self.keyframe_list = QtWidgets.QListWidget()
-                self.keyframe_list.setFixedHeight(60)
+                self.keyframe_list.setFixedHeight(80)
                 row.addWidget(self.keyframe_list, stretch=1)
                 kf_buttons = QtWidgets.QVBoxLayout()
-                self.remove_keyframe_button = QtWidgets.QPushButton("Remove")
-                self.clear_keyframes_button = QtWidgets.QPushButton("Clear")
-                kf_buttons.addWidget(self.remove_keyframe_button)
-                kf_buttons.addWidget(self.clear_keyframes_button)
+                self.set_keyframe_button = QtWidgets.QPushButton("Set keyframe")
+                self.release_keyframe_button = QtWidgets.QPushButton("Release")
+                self.clear_keyframes_button = QtWidgets.QPushButton("Clear all")
+                for button in (
+                    self.set_keyframe_button,
+                    self.release_keyframe_button,
+                    self.clear_keyframes_button,
+                ):
+                    kf_buttons.addWidget(button)
                 row.addLayout(kf_buttons)
                 page_layout.addLayout(row)
             page_layout.addStretch()
@@ -302,6 +310,14 @@ class _FitPanel(QtWidgets.QMainWindow):
         controls.addWidget(tabs, stretch=1)
 
         buttons = QtWidgets.QHBoxLayout()
+        self.method_combo = QtWidgets.QComboBox()
+        self.method_combo.addItems(METHODS)
+        self.method_combo.currentTextChanged.connect(lambda _: self._refresh())
+        self.method_combo.setToolTip(
+            "Fitting method. least_squares avoids leastsq's problem with parameters "
+            "that land on ~0 (e.g. a band centre at normal emission)."
+        )
+        buttons.addWidget(self.method_combo)
         self.fit_button = QtWidgets.QPushButton("Test fit")
         self.undo_button = QtWidgets.QPushButton("Undo", enabled=False)
         self.copy_button = QtWidgets.QPushButton("Copy code")
@@ -317,7 +333,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.crop_combo.currentTextChanged.connect(self._crop_mode_changed)
         self.mode_tabs.currentChanged.connect(self._mode_changed)
         self.keyframe_list.itemClicked.connect(self._keyframe_clicked)
-        self.remove_keyframe_button.clicked.connect(self._remove_keyframe)
+        self.set_keyframe_button.clicked.connect(self._set_keyframe)
+        self.release_keyframe_button.clicked.connect(self._release_keyframe)
         self.clear_keyframes_button.clicked.connect(self._clear_keyframes)
         self.fit_all_button.clicked.connect(self._fit_all)
         self.graphics_layout.scene().sigMouseClicked.connect(self._mouse_clicked)
@@ -577,28 +594,26 @@ class _FitPanel(QtWidgets.QMainWindow):
         }
 
     def _sync_keyframes(self):
-        """Store an edit on this slice as a keyframe (Keyframes mode only)."""
-        if self._mode() != "Keyframes" or self.params is None:
+        """Keep the keyframes' parameters in step with the model."""
+        if self.params is None:
             return
         names = self._keyframe_names()
-        values = {n: float(self.params[n].value) for n in names}
         for frame in self.keyframes.values():  # new parameters start the same everywhere
             for name in names:
-                frame.setdefault(name, values[name])
+                frame.setdefault(name, float(self.params[name].value))
             for name in set(frame) - set(names):
                 del frame[name]
+
+    def _edited(self):
+        """Whether the values differ from this slice's keyframe or interpolation."""
+        if self.params is None or not self.keyframes:
+            return False
         i = self.slice_index
-        if i not in self.keyframes:
-            interpolated = self._interpolated(i) if self.keyframes else {}
-            same = all(
-                np.isclose(values[n], interpolated.get(n, np.nan), rtol=1e-9, atol=1e-12)
-                for n in names
-            )
-            if self.keyframes and same:
-                return
-            if self.keyframes:
-                self.status.setText(f"Added a keyframe at {self.slice_label.text()}.")
-        self.keyframes[i] = values
+        target = self.keyframes[i] if i in self.keyframes else self._interpolated(i)
+        return not all(
+            np.isclose(self.params[n].value, v, rtol=1e-9, atol=1e-12)
+            for n, v in target.items()
+        )
 
     def _update_keyframe_display(self):
         """Keyframe list, lines and interpolated tracks; the slice line's label."""
@@ -607,8 +622,11 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.keyframe_items = []
         coord = self.data[self.other].values
         keyframes = self._mode() == "Keyframes"
-        if keyframes:
+        if keyframes and not self.keyframes:
+            role = "no keyframes"
+        elif keyframes:
             role = "keyframe" if self.slice_index in self.keyframes else "interpolated"
+            role += " (edited)" if self._edited() else ""
         else:
             role = SLICE_ROLES[self._mode()]
         self.slice_line.label.setFormat(role)
@@ -651,14 +669,23 @@ class _FitPanel(QtWidgets.QMainWindow):
     def _keyframe_clicked(self, item):
         self._restore_slice(item.data(QtCore.Qt.ItemDataRole.UserRole))
 
-    def _remove_keyframe(self):
-        item = self.keyframe_list.currentItem()
-        if item is not None and len(self.keyframes) > 1:
-            del self.keyframes[item.data(QtCore.Qt.ItemDataRole.UserRole)]
-            self._update_slice()  # show the values interpolated without it
+    def _set_keyframe(self):
+        """Store the current values as this slice's keyframe."""
+        if self.params is None:
+            return
+        self.keyframes[self.slice_index] = {
+            n: float(self.params[n].value) for n in self._keyframe_names()
+        }
+        self.status.setText(f"Set a keyframe at {self.slice_label.text()}.")
+        self._refresh()
+
+    def _release_keyframe(self):
+        """Remove this slice's keyframe; its values become interpolated."""
+        if self.keyframes.pop(self.slice_index, None) is not None:
+            self.status.setText(f"Released the keyframe at {self.slice_label.text()}.")
+            self._update_slice()
 
     def _clear_keyframes(self):
-        """Keep only the current slice's values, as the single keyframe."""
         self.keyframes = {}
         self._refresh()
 
@@ -1070,7 +1097,9 @@ class _FitPanel(QtWidgets.QMainWindow):
             return
         xs, ys = self._range_xy()
         try:
-            result = self.model.fit(ys, self.params, x=xs)
+            result = self.model.fit(
+                ys, self.params, x=xs, method=self.method_combo.currentText()
+            )
         except Exception as e:
             self.status.setText(f"Fit failed: {e}")
             return
@@ -1114,7 +1143,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             classes.append("FermiFunctionModel")
         if self.conv_check.isChecked():
             classes.append("GaussianConvolvedFitModel")
-        if self.data.ndim == 2 and self._mode() == "Keyframes":
+        if self.data.ndim == 2 and self._mode() == "Keyframes" and self.keyframes:
             lines.append("from peaks.core.fitting.fit import keyframe_params")
         lines += [
             f"from peaks.core.fitting.models import {', '.join(classes)}",
@@ -1159,11 +1188,17 @@ class _FitPanel(QtWidgets.QMainWindow):
                 rows = np.flatnonzero((coord >= y0) & (coord <= y1))
             sels = [text for text in sels if text]
             data = self.data_name + (f".sel({{{', '.join(sels)}}})" if sels else "")
+        method = self.method_combo.currentText()
+        m = "" if method == METHODS[0] else f', method="{method}"'
         if self.data.ndim == 1:
-            return [f"fit_result = {data}.fit(model, params)"]
+            return [f"fit_result = {data}.fit(model, params{m})"]
         call = f'fit_result = {data}.fit(model, params, independent_var="{self.indep}"'
-        if self._mode() == "Independent":
-            return lines + [call + ", sequential=False)"]
+        if self._mode() == "Keyframes" and not self.keyframes:
+            lines.append("# No keyframes set: every slice starts from `params`")
+        if self._mode() == "Independent" or (
+            self._mode() == "Keyframes" and not self.keyframes
+        ):
+            return lines + [call + f", sequential=False{m})"]
         if self._mode() == "Keyframes":
             step = abs(coord[1] - coord[0])
             frames = [
@@ -1180,13 +1215,13 @@ class _FitPanel(QtWidgets.QMainWindow):
                 *frames,
                 "}",
                 f'params_per_slice = keyframe_params(params, keyframes, data_to_fit["{self.other}"])',
-                f'fit_result = data_to_fit.fit(model, params_per_slice, independent_var="{self.indep}")',
+                f'fit_result = data_to_fit.fit(model, params_per_slice, independent_var="{self.indep}"{m})',
             ]
         if self.slice_index in rows[:1]:
-            return lines + [call + ")"]
+            return lines + [call + m + ")"]
         step = abs(coord[1] - coord[0])
         start = _fmt_close(coord[self.slice_index], step / 4)
-        return lines + [call + f', sequential_start={{"{self.other}": {start}}})']
+        return lines + [call + f', sequential_start={{"{self.other}": {start}}}{m})']
 
     def _sel_text(self, dim, lo, hi):
         """``.sel`` entry selecting exactly the co-ordinates of ``dim`` in [lo, hi]."""
@@ -1283,6 +1318,7 @@ class _FitPanel(QtWidgets.QMainWindow):
                 else None
             ),
             "crop_mode": self._crop_mode(),
+            "method": self.method_combo.currentText(),
             "keyframes": [[int(i), dict(v)] for i, v in self.keyframes.items()],
             "polygon": (
                 [[float(v) for v in vs] for vs in self._roi().values()]
@@ -1298,6 +1334,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             ("independent variable", lambda: self._set_indep(state["indep"])),
             ("slice", lambda: self._restore_slice(state["slice_index"])),
             ("mode", lambda: self.mode_tabs.setCurrentIndex(state["mode"])),
+            ("method", lambda: self.method_combo.setCurrentText(state["method"])),
             ("crop", lambda: self._restore_crop(state["crop"])),
             ("polygon", lambda: self._restore_polygon(state)),
             ("range", lambda: self.range_region.setRegion(state["range"])),

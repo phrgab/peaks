@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - (Alpha) `fit_panel` interactive panel for setting up fits of 1D or 2D data: build the model, drag handles to set starting parameters, test fit, and copy the code for `.fit`; for 2D data, crop (box or polygon), choose sequential, independent or keyframed fitting and fit all slices in the panel
-- `.fit` options `sequential_start` (fit outwards from a chosen slice) and per-slice starting parameters, e.g. from the new `keyframe_params`
+- `.fit` options `sequential_start` (fit outwards from a chosen slice), per-slice starting parameters (e.g. from the new `keyframe_params`), and `method`/`fit_kws` to choose the lmfit fitting method
 
 ### Fixed
 

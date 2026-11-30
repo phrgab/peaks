@@ -19,6 +19,8 @@ def fit(
     sequential=True,
     reverse_sequential_fit_order=False,
     sequential_start=None,
+    method="leastsq",
+    fit_kws=None,
 ):
     """
     Fit an :class:`lmfit.Model` to an :class:`xarray.DataArray`, specifying the co-ordinate correspinding to
@@ -54,6 +56,14 @@ def fit(
         For a sequential fit, the slice to start from, as ``{dim: value}`` for the non-independent dimension
         (the nearest slice is used), e.g. ``{"eV": 105.0}``. The initial parameters are for this slice; the fit
         proceeds from it to the end of the data, then from it back to the start. Defaults to the first slice.
+        Cannot be combined with `reverse_sequential_fit_order`.
+    method: str, optional
+        The fitting method passed to :meth:`lmfit.model.Model.fit`, e.g. ``"least_squares"`` or ``"nelder"``.
+        Defaults to ``"leastsq"`` (Levenberg-Marquardt). Its numerical derivatives use steps relative to each
+        parameter's value, so a parameter that lands almost exactly on zero (e.g. a band centre at normal emission
+        in a sequential fit) can freeze for the following slices; ``"least_squares"`` does not have this problem.
+    fit_kws: dict, optional
+        Options for the fitting method, passed to :meth:`lmfit.model.Model.fit`.
 
     Returns
     -------
@@ -69,7 +79,9 @@ def fit(
 
     def fit_func(y, x, initial_params):
         try:
-            result = model.fit(y, params=initial_params, x=x)
+            result = model.fit(
+                y, params=initial_params, x=x, method=method, fit_kws=fit_kws
+            )
         except Exception as e:
             failures.append(e)
             return np.array([np.nan] * (2 * n_params) + [None], dtype=object)
