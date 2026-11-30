@@ -427,6 +427,22 @@ def test_keyframes(make_panel):
     assert sorted(panel.keyframes) == [0, 20, 40]
     assert panel.keyframes[20]["p0_center"] == pytest.approx(centres[20], abs=1e-3)
 
+    # Beyond the keyframes the dotted track continues their line
+    panel._release_keyframe()  # at slice 20 (re-set below)
+    panel._restore_slice(40)
+    panel._release_keyframe()
+    panel._restore_slice(20)
+    handle.setPos(centres[20], handle.pos().y())
+    panel._set_keyframe()
+    track = panel._keyframe_tracks()["p0_center"]
+    slope = (centres[20] - centres[0]) / (eV[20] - eV[0])
+    assert track[40] == pytest.approx(centres[20] + slope * (eV[40] - eV[20]))
+    panel._restore_slice(40)  # and the parameters there start from it
+    assert panel.params["p0_center"].value == pytest.approx(track[40])
+    handle.setPos(centres[40], handle.pos().y())
+    panel._set_keyframe()
+    panel._restore_slice(20)
+
     code = panel.code_text.toPlainText()
     assert "keyframe_params(params, keyframes" in code
     result = run_code(panel, data)
@@ -680,3 +696,143 @@ def test_add_menu(make_panel):
     assert len(panel.components[0]["items"]) == 3  # amplitude, center, sigma
     panel.add_button.click()  # adds the current one again
     assert len(panel.components) == 2
+
+
+def inline_drags(widget):
+    """Open ``widget`` in an inline viewer; return a drag function in data coords.
+
+    Mouse events go through the viewer as the browser sends them (pyqtgraph decides
+    what is dragged from these, which plain Qt test events do not reproduce).
+    """
+    pytest.importorskip("jupyter_rfb")
+    import time
+
+    from PyQt6 import QtCore
+
+    from peaks.core.GUI.GUI_utils import notebook_rfb
+
+    view = notebook_rfb.QWidgetRFB(widget)
+
+    def ev(kind, x=0, y=0, button=0, buttons=(), **extra):
+        return dict(
+            event_type=kind,
+            x=x,
+            y=y,
+            button=button,
+            buttons=buttons,
+            modifiers=(),
+            **extra,
+        )
+
+    view.handle_event(
+        ev("resize", width=widget.width(), height=widget.height(), pixel_ratio=1.0)
+    )
+
+    def css(gv, plot, x, y):
+        scene = plot.vb.mapViewToScene(QtCore.QPointF(x, y))
+        point = gv.mapTo(view.widget, gv.mapFromScene(scene))
+        return point.x() / view._scale[0], point.y() / view._scale[1]
+
+    def drag(gv, plot, start, end, steps=8):
+        (x0, y0), (x1, y1) = css(gv, plot, *start), css(gv, plot, *end)
+        # Hover there first, as a real pointer does (pyqtgraph rate-limits hovers)
+        view.handle_event(ev("pointer_move", x0 - 30, y0 - 30))
+        time.sleep(0.03)
+        view.handle_event(ev("pointer_move", x0, y0))
+        time.sleep(0.03)
+        view.handle_event(ev("pointer_down", x0, y0, 1, (1,)))
+        for k in range(1, steps + 1):
+            time.sleep(0.02)
+            f = k / steps
+            view.handle_event(
+                ev("pointer_move", x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, 0, (1,))
+            )
+        view.handle_event(ev("pointer_up", x1, y1, 1, ()))
+
+    return view, drag
+
+
+def test_fit_range_moves_only_by_its_edges(make_panel):
+    panel = make_panel(edc())
+    view, drag = inline_drags(panel)
+    gv, plot = panel.curve_view, panel.dc_plot
+
+    def reset():
+        panel.range_region.setRegion((-0.6, 0.6))
+        plot.vb.setRange(xRange=(-1, 1), yRange=(0, 10), padding=0)
+        qt_runtime.run_qt_events()
+
+    reset()
+    drag(gv, plot, (0.0, 5), (0.3, 5))  # inside: pans the plot instead
+    assert panel.range_region.getRegion() == pytest.approx((-0.6, 0.6))
+    reset()
+    drag(gv, plot, (-0.6, 5), (-0.4, 5))  # the left edge
+    assert panel.range_region.getRegion() == pytest.approx((-0.4, 0.6), abs=0.01)
+    view.close()
+
+
+def test_crop_moves_only_by_its_corners_and_edges(make_panel):
+    data, _ = dispersion()
+    panel = make_panel(data)
+    view, drag = inline_drags(panel)
+    gv, plot = panel.image_view, panel.image_plot
+    panel.crop.setPos((-5, -0.3), finish=False)
+    panel.crop.setSize((10, 0.2))
+    panel._restore_slice(int(np.argmin(np.abs(data.eV.values + 0.2))))
+    plot.vb.setRange(xRange=(-10, 10), yRange=(-0.4, 0), padding=0)
+    qt_runtime.run_qt_events()
+
+    drag(gv, plot, (2, -0.26), (4, -0.22))  # inside the box
+    assert np.ravel(panel._crop_bounds()) == pytest.approx([-5, 5, -0.3, -0.1])
+    drag(gv, plot, (0, -0.1), (0, -0.05))  # the top edge's handle
+    (x0, x1), (y0, y1) = panel._crop_bounds()
+    assert (x0, x1, y0) == pytest.approx((-5, 5, -0.3))
+    assert y1 == pytest.approx(-0.05, abs=0.01)
+
+    panel.crop_combo.setCurrentText("Polygon")
+    panel._set_polygon([[-5, -0.3], [5, -0.3], [5, -0.1], [-5, -0.1]])
+    panel._polygon_changed()
+    qt_runtime.run_qt_events()
+    before = panel._roi()
+    drag(gv, plot, (2, -0.26), (4, -0.22))  # inside the polygon
+    assert panel._roi() == before
+    plot.vb.setRange(xRange=(-10, 10), yRange=(-0.4, 0), padding=0)  # it panned
+    qt_runtime.run_qt_events()
+    drag(gv, plot, (-5, -0.2), (-6, -0.2))  # the left edge
+    xs = [float(v) for v in panel._roi()["theta_par"]]
+    assert sorted(xs)[:2] == pytest.approx([-6, -6], abs=0.1)
+    # Edges move across only: a slanted side in x, the top in y
+    panel._set_polygon([[-5, -0.3], [5, -0.3], [6, -0.1], [-4, -0.1]])
+    panel._polygon_changed()
+    qt_runtime.run_qt_events()
+    drag(gv, plot, (-4.5, -0.2), (-6.5, -0.15))  # the slanted left side
+    roi = panel._roi()
+    corners = list(zip(map(float, roi["theta_par"]), map(float, roi["eV"]), strict=True))
+    assert corners[0] == pytest.approx((-7, -0.3), abs=0.15)
+    assert corners[3] == pytest.approx((-6, -0.1), abs=0.15)
+    drag(gv, plot, (0, -0.1), (1, -0.05))  # the top
+    roi = panel._roi()
+    corners = list(zip(map(float, roi["theta_par"]), map(float, roi["eV"]), strict=True))
+    assert corners[2] == pytest.approx((6, -0.05), abs=0.01)
+    assert corners[3] == pytest.approx((-6, -0.05), abs=0.15)
+
+    drag(gv, plot, (6, -0.05), (7, -0.02))  # a corner moves freely
+    roi = panel._roi()
+    corners = list(zip(map(float, roi["theta_par"]), map(float, roi["eV"]), strict=True))
+    assert any(
+        x == pytest.approx(7, abs=0.15) and y == pytest.approx(-0.02, abs=0.01)
+        for x, y in corners
+    )
+    view.close()
+
+
+def test_default_colour_map_as_the_display_panels(make_panel):
+    import pyqtgraph as pg
+
+    data, _ = dispersion()
+    panel = make_panel(data)
+    greys = pg.colormap.get("Greys", source="matplotlib")
+    np.testing.assert_allclose(
+        panel.colorbar.colorMap().getStops(mode=pg.ColorMap.BYTE)[1],
+        greys.getStops(mode=pg.ColorMap.BYTE)[1],
+    )

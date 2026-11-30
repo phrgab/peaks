@@ -251,6 +251,24 @@ def fit(
     return results_ds
 
 
+def interpolate_keyframes(x, positions, values, bounds=(-np.inf, np.inf)):
+    """Values at ``x``, linear between keyframes and extrapolated linearly beyond them.
+
+    Beyond the first and last keyframes the line through the two nearest continues;
+    the result is kept within ``bounds`` (e.g. a parameter's min and max).
+    """
+    order = np.argsort(positions)
+    xs = np.asarray(positions, dtype=float)[order]
+    ys = np.asarray(values, dtype=float)[order]
+    x = np.asarray(x, dtype=float)
+    out = np.interp(x, xs, ys)
+    if len(xs) > 1:
+        low, high = x < xs[0], x > xs[-1]
+        out[low] = ys[0] + (x[low] - xs[0]) * (ys[1] - ys[0]) / (xs[1] - xs[0])
+        out[high] = ys[-1] + (x[high] - xs[-1]) * (ys[-1] - ys[-2]) / (xs[-1] - xs[-2])
+    return np.clip(out, *bounds)
+
+
 def keyframe_params(params, keyframes, coord):
     """Per-slice starting parameters, interpolated linearly between keyframes.
 
@@ -263,8 +281,9 @@ def keyframe_params(params, keyframes, coord):
         Parameters for the model, giving bounds, vary, constraints, and the values of any parameter not in the
         keyframes.
     keyframes : dict
-        ``{coord_value: {param_name: value}}``: the starting values at a few slices. Values are held constant
-        beyond the first and last keyframes. Constrained parameters are set by their expressions.
+        ``{coord_value: {param_name: value}}``: the starting values at a few slices. Values are interpolated
+        linearly between keyframes and extrapolated linearly beyond the first and last ones, within each
+        parameter's bounds. Constrained parameters are set by their expressions.
     coord : xarray.DataArray
         The 1D co-ordinate of the non-independent dimension, e.g. ``data["eV"]``.
 
@@ -285,22 +304,21 @@ def keyframe_params(params, keyframes, coord):
         params_per_slice = keyframe_params(params, keyframes, data["eV"])
         fit_result = data.fit(model, params_per_slice, independent_var="theta_par")
     """
-    positions = np.array(sorted(keyframes), dtype=float)
-    frames = [keyframes[k] for k in sorted(keyframes)]
-    names = {name for frame in frames for name in frame}
+    x = np.asarray(coord.values, dtype=float)
+    names = {name for frame in keyframes.values() for name in frame}
+    values = {}  # parameter -> its starting value at each slice
+    for name in names:
+        if params[name].expr:
+            continue  # set by its expression
+        known = [(float(k), f[name]) for k, f in keyframes.items() if name in f]
+        positions, ys = zip(*known, strict=True)
+        bounds = (params[name].min, params[name].max)
+        values[name] = interpolate_keyframes(x, positions, ys, bounds)
     per_slice = np.empty(coord.size, dtype=object)
-    for i, x in enumerate(np.asarray(coord.values, dtype=float)):
+    for i in range(coord.size):
         slice_params = params.copy()
-        for name in names:
-            if slice_params[name].expr:
-                continue
-            known = [
-                (pos, f[name])
-                for pos, f in zip(positions, frames, strict=True)
-                if name in f
-            ]
-            xs, ys = zip(*known, strict=True)
-            slice_params[name].set(value=float(np.interp(x, xs, ys)))
+        for name, v in values.items():
+            slice_params[name].set(value=float(v[i]))
         per_slice[i] = slice_params
     return xr.DataArray(per_slice, coords={coord.name: coord.values}, dims=coord.name)
 

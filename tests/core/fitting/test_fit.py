@@ -193,6 +193,26 @@ class TestFitStartAndPerSlice:
         result = da.fit(model, per_slice, independent_var="k")
         np.testing.assert_allclose(result["center"], centres, atol=1e-4)
 
+    def test_keyframes_extrapolate_within_bounds(self):
+        from peaks.core.fitting.fit import keyframe_params
+
+        da, centres = self._band()  # centres = 0.6 + 2 * eV: linear
+        model, params = self._params(0)
+        params["sigma"].set(min=0.01)
+        keyframes = {  # inner slices only; sigma falls with eV
+            -0.1: {"center": 0.4, "sigma": 0.05},
+            -0.3: {"center": 0.0, "sigma": 0.03},
+        }
+        per_slice = keyframe_params(params, keyframes, da.eV)
+        centre = [p["center"].value for p in per_slice.values]
+        sigma = [p["sigma"].value for p in per_slice.values]
+        np.testing.assert_allclose(centre, centres)  # extrapolated at both ends
+        assert sigma[0] == pytest.approx(0.06)  # eV = 0: beyond the first keyframe
+        assert sigma[-1] == pytest.approx(0.02)
+        params["sigma"].set(min=0.025)
+        per_slice = keyframe_params(params, keyframes, da.eV)
+        assert per_slice.values[-1]["sigma"].value == 0.025  # kept within bounds
+
     def test_failed_slices_are_nan(self):
         da, centres = self._band()
         da = da.where(da.eV > -0.355)  # last 5 slices all NaN: the fit raises for them

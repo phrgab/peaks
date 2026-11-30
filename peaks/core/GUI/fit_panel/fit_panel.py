@@ -14,6 +14,7 @@ import xarray as xr
 from PyQt6 import QtCore, QtWidgets
 
 from peaks.core.fitting import models
+from peaks.core.fitting.fit import interpolate_keyframes
 from peaks.core.GUI.disp_panels.disp_4d import _PolygonROI
 from peaks.core.GUI.GUI_utils import qt_runtime
 
@@ -129,11 +130,13 @@ MODES = {
 }
 METHODS = ["leastsq", "least_squares"]  # the first is lmfit's (and `.fit`'s) default
 SLICE_ROLES = {"Sequential": "start", "Independent": "preview"}  # Keyframes: dynamic
-KEYFRAME_PEN = dict(color=(238, 204, 17), width=1.5)
+KEYFRAME_PEN = dict(color=(230, 140, 0), width=1.5)  # visible on light and dark maps
+CROP_COLOUR = (40, 120, 255)
 CROP_HINTS = {
-    "Box": "Drag the dashed box on the image, or the shaded range on the curve plot.",
-    "Polygon": "Drag inside to move, drag an edge or corner; Shift-click an edge or "
-    "corner to add or remove a corner. Each slice is fitted inside the polygon.",
+    "Box": "Drag the dashed box's corners or edges on the image, or the edges of the "
+    "shaded range on the curve plot.",
+    "Polygon": "Drag an edge or corner; Shift-click an edge or corner to add or "
+    "remove a corner. Each slice is fitted inside the polygon.",
 }
 
 
@@ -186,16 +189,16 @@ def fit_panel(data, independent_var=None, models=None, backend=None):
     passed as ``models``). Clicking the button adds the current component again, and
     double-clicking the plot adds it at the cursor. Drag a peak's round handle to set its centre and
     height and its bar handle to set its width; drag the lines of constant and Fermi
-    components and the end handles of linear ones. Drag the shaded region to set the
-    fit range. Set a constraint by selecting a parameter's row and typing an expression
+    components and the end handles of linear ones. Drag the edges of the shaded
+    region to set the fit range (dragging inside it pans the plot). Set a constraint by selecting a parameter's row and typing an expression
     (e.g. ``2 * p0_sigma``) in the box under the table: it is checked as you type and
     only a valid one can be applied. Drag the dividers between the plots to change
     their heights. **Test fit** fits the current slice (**Undo** restores the previous
     values); **Copy code** copies code that rebuilds the model and parameters and runs
     the full fit.
 
-    For 2D data, crop the data (row under the image) with the dashed box on the
-    image, or choose *Polygon* to draw a region that
+    For 2D data, crop the data (row under the image) by dragging the corners or edges
+    of the dashed box on the image, or choose *Polygon* to draw a region that
     follows a dispersing feature: each slice is then fitted over its row of the
     polygon (the code masks with `mask_data` and sets the model's
     ``nan_policy = "omit"``); the red line stays within the crop. In the **Fit all**
@@ -332,6 +335,56 @@ class _ExprEdit(QtWidgets.QLineEdit):
         self.insert(name)
 
 
+class _EdgeDragRegion(pg.LinearRegionItem):
+    """Fit range whose edges can be dragged but not its middle.
+
+    Drags inside the range go to what is underneath (component handles, panning).
+    """
+
+    def mouseDragEvent(self, ev):
+        ev.ignore()
+
+    def hoverEvent(self, ev):
+        self.setMouseHover(False)
+
+
+class _EdgePolygonROI(_PolygonROI):
+    """Polygon crop changed by its edges and corners, not moved by its inside."""
+
+    def __init__(self, positions):
+        super().__init__(positions)
+        self.translatable = False
+
+    def hoverEvent(self, ev):
+        super().hoverEvent(ev)  # not translatable: claims no drags inside
+        if not ev.isExit() and self._edge_at(ev.pos()) is not None:
+            ev.acceptDrags(QtCore.Qt.MouseButton.LeftButton)
+
+    def mouseDragEvent(self, ev):
+        """Drag an edge: a side (mostly vertical) moves in x, a top or bottom in y."""
+        if ev.isStart():
+            self._edge = None
+            if ev.button() == QtCore.Qt.MouseButton.LeftButton:
+                self._edge = self._edge_at(ev.buttonDownPos())
+            if self._edge is not None:
+                self._edge_start = [h.scenePos() for h in self._edge.endpoints]
+                d = self._edge_start[1] - self._edge_start[0]
+                side = abs(d.y()) > abs(d.x())
+                self._axis = QtCore.QPointF(1, 0) if side else QtCore.QPointF(0, 1)
+        if self._edge is None:
+            ev.ignore()  # inside: not moved
+            return
+        ev.accept()
+        shift = ev.scenePos() - ev.buttonDownScenePos()
+        offset = self._axis * QtCore.QPointF.dotProduct(shift, self._axis)
+        for h, p in zip(self._edge.endpoints, self._edge_start, strict=True):
+            self.movePoint(h, p + offset, finish=False, coords="scene")
+        if ev.isFinish():
+            self._edge = None
+            self.update()
+            self.stateChangeFinished()
+
+
 class _Saved:
     """Saved parameter settings, in the form `_copy_param` reads."""
 
@@ -436,7 +489,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         comp_layout.addWidget(self.conv_check, 2, 1, 1, 2)
         hint = QtWidgets.QLabel(
             "Double-click the plot to add the current component there. Drag the "
-            "handles to set parameters and the shaded region to set the fit range."
+            "handles to set parameters and the edges of the shaded region to set "
+            "the fit range."
         )
         hint.setWordWrap(True)
         hint.setStyleSheet("color: grey;")
@@ -657,7 +711,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             lo, hi = (float(f(self.data.values)) for f in (np.nanmin, np.nanmax))
             span = abs(hi - lo)
             self.colorbar = pg.ColorBarItem(
-                colorMap=pg.colormap.get("CET-L1"),
+                colorMap=pg.colormap.get("Greys", source="matplotlib"),
                 colorMapMenu=True,
                 interactive=True,
                 orientation="h",
@@ -684,17 +738,24 @@ class _FitPanel(QtWidgets.QMainWindow):
             self.crop = pg.RectROI(
                 (min(self.x), min(y)),
                 (np.ptp(self.x), np.ptp(y)),
-                pen=pg.mkPen(
-                    (255, 255, 255), width=1.5, style=QtCore.Qt.PenStyle.DashLine
-                ),
+                pen=pg.mkPen(CROP_COLOUR, width=1.5, style=QtCore.Qt.PenStyle.DashLine),
                 maxBounds=QtCore.QRectF(min(self.x), min(y), np.ptp(self.x), np.ptp(y)),
                 removable=False,
             )
+            # Resized by its corners and edges, not moved by dragging inside it
+            self.crop.translatable = False
             for corner in ([0, 0], [1, 0], [0, 1]):
                 self.crop.addScaleHandle(corner, [1 - corner[0], 1 - corner[1]])
+            for edge, centre in (
+                ([0.5, 0], [0.5, 1]),
+                ([0.5, 1], [0.5, 0]),
+                ([0, 0.5], [1, 0.5]),
+                ([1, 0.5], [0, 0.5]),
+            ):
+                self.crop.addScaleHandle(edge, centre)
             image_plot.addItem(self.crop)
             self.crop.sigRegionChanged.connect(self._crop_changed)
-            self.polygon = _PolygonROI(self._box_corners())
+            self.polygon = _EdgePolygonROI(self._box_corners())
             image_plot.addItem(self.polygon)
             self.polygon.sigRegionChangeFinished.connect(self._polygon_changed)
             self.poly_mask = None
@@ -705,7 +766,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             pen=None, symbol="o", symbolSize=4, symbolBrush=(150, 150, 150)
         )
         self.model_curve = self.dc_plot.plot(pen=pg.mkPen("r", width=2))
-        self.range_region = pg.LinearRegionItem(
+        self.range_region = _EdgeDragRegion(
             (min(self.x), max(self.x)), brush=(100, 100, 255, 25)
         )
         self.range_region.setBounds((min(self.x), max(self.x)))
@@ -901,15 +962,21 @@ class _FitPanel(QtWidgets.QMainWindow):
         return [n for n in self._visible_params() if not self.params[n].expr]
 
     def _interpolated(self, index):
-        """Parameter values at slice ``index``, interpolated between the keyframes."""
-        coord = self.data[self.other].values.astype(float)
-        order = sorted(self.keyframes, key=lambda i: coord[i])
-        positions = coord[order]
+        """Parameter values at slice ``index``, from the keyframes (as `.fit` will)."""
         return {
-            name: float(
-                np.interp(
-                    coord[index], positions, [self.keyframes[i][name] for i in order]
-                )
+            name: float(track[index]) for name, track in self._keyframe_tracks().items()
+        }
+
+    def _keyframe_tracks(self):
+        """Each keyframed parameter's starting value at every slice."""
+        coord = self.data[self.other].values.astype(float)
+        order = list(self.keyframes)
+        return {
+            name: interpolate_keyframes(
+                coord,
+                coord[order],
+                [self.keyframes[i][name] for i in order],
+                (self.params[name].min, self.params[name].max),
             )
             for name in self._keyframe_names()
             if all(name in self.keyframes[i] for i in order)
@@ -971,12 +1038,12 @@ class _FitPanel(QtWidgets.QMainWindow):
             line = pg.InfiniteLine(coord[i], angle=0, movable=False, pen=pen)
             self.image_plot.addItem(line, ignoreBounds=True)
             self.keyframe_items.append(line)
-        positions = coord[order].astype(float)
+        tracks = self._keyframe_tracks()
         for n, comp in enumerate(self.components):
             name = f"{comp['prefix']}center"
-            if name not in self._keyframe_names():
+            if name not in tracks:
                 continue
-            track = np.interp(coord, positions, [self.keyframes[i][name] for i in order])
+            track = tracks[name]
             curve = pg.PlotCurveItem(
                 track,
                 coord,
