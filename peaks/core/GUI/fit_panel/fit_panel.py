@@ -29,14 +29,14 @@ COLOURS = [(238, 119, 51), (51, 187, 238), (0, 153, 136), (204, 51, 153), (238, 
 TABLE_COLUMNS = ["Parameter", "Value", "Min", "Max", "Vary", "Expr", "± Err"]
 # Modes for fitting all slices of 2D data: tab name -> explanation
 MODES = {
-    "Sequential": "Start at the red line with the parameters in the table; each next "
-    "slice starts from its neighbour's fit, working outwards in both directions.",
-    "Independent": "Every slice starts from the parameters in the table, set at the "
-    "red line. Suits features that barely move; runs in parallel for lazy data.",
-    "Keyframes": "Set up the parameters on a slice and press Set keyframe (dashed "
-    "lines); Release removes it. Between keyframes the starting values are "
-    "interpolated (dotted tracks); edits there are only for trying things out. All "
-    "slices are fitted independently. Bounds, Vary and Expr are shared.",
+    "Sequential": "Starts at the red line with the table's parameters; each slice "
+    "then starts from its neighbour's fit, outwards in both directions.",
+    "Independent": "Every slice starts from the table's parameters (set at the red "
+    "line). For features that barely move; runs in parallel for lazy data.",
+    "Keyframes": "Set keyframe stores this slice's values (dashed lines); slices in "
+    "between start from interpolated values (dotted tracks) and are fitted "
+    "independently. Edits off a keyframe are only for trying out. Bounds, Vary and "
+    "Expr are shared.",
 }
 METHODS = ["leastsq", "least_squares"]  # the first is lmfit's (and `.fit`'s) default
 SLICE_ROLES = {"Sequential": "start", "Independent": "preview"}  # Keyframes: dynamic
@@ -97,20 +97,22 @@ def fit_panel(data, independent_var=None, backend=None):
     values); **Copy code** copies code that rebuilds the model and parameters and runs
     the full fit.
 
-    For 2D data, crop the data with the dashed box on the image, or choose *Polygon*
-    to draw a region that follows a dispersing feature: each slice is then fitted
-    over its row of the polygon (the code masks with `mask_data` and sets the model's
-    ``nan_policy = "omit"``). The tabs under
-    **Fitting all slices** choose how the full fit treats the slices: *Sequential*
-    starts at the red line and works outwards, each slice starting from its
-    neighbour's fit; *Independent* starts every slice from the table's parameters;
-    *Keyframes* interpolates starting values between slices you set up and store with
-    **Set keyframe** (**Release** removes one; edits between keyframes are only for
-    trying things out), fits every slice independently, and draws the interpolated
-    peak centres as dotted tracks. The fitting method (``leastsq`` or
-    ``least_squares``) is chosen next to **Test fit**.
-    **Fit all slices** runs the generated code in the panel and marks the fitted peak
-    centres on the image, with the current slice's fit in green.
+    For 2D data, the controls under the image set up the full fit. Crop the data
+    with the dashed box on the image, or choose *Polygon* to draw a region that
+    follows a dispersing feature: each slice is then fitted over its row of the
+    polygon (the code masks with `mask_data` and sets the model's
+    ``nan_policy = "omit"``). The highlighted **Fit all** mode sets how the slices
+    are fitted: *Sequential* starts at the red line and works outwards, each slice
+    starting from its neighbour's fit; *Independent* starts every slice from the
+    table's parameters; *Keyframes* interpolates starting values between slices you
+    set up and store with **Set keyframe** (**Release** removes one; edits between
+    keyframes are only for trying things out), fits every slice independently, and
+    draws the interpolated peak centres as dotted tracks. **Fit all slices** runs the
+    generated code in the panel and marks the fitted peak centres on the image, with
+    the current slice's fit in green; **Clear fit** removes them. The colour bar
+    above the image sets the colour map (right-click) and range (drag), as in the
+    display panels. The fitting method (``leastsq`` or ``least_squares``) is chosen
+    next to **Test fit**.
     """
     if isinstance(data, xr.DataArray) and 1 in data.shape:
         data = data.squeeze()
@@ -223,6 +225,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.slice_index = 0
         self.updating = False  # set while plot items are moved by code
         self.fermi_line = None
+        self.colorbar = None
         self.fit_all = None  # result of the last Fit all
         self.overlay = []  # Fit all markers on the image
         self.keyframes = {}  # slice index -> {parameter: value}
@@ -236,91 +239,35 @@ class _FitPanel(QtWidgets.QMainWindow):
     # ##############################
     def _init_UI(self):
         self.setWindowTitle("Fit Panel")
-        self.setGeometry(100, 100, 1050, 840)
+        self.setGeometry(100, 100, 1100, 860)
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
         layout = QtWidgets.QHBoxLayout(central)
 
-        # Image, curve and residual plots, with draggable dividers between them
+        # Left: the image with its controls, then the curve and residual plots, with
+        # draggable dividers between them
         self.plot_splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
         self.plot_splitter.setHandleWidth(7)
         self.plot_splitter.setStyleSheet("QSplitter::handle { background: #888; }")
         self.image_view, self.curve_view, self.resid_view = (
             pg.GraphicsLayoutWidget() for _ in range(3)
         )
-        for view in (self.image_view, self.curve_view, self.resid_view):
-            self.plot_splitter.addWidget(view)
-        self.image_view.setVisible(self.data.ndim == 2)
+        image_pane = QtWidgets.QWidget()
+        image_layout = QtWidgets.QVBoxLayout(image_pane)
+        image_layout.setContentsMargins(0, 0, 0, 0)
+        image_layout.setSpacing(2)
+        image_layout.addWidget(self.image_view, stretch=1)
+        image_layout.addWidget(self._build_slice_controls())
+        for widget in (image_pane, self.curve_view, self.resid_view):
+            self.plot_splitter.addWidget(widget)
+        image_pane.setVisible(self.data.ndim == 2)
         self.plot_splitter.setSizes(
-            [180, 480, 140] if self.data.ndim == 2 else [0, 560, 160]
+            [400, 330, 120] if self.data.ndim == 2 else [0, 600, 180]
         )
         layout.addWidget(self.plot_splitter, stretch=3)
 
         controls = QtWidgets.QVBoxLayout()
         layout.addLayout(controls, stretch=2)
-
-        # Independent variable, slice and crop (2D data only)
-        self.slice_box = QtWidgets.QGroupBox("Data")
-        slice_layout = QtWidgets.QGridLayout(self.slice_box)
-        slice_layout.addWidget(QtWidgets.QLabel("Fit along:"), 0, 0)
-        self.indep_combo = QtWidgets.QComboBox()
-        self.indep_combo.addItems(self.data.dims)
-        slice_layout.addWidget(self.indep_combo, 0, 1)
-        self.slice_label = QtWidgets.QLabel()
-        slice_layout.addWidget(self.slice_label, 0, 2)
-        slice_layout.addWidget(QtWidgets.QLabel("Crop:"), 1, 0)
-        self.crop_combo = QtWidgets.QComboBox()
-        self.crop_combo.addItems(CROP_HINTS)
-        slice_layout.addWidget(self.crop_combo, 1, 1)
-        self.reset_crop_button = QtWidgets.QPushButton("Reset crop")
-        slice_layout.addWidget(self.reset_crop_button, 1, 2)
-        self.crop_hint = QtWidgets.QLabel(CROP_HINTS["Box"])
-        self.crop_hint.setWordWrap(True)
-        self.crop_hint.setStyleSheet("color: grey;")
-        slice_layout.addWidget(self.crop_hint, 2, 0, 1, 3)
-        self.slice_box.setVisible(self.data.ndim == 2)
-        controls.addWidget(self.slice_box)
-
-        # How the full fit treats the slices (2D data only)
-        self.mode_box = QtWidgets.QGroupBox("Fitting all slices")
-        mode_layout = QtWidgets.QVBoxLayout(self.mode_box)
-        self.mode_tabs = QtWidgets.QTabWidget()
-        for name, text in MODES.items():
-            page = QtWidgets.QWidget()
-            page_layout = QtWidgets.QVBoxLayout(page)
-            page_layout.setContentsMargins(6, 6, 6, 6)
-            label = QtWidgets.QLabel(text)
-            label.setWordWrap(True)
-            page_layout.addWidget(label)
-            if name == "Keyframes":
-                row = QtWidgets.QHBoxLayout()
-                self.keyframe_list = QtWidgets.QListWidget()
-                self.keyframe_list.setFixedHeight(80)
-                row.addWidget(self.keyframe_list, stretch=1)
-                kf_buttons = QtWidgets.QVBoxLayout()
-                self.set_keyframe_button = QtWidgets.QPushButton("Set keyframe")
-                self.release_keyframe_button = QtWidgets.QPushButton("Release")
-                self.clear_keyframes_button = QtWidgets.QPushButton("Clear all")
-                for button in (
-                    self.set_keyframe_button,
-                    self.release_keyframe_button,
-                    self.clear_keyframes_button,
-                ):
-                    kf_buttons.addWidget(button)
-                row.addLayout(kf_buttons)
-                page_layout.addLayout(row)
-            page_layout.addStretch()
-            self.mode_tabs.addTab(page, name)
-        mode_layout.addWidget(self.mode_tabs)
-        fit_all_row = QtWidgets.QHBoxLayout()
-        self.fit_all_button = QtWidgets.QPushButton("Fit all slices")
-        self.clear_fit_button = QtWidgets.QPushButton("Clear fit", enabled=False)
-        self.clear_fit_button.setToolTip("Remove the Fit all result from the plots")
-        fit_all_row.addWidget(self.fit_all_button, stretch=1)
-        fit_all_row.addWidget(self.clear_fit_button)
-        mode_layout.addLayout(fit_all_row)
-        self.mode_box.setVisible(self.data.ndim == 2)
-        controls.addWidget(self.mode_box)
 
         # Components
         comp_box = QtWidgets.QGroupBox("Model")
@@ -410,8 +357,10 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.indep_combo.currentTextChanged.connect(self._set_indep)
         self.reset_crop_button.clicked.connect(self._reset_crop)
         self.crop_combo.currentTextChanged.connect(self._crop_mode_changed)
-        self.mode_tabs.currentChanged.connect(self._mode_changed)
-        self.keyframe_list.itemClicked.connect(self._keyframe_clicked)
+        self.mode_group.buttonToggled.connect(
+            lambda button, checked: checked and self._mode_changed()
+        )
+        self.keyframe_combo.activated.connect(self._keyframe_chosen)
         self.set_keyframe_button.clicked.connect(self._set_keyframe)
         self.release_keyframe_button.clicked.connect(self._release_keyframe)
         self.clear_keyframes_button.clicked.connect(self._clear_keyframes)
@@ -442,19 +391,91 @@ class _FitPanel(QtWidgets.QMainWindow):
             lambda: qt_runtime.copy_text(self, self.code_text.toPlainText())
         )
 
+    def _build_slice_controls(self):
+        """Controls under the image (2D data): data, crop, fitting mode, keyframes."""
+        box = QtWidgets.QWidget()
+        grid = QtWidgets.QGridLayout(box)
+        grid.setContentsMargins(4, 2, 4, 2)
+        grid.addWidget(QtWidgets.QLabel("Fit along:"), 0, 0)
+        self.indep_combo = QtWidgets.QComboBox()
+        self.indep_combo.addItems(self.data.dims)
+        grid.addWidget(self.indep_combo, 0, 1)
+        self.slice_label = QtWidgets.QLabel()
+        grid.addWidget(self.slice_label, 0, 2)
+        grid.addWidget(QtWidgets.QLabel("Crop:"), 0, 3)
+        self.crop_combo = QtWidgets.QComboBox()
+        self.crop_combo.addItems(CROP_HINTS)
+        self.crop_combo.setToolTip("\n".join(f"{k}: {v}" for k, v in CROP_HINTS.items()))
+        grid.addWidget(self.crop_combo, 0, 4)
+        self.reset_crop_button = QtWidgets.QPushButton("Reset crop")
+        grid.addWidget(self.reset_crop_button, 0, 5)
+
+        # The fitting mode as a segmented control: the checked one is highlighted
+        modes = QtWidgets.QHBoxLayout()
+        modes.setSpacing(0)
+        self.mode_group = QtWidgets.QButtonGroup(box)
+        self.mode_buttons = {}
+        for name, text in MODES.items():
+            button = QtWidgets.QPushButton(name, checkable=True)
+            button.setToolTip(text)
+            button.setStyleSheet(
+                "QPushButton:checked { background: #2a7ae2; color: white; }"
+            )
+            self.mode_group.addButton(button)
+            self.mode_buttons[name] = button
+            modes.addWidget(button)
+        self.mode_buttons["Sequential"].setChecked(True)
+        grid.addWidget(QtWidgets.QLabel("Fit all:"), 1, 0)
+        grid.addLayout(modes, 1, 1, 1, 3)
+        self.fit_all_button = QtWidgets.QPushButton("Fit all slices")
+        self.clear_fit_button = QtWidgets.QPushButton("Clear fit", enabled=False)
+        self.clear_fit_button.setToolTip("Remove the Fit all result from the plots")
+        grid.addWidget(self.fit_all_button, 1, 4)
+        grid.addWidget(self.clear_fit_button, 1, 5)
+
+        # Keyframe controls, shown in Keyframes mode only
+        self.keyframe_row = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(self.keyframe_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.set_keyframe_button = QtWidgets.QPushButton("Set keyframe")
+        self.release_keyframe_button = QtWidgets.QPushButton("Release")
+        self.clear_keyframes_button = QtWidgets.QPushButton("Clear all")
+        self.keyframe_combo = QtWidgets.QComboBox()
+        self.keyframe_combo.setToolTip("Jump to a keyframe")
+        for widget in (
+            self.set_keyframe_button,
+            self.release_keyframe_button,
+            self.clear_keyframes_button,
+        ):
+            row.addWidget(widget)
+        row.addWidget(self.keyframe_combo, stretch=1)
+        self.keyframe_row.setVisible(False)
+        grid.addWidget(self.keyframe_row, 2, 0, 1, 6)
+
+        self.mode_hint = QtWidgets.QLabel(MODES["Sequential"])
+        self.mode_hint.setWordWrap(True)
+        self.mode_hint.setStyleSheet("color: grey;")
+        grid.addWidget(self.mode_hint, 3, 0, 1, 6)
+        grid.setColumnStretch(2, 1)
+        return box
+
     def _set_indep(self, indep):
         """(Re)build the plots for fitting along ``indep``."""
         self.indep = indep
         if self.indep_combo.currentText() != indep:
             self.indep_combo.setCurrentText(indep)  # re-enters via the signal
             return
+        # Keep the colour map and range when the plots are rebuilt
+        colour = (
+            qt_runtime.colour_state(self.colorbar) if self.colorbar is not None else None
+        )
         for view in (self.image_view, self.curve_view, self.resid_view):
             view.clear()
         self.x = self.data[indep].values
         if self.data.ndim == 2:
             self.other = next(d for d in self.data.dims if d != indep)
             y = self.data[self.other].values
-            self.image_plot = image_plot = self.image_view.addPlot()
+            self.image_plot = image_plot = self.image_view.addPlot(row=1, col=0)
             image_plot.setLabels(bottom=indep, left=self.other)
             image = pg.ImageItem(
                 self.data.transpose(self.other, indep).values, axisOrder="row-major"
@@ -467,6 +488,23 @@ class _FitPanel(QtWidgets.QMainWindow):
                 )
             )
             image_plot.addItem(image)
+            # Colour bar as in the display panels: right-click for colour maps, drag
+            # the ends to set the range
+            lo, hi = (float(f(self.data.values)) for f in (np.nanmin, np.nanmax))
+            span = abs(hi - lo)
+            self.colorbar = pg.ColorBarItem(
+                colorMap=pg.colormap.get("CET-L1"),
+                colorMapMenu=True,
+                interactive=True,
+                orientation="h",
+                limits=(lo, hi),
+                values=(lo, hi),
+                rounding=min(span / 2000, 1) if span > 0 else 1e-9,
+            )
+            self.colorbar.setImageItem(image)
+            self.image_view.addItem(self.colorbar, row=0, col=0)
+            if colour is not None:
+                qt_runtime.set_colour_state(self.colorbar, colour)
             self.slice_index = min(self.slice_index, len(y) - 1)
             self.slice_line = pg.InfiniteLine(
                 y[self.slice_index],
@@ -617,7 +655,8 @@ class _FitPanel(QtWidgets.QMainWindow):
     def _crop_mode_changed(self):
         """Show the box or the polygon; the polygon starts from the box."""
         polygon = self._crop_mode() == "Polygon"
-        self.crop_hint.setText(CROP_HINTS[self._crop_mode()])
+        if polygon:
+            self.status.setText(CROP_HINTS["Polygon"])
         self.crop.setVisible(not polygon)
         self.range_region.setVisible(not polygon)
         self.polygon.setVisible(polygon)
@@ -660,10 +699,15 @@ class _FitPanel(QtWidgets.QMainWindow):
         self._refresh()
 
     def _mode(self):
-        return self.mode_tabs.tabText(self.mode_tabs.currentIndex())
+        return next(n for n, b in self.mode_buttons.items() if b.isChecked())
+
+    def _set_mode(self, name):
+        self.mode_buttons[name].setChecked(True)
 
     def _mode_changed(self):
-        """Label the slice line with its role in the current mode."""
+        """Show the mode's controls and explanation; relabel the slice line."""
+        self.keyframe_row.setVisible(self._mode() == "Keyframes")
+        self.mode_hint.setText(MODES[self._mode()])
         if self.data.ndim == 2:
             self._refresh()
 
@@ -726,19 +770,18 @@ class _FitPanel(QtWidgets.QMainWindow):
         else:
             role = SLICE_ROLES[self._mode()]
         self.slice_line.label.setFormat(role)
-        self.keyframe_list.blockSignals(True)
-        self.keyframe_list.clear()
+        self.keyframe_combo.blockSignals(True)
+        self.keyframe_combo.clear()
         order = sorted(self.keyframes, key=lambda i: coord[i])
         step = abs(coord[1] - coord[0]) if len(coord) > 1 else 1
+        self.keyframe_combo.addItem(f"{len(order)} keyframes: jump to…")
         for i in order:
-            item = QtWidgets.QListWidgetItem(
-                f"{self.other} = {_fmt_close(coord[i], step / 4)}"
+            self.keyframe_combo.addItem(
+                f"{self.other} = {_fmt_close(coord[i], step / 4)}", i
             )
-            item.setData(QtCore.Qt.ItemDataRole.UserRole, i)
-            self.keyframe_list.addItem(item)
             if i == self.slice_index:
-                item.setSelected(True)
-        self.keyframe_list.blockSignals(False)
+                self.keyframe_combo.setCurrentIndex(self.keyframe_combo.count() - 1)
+        self.keyframe_combo.blockSignals(False)
         if not keyframes or not self.keyframes:
             return
         pen = pg.mkPen(**KEYFRAME_PEN, style=QtCore.Qt.PenStyle.DashLine)
@@ -762,8 +805,9 @@ class _FitPanel(QtWidgets.QMainWindow):
             self.image_plot.addItem(curve, ignoreBounds=True)
             self.keyframe_items.append(curve)
 
-    def _keyframe_clicked(self, item):
-        self._restore_slice(item.data(QtCore.Qt.ItemDataRole.UserRole))
+    def _keyframe_chosen(self, index):
+        if index > 0:
+            self._restore_slice(self.keyframe_combo.itemData(index))
 
     def _set_keyframe(self):
         """Store the current values as this slice's keyframe."""
@@ -1506,7 +1550,12 @@ class _FitPanel(QtWidgets.QMainWindow):
             "conv": self.conv_check.isChecked(),
             "params": params,
             "range": [float(v) for v in self.range_region.getRegion()],
-            "mode": self.mode_tabs.currentIndex(),
+            "mode": self._mode(),
+            "colour": (
+                qt_runtime.colour_state(self.colorbar)
+                if self.colorbar is not None
+                else None
+            ),
             "crop": (
                 [[float(v) for v in b] for b in self._crop_bounds()]
                 if self.data.ndim == 2
@@ -1529,7 +1578,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         steps = [
             ("independent variable", lambda: self._set_indep(state["indep"])),
             ("slice", lambda: self._restore_slice(state["slice_index"])),
-            ("mode", lambda: self.mode_tabs.setCurrentIndex(state["mode"])),
+            ("mode", lambda: self._set_mode(state["mode"])),
+            ("colour", lambda: self._restore_colour(state.get("colour"))),
             ("method", lambda: self.method_combo.setCurrentText(state["method"])),
             ("plot sizes", lambda: self.plot_splitter.setSizes(state["plot_sizes"])),
             ("crop", lambda: self._restore_crop(state["crop"])),
@@ -1539,6 +1589,10 @@ class _FitPanel(QtWidgets.QMainWindow):
             ("keyframes", lambda: self._restore_keyframes(state["keyframes"])),
         ]
         qt_runtime.apply_state_steps(steps)
+
+    def _restore_colour(self, colour):
+        if colour is not None and self.colorbar is not None:
+            qt_runtime.set_colour_state(self.colorbar, colour)
 
     def _restore_crop(self, crop):
         if crop is not None:

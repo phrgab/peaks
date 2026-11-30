@@ -10,7 +10,6 @@ if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import peaks as pks  # noqa: E402, F401
-from peaks.core.GUI.fit_panel import fit_panel  # noqa: E402
 from peaks.core.GUI.fit_panel.fit_panel import _FitPanel  # noqa: E402
 from peaks.core.GUI.GUI_utils import qt_runtime  # noqa: E402
 
@@ -299,7 +298,7 @@ def test_2d_crop_modes_and_fit_all(make_panel):
     panel._fit_all()
 
     # Independent mode
-    panel.mode_tabs.setCurrentIndex(list(fit_panel.MODES).index("Independent"))
+    panel._set_mode("Independent")
     assert "sequential=False" in panel.code_text.toPlainText()
     assert panel.slice_line.label.format == "preview"
     panel._fit_all()
@@ -382,7 +381,7 @@ def test_keyframes(make_panel):
     panel._add_component("Constant")
     panel._add_component("Gaussian")
     panel._test_fit()
-    panel.mode_tabs.setCurrentIndex(list(fit_panel.MODES).index("Keyframes"))
+    panel._set_mode("Keyframes")
     assert panel.keyframes == {}
     assert panel.slice_line.label.format == "no keyframes"
     assert "No keyframes set" in panel.code_text.toPlainText()
@@ -406,7 +405,7 @@ def test_keyframes(make_panel):
     handle.setPos(centres[40], handle.pos().y())
     panel._set_keyframe()
     assert sorted(panel.keyframes) == [0, 40]
-    assert panel.keyframe_list.count() == 2
+    assert panel.keyframe_combo.count() == 3  # "jump to" and two keyframes
     assert len(panel.keyframe_items) == 3  # two lines and the dotted track
 
     # Editing a keyframe shows it as edited until it is set again
@@ -493,3 +492,31 @@ def test_expr_tab_completion(make_panel):
     edit.setCursorPosition(4)
     tab()
     assert edit.text() == "p0_amplitude + 1"
+
+
+def test_2d_layout_colour_bar_and_modes(make_panel):
+    import pyqtgraph as pg
+
+    data, _ = dispersion()
+    panel = make_panel(data)
+    assert panel.colorbar is not None and panel.mode_buttons["Sequential"].isChecked()
+    assert panel.keyframe_row.isHidden()
+    panel.mode_buttons["Keyframes"].click()
+    assert panel._mode() == "Keyframes" and not panel.keyframe_row.isHidden()
+    assert "Set keyframe" in panel.mode_hint.text()
+
+    # Colour map and range: kept when the plots are rebuilt and when the cell re-runs
+    panel.colorbar.setColorMap(pg.colormap.get("viridis"))
+    panel.colorbar.setLevels(values=(0.2, 0.8))
+    panel._set_indep("eV")
+    assert panel.colorbar.levels() == pytest.approx((0.2, 0.8))
+    other = make_panel(data)
+    other.set_state(panel.get_state())
+    assert other.colorbar.levels() == pytest.approx((0.2, 0.8))
+    assert other._mode() == "Keyframes"
+
+
+def test_1d_hides_the_image_pane(make_panel):
+    panel = make_panel(edc())
+    assert panel.colorbar is None
+    assert panel.plot_splitter.widget(0).isHidden()
