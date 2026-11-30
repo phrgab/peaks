@@ -124,9 +124,9 @@ MODES = {
     "Independent": "Every slice starts from the table's parameters (set at the red "
     "line). For features that barely move; runs in parallel for lazy data.",
     "Keyframes": "Set keyframe stores this slice's values (dashed lines); slices in "
-    "between start from interpolated values (dotted tracks) and are fitted "
-    "independently. Edits off a keyframe are only for trying out. Bounds, Vary and "
-    "Expr are shared.",
+    "between start from values interpolated and extrapolated from them (dotted "
+    "tracks) and are fitted independently. In the grid, Vary fits or fixes a "
+    "parameter at every slice.",
 }
 METHODS = ["leastsq", "least_squares"]  # the first is lmfit's (and `.fit`'s) default
 SLICE_ROLES = {"Sequential": "start", "Independent": "preview"}  # Keyframes: dynamic
@@ -205,10 +205,13 @@ def fit_panel(data, independent_var=None, models=None, backend=None):
     tab (its label shows the mode), the highlighted mode sets how the slices are
     fitted: *Sequential* starts at the red line and works outwards, each slice
     starting from its neighbour's fit; *Independent* starts every slice from the
-    table's parameters; *Keyframes* interpolates starting values between slices you
-    set up and store with **Set keyframe** (**Release** removes one; edits between
-    keyframes are only for trying things out), fits every slice independently, and
-    draws the interpolated peak centres as dotted tracks. **Fit all slices** runs the
+    table's parameters; *Keyframes* interpolates (and extrapolates) starting values
+    between slices you set up and store with **Set keyframe** (**Revert** discards
+    trial edits, **Release** removes a keyframe), fits every slice independently,
+    and draws the interpolated peak centres as dotted tracks. Its grid shows each
+    keyframe's stored values for editing (click a column header to go to that
+    keyframe), and *Vary* fits or fixes a parameter at every slice.
+    **Fit all slices** runs the
     generated code in the panel and marks the fitted peak centres on the image, with
     the current slice's fit in green; **Clear fit** removes them. The colour bar
     above the image sets the colour map (right-click) and range (drag), as in the
@@ -568,7 +571,9 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.mode_group.buttonToggled.connect(
             lambda button, checked: checked and self._mode_changed()
         )
-        self.keyframe_combo.activated.connect(self._keyframe_chosen)
+        self.kf_table.horizontalHeader().sectionClicked.connect(self._keyframe_column)
+        self.kf_table.itemChanged.connect(self._kf_table_edited)
+        self.revert_keyframe_button.clicked.connect(self._revert_keyframe)
         self.set_keyframe_button.clicked.connect(self._set_keyframe)
         self.release_keyframe_button.clicked.connect(self._release_keyframe)
         self.clear_keyframes_button.clicked.connect(self._clear_keyframes)
@@ -651,19 +656,34 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.keyframe_row = QtWidgets.QGroupBox("Keyframes")
         grid = QtWidgets.QGridLayout(self.keyframe_row)
         self.set_keyframe_button = QtWidgets.QPushButton("Set keyframe")
+        self.revert_keyframe_button = QtWidgets.QPushButton("Revert")
+        self.revert_keyframe_button.setToolTip(
+            "Back to this keyframe's stored values (or the interpolated ones)"
+        )
         self.release_keyframe_button = QtWidgets.QPushButton("Release")
         self.clear_keyframes_button = QtWidgets.QPushButton("Clear all")
         for col, widget in enumerate(
             (
                 self.set_keyframe_button,
+                self.revert_keyframe_button,
                 self.release_keyframe_button,
                 self.clear_keyframes_button,
             )
         ):
             grid.addWidget(widget, 0, col)
-        self.keyframe_combo = QtWidgets.QComboBox()
-        self.keyframe_combo.setToolTip("Jump to a keyframe")
-        grid.addWidget(self.keyframe_combo, 1, 0, 1, 3)
+        # Stored values: a row per parameter, a column per keyframe
+        self.kf_table = QtWidgets.QTableWidget()
+        self.kf_table.verticalHeader().setVisible(False)
+        self.kf_table.setMinimumHeight(200)
+        self.kf_table.horizontalHeader().setSectionResizeMode(
+            QtWidgets.QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.kf_table.setToolTip(
+            "Vary: fitted or fixed at every slice. Values are interpolated between "
+            "keyframes and extrapolated beyond them. Click a keyframe's column "
+            "header to go to it."
+        )
+        grid.addWidget(self.kf_table, 1, 0, 1, 4)
         self.keyframe_row.setVisible(False)
         layout.addWidget(self.keyframe_row)
 
@@ -1019,18 +1039,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         else:
             role = SLICE_ROLES[self._mode()]
         self.slice_line.label.setFormat(role)
-        self.keyframe_combo.blockSignals(True)
-        self.keyframe_combo.clear()
         order = sorted(self.keyframes, key=lambda i: coord[i])
-        step = abs(coord[1] - coord[0]) if len(coord) > 1 else 1
-        self.keyframe_combo.addItem(f"{len(order)} keyframes: jump to…")
-        for i in order:
-            self.keyframe_combo.addItem(
-                f"{self.other} = {_fmt_close(coord[i], step / 4)}", i
-            )
-            if i == self.slice_index:
-                self.keyframe_combo.setCurrentIndex(self.keyframe_combo.count() - 1)
-        self.keyframe_combo.blockSignals(False)
+        self._fill_keyframe_table(order, coord)
         if not keyframes or not self.keyframes:
             return
         pen = pg.mkPen(**KEYFRAME_PEN, style=QtCore.Qt.PenStyle.DashLine)
@@ -1054,9 +1064,86 @@ class _FitPanel(QtWidgets.QMainWindow):
             self.image_plot.addItem(curve, ignoreBounds=True)
             self.keyframe_items.append(curve)
 
-    def _keyframe_chosen(self, index):
-        if index > 0:
-            self._restore_slice(self.keyframe_combo.itemData(index))
+    def _fill_keyframe_table(self, order, coord):
+        """The keyframe grid: Vary and each keyframe's stored values."""
+        table = self.kf_table
+        names = self._visible_params()
+        step = abs(coord[1] - coord[0]) if len(coord) > 1 else 1
+        heads = ["Parameter", "Vary"] + [
+            f"{_fmt_close(coord[i], step / 4)}" + (" ◀" if i == self.slice_index else "")
+            for i in order
+        ]
+        if not order:
+            heads.append("(no keyframes)")
+        self.kf_columns = list(order)
+        flags = QtCore.Qt.ItemFlag
+        table.blockSignals(True)
+        try:
+            table.clearSpans()
+            table.setColumnCount(len(heads))
+            table.setRowCount(len(names))
+            table.setHorizontalHeaderLabels(heads)
+            for row, name in enumerate(names):
+                p = self.params[name]
+                label = QtWidgets.QTableWidgetItem(name)
+                label.setFlags(flags.ItemIsEnabled)
+                table.setItem(row, 0, label)
+                vary = QtWidgets.QTableWidgetItem()
+                if p.expr:
+                    vary.setFlags(flags.NoItemFlags)
+                    table.setItem(row, 1, vary)
+                    text = QtWidgets.QTableWidgetItem(f"Expr: {p.expr}")
+                    text.setFlags(flags.ItemIsEnabled)
+                    table.setItem(row, 2, text)
+                    if len(heads) > 3:
+                        table.setSpan(row, 2, 1, len(heads) - 2)
+                    continue
+                vary.setFlags(flags.ItemIsUserCheckable | flags.ItemIsEnabled)
+                vary.setCheckState(
+                    QtCore.Qt.CheckState.Checked
+                    if p.vary
+                    else QtCore.Qt.CheckState.Unchecked
+                )
+                table.setItem(row, 1, vary)
+                if not order:
+                    blank = QtWidgets.QTableWidgetItem("")
+                    blank.setFlags(flags.NoItemFlags)
+                    table.setItem(row, 2, blank)
+                for col, i in enumerate(order, start=2):
+                    table.setItem(
+                        row,
+                        col,
+                        QtWidgets.QTableWidgetItem(_fmt(self.keyframes[i].get(name))),
+                    )
+        finally:
+            table.blockSignals(False)
+
+    def _kf_table_edited(self, item):
+        name = self.kf_table.item(item.row(), 0).text()
+        col = item.column()
+        try:
+            if col == 1:
+                checked = item.checkState() == QtCore.Qt.CheckState.Checked
+                self.params[name].set(vary=checked)
+            else:
+                frame = self.keyframes[self.kf_columns[col - 2]]
+                frame[name] = _parse(item.text(), frame[name])
+                self.status.setText(f"Changed {name} in a keyframe.")
+        except ValueError as e:
+            self.status.setText(f"Invalid entry for {name}: {e}")
+        # Not inside the table's signal; a new value applies at this slice
+        QtCore.QTimer.singleShot(0, self._refresh if col == 1 else self._update_slice)
+
+    def _keyframe_column(self, col):
+        """Clicking a keyframe's column header goes to it."""
+        if col >= 2 and col - 2 < len(self.kf_columns):
+            self._restore_slice(self.kf_columns[col - 2])
+
+    def _revert_keyframe(self):
+        """Discard trial edits: back to the keyframe's (or interpolated) values."""
+        if self.keyframes:
+            self._update_slice()  # applies the keyframes' values at this slice
+            self.status.setText("Back to the keyframes' values.")
 
     def _set_keyframe(self):
         """Store the current values as this slice's keyframe."""
@@ -1999,7 +2086,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             ("polygon", lambda: self._restore_polygon(state)),
             ("range", lambda: self.range_region.setRegion(state["range"])),
             ("model", lambda: self._restore_model(state)),
-            ("keyframes", lambda: self._restore_keyframes(state["keyframes"])),
+            ("keyframes", lambda: self._restore_keyframes(state)),
         ]
         qt_runtime.apply_state_steps(steps)
 
@@ -2025,9 +2112,9 @@ class _FitPanel(QtWidgets.QMainWindow):
             self.slice_index = min(index, self.data.sizes[self.other] - 1)
             self._update_slice()
 
-    def _restore_keyframes(self, keyframes):
-        if self.data.ndim == 2 and keyframes:
-            self.keyframes = {int(i): dict(v) for i, v in keyframes}
+    def _restore_keyframes(self, state):
+        if self.data.ndim == 2:
+            self.keyframes = {int(i): dict(v) for i, v in state["keyframes"]}
             self._update_slice()
 
     def _restore_model(self, state):

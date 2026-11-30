@@ -406,7 +406,7 @@ def test_keyframes(make_panel):
     handle.setPos(centres[40], handle.pos().y())
     panel._set_keyframe()
     assert sorted(panel.keyframes) == [0, 40]
-    assert panel.keyframe_combo.count() == 3  # "jump to" and two keyframes
+    assert panel.kf_table.columnCount() == 2 + 2  # name, Vary, keyframes
     assert len(panel.keyframe_items) == 3  # two lines and the dotted track
 
     # Editing a keyframe shows it as edited until it is set again
@@ -836,3 +836,73 @@ def test_default_colour_map_as_the_display_panels(make_panel):
         panel.colorbar.colorMap().getStops(mode=pg.ColorMap.BYTE)[1],
         greys.getStops(mode=pg.ColorMap.BYTE)[1],
     )
+
+
+def test_keyframe_grid(make_panel):
+    from PyQt6 import QtCore
+
+    theta = np.linspace(-10, 10, 401)
+    eV = np.linspace(0, -0.4, 41)
+    centres = 6 - 5 * eV  # 6 to 8 deg: well inside the data
+    y = gaussian(theta[None], 1, centres[:, None], 0.2) + 0.1
+    data = xr.DataArray(
+        y, coords={"eV": eV, "theta_par": theta}, dims=("eV", "theta_par")
+    )
+    panel = make_panel(data)
+    panel._add_component("Constant")
+    panel._add_component("Gaussian")
+    panel._test_fit()
+    panel._set_mode("Keyframes")
+    panel._set_keyframe()
+    panel._restore_slice(40)
+    handle = panel.components[1]["items"][1]
+    handle.setPos(centres[40], handle.pos().y())
+    panel._set_keyframe()
+    table = panel.kf_table
+
+    def row(name):
+        names = [table.item(r, 0).text() for r in range(table.rowCount())]
+        return names.index(name)
+
+    def col(i):  # the keyframe at slice i (columns run in increasing energy)
+        return 2 + panel.kf_columns.index(i)
+
+    assert table.item(row("p0_center"), 1).checkState() == QtCore.Qt.CheckState.Checked
+    assert table.item(row("p0_center"), col(0)).text() == fit_panel._fmt(centres[0])
+    assert table.item(row("p0_center"), col(40)).text() == fit_panel._fmt(centres[40])
+
+    # Edit a stored value in the grid: every parameter is interpolated
+    table.item(row("p0_center"), col(0)).setText("6.1")
+    qt_runtime.run_qt_events()
+    assert panel.keyframes[0]["p0_center"] == 6.1
+    assert panel._keyframe_tracks()["p0_center"][0] == pytest.approx(6.1)
+    for i in (0, 40):
+        table.item(row("p0_sigma"), col(i)).setText("0.25")
+        qt_runtime.run_qt_events()
+
+    # Vary from the grid: fixed at every slice, at its (here equal) keyframe values
+    table.item(row("p0_sigma"), 1).setCheckState(QtCore.Qt.CheckState.Unchecked)
+    qt_runtime.run_qt_events()
+    assert not panel.params["p0_sigma"].vary
+    assert 'params["p0_sigma"].set(value=0.25, min=0, vary=False)' in (
+        panel.code_text.toPlainText()
+    )
+    table.item(row("p0_center"), col(0)).setText(fit_panel._fmt(centres[0]))
+    qt_runtime.run_qt_events()
+
+    # Revert: trial edits at a keyframe go back to its stored values
+    panel._keyframe_column(col(40))  # click its column header
+    assert panel.slice_index == 40
+    handle.setPos(centres[40] + 0.3, handle.pos().y())
+    assert panel.slice_line.label.format == "keyframe (edited)"
+    panel._revert_keyframe()
+    assert panel.params["p0_center"].value == pytest.approx(centres[40])
+    assert panel.slice_line.label.format == "keyframe"
+
+    result = run_code(panel, data)
+    np.testing.assert_allclose(result["p0_center"], centres, atol=1e-3)
+    np.testing.assert_allclose(result["p0_sigma"], 0.25)  # fixed everywhere
+
+    other = make_panel(data)
+    other.set_state(panel.get_state())
+    assert other.code_text.toPlainText() == panel.code_text.toPlainText()
