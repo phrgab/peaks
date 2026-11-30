@@ -898,6 +898,8 @@ class QWidgetRFB(RemoteFrameBuffer):
             key, text = _qt_key(event["key"])
             if key is None:
                 return
+            if key == QtCore.Qt.Key.Key_Tab and "Shift" in event.get("modifiers", ()):
+                key = QtCore.Qt.Key.Key_Backtab  # as Qt reports Shift+Tab natively
             overlays = self._live_overlays()
             if overlays:  # the topmost popup or dialog has the keyboard
                 target = overlays[-1].windowHandle()

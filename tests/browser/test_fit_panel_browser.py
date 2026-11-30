@@ -54,3 +54,10 @@ def test_tab_completes_without_leaving_the_viewer(notebook):
     page.keyboard.press("Tab")
     time.sleep(1)
     assert nb.probe()["text"] == "2 * p0_sigma + 1 + p1_center"
+
+    # Shift+Tab cycles backwards (Qt's Backtab, as in a native window)
+    nb.click(1, s["edit"])
+    page.keyboard.press("End")
+    page.keyboard.press("Shift+Tab")
+    time.sleep(1)
+    assert nb.probe()["text"] == "2 * p0_sigma + 1 + p1_amplitude"
