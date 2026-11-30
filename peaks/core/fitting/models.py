@@ -110,8 +110,8 @@ class GaussianConvolvedFitModel(create_xarray_compatible_lmfit_model(CompositeMo
             return sigma_conv / (abs(x[-1] - x[0]) / len(x))
 
         def _convolve_gauss(model, sigma_conv_pxl):
-            """Apply Gaussian convolution."""
-            return gaussian_filter1d(model, sigma_conv_pxl)
+            """Apply Gaussian convolution, with the width capped at the number of points."""
+            return gaussian_filter1d(model, min(sigma_conv_pxl, len(model)))
 
         gauss_model = Model(_gauss_conv)
         gauss_model.set_param_hint("sigma_conv", min=0, value=0.001, vary=False)

@@ -142,6 +142,32 @@ class TestGaussianConvolvedFitModel:
         model = GaussianConvolvedFitModel(base_model)
         assert not model.make_params().get("sigma_conv").vary
 
+    def test_huge_sigma_conv_uses_bounded_memory(self):
+        # An optimiser can try a huge width; the filter's memory grows with it
+        import tracemalloc
+
+        from peaks.core.fitting.models import GaussianConvolvedFitModel
+
+        model = GaussianConvolvedFitModel(GaussianModel())
+        params = model.make_params(amplitude=1, center=0, sigma=0.1)
+        x = np.linspace(-1, 1, 201)
+        params["sigma_conv"].set(value=1e6)  # 1e8 points: gigabytes uncapped
+        tracemalloc.start()
+        y = model.eval(params, x=x)
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        assert peak < 10e6
+        assert np.ptp(y) < 1e-3 * y.mean()  # flattened, as any huge width would
+        # Ordinary widths are unchanged
+        from scipy.ndimage import gaussian_filter1d
+
+        params["sigma_conv"].set(value=0.05)
+        base = GaussianModel().eval(params, x=x)
+        sigma_px = model.right.eval(params, x=x)  # the model's conversion to points
+        np.testing.assert_allclose(
+            model.eval(params, x=x), gaussian_filter1d(base, sigma_px)
+        )
+
 
 class TestFermiFunctionModel:
     def test_has_expected_param_names(self):
