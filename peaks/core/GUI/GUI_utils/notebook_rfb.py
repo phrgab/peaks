@@ -313,6 +313,13 @@ export default () => {
         })
       }
       document.addEventListener('keydown', onKeyDown, true)
+      // Tab goes to the viewer (e.g. to complete a name); keep the browser from
+      // moving the focus out of it
+      const onTab = (ev) => {
+        if (ev.key === 'Tab' && ev.target === ownFocus &&
+            model.get('_peaks_mode') === 'live') ev.preventDefault()
+      }
+      document.addEventListener('keydown', onTab, true)
       // navigator.clipboard exists only on https/localhost pages (and may be
       // refused); then try the older execCommand, else show the text to copy by hand.
       const legacyCopy = (text) => {
@@ -358,6 +365,7 @@ export default () => {
         model.off('change:_peaks_zoom', update)
         model.off('msg:custom', onMessage)
         document.removeEventListener('keydown', onKeyDown, true)
+        document.removeEventListener('keydown', onTab, true)
         live.removeEventListener('pointerdown', onPointerDown, true)
         if (cleanupInner) cleanupInner()
       }

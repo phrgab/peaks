@@ -44,6 +44,16 @@ def edc():
     return xr.DataArray(y + rng.normal(0, 0.05, x.size), coords={"eV": x}, dims="eV")
 
 
+def set_expr(panel, name, text):
+    """Select ``name``'s row, type ``text`` in the Expr editor and press Apply."""
+    names = [panel.table.item(r, 0).text() for r in range(panel.table.rowCount())]
+    panel.table.setCurrentCell(names.index(name), 0)
+    panel.expr_edit.setText(text)
+    applies = panel.expr_apply.isEnabled()
+    panel.expr_apply.click()
+    return applies
+
+
 def run_code(panel, data):
     namespace = {"data": data}
     exec(panel.code_text.toPlainText(), namespace)
@@ -94,12 +104,40 @@ def test_1d_build_drag_fit_and_code(make_panel):
     # Edit the table: fix a parameter and constrain another
     names = [panel.table.item(r, 0).text() for r in range(panel.table.rowCount())]
     assert "p0_fwhm" not in names  # derived parameters are hidden
-    row = names.index("p1_sigma")
-    panel.table.item(row, 5).setText("p0_sigma")
+    assert set_expr(panel, "p1_sigma", "p0_sigma")
     assert panel.params["p1_sigma"].expr == "p0_sigma"
-    panel.table.item(row, 5).setText("not_a_param")
-    assert not panel.params["p1_sigma"].expr  # invalid expressions are rejected
-    assert "Invalid entry" in panel.status.text()
+    assert "p0_sigma" in panel.table.item(names.index("p1_sigma"), 5).toolTip()
+    assert set_expr(panel, "p1_sigma", "") is False  # Apply needs an expression
+    assert panel.params["p1_sigma"].expr == "p0_sigma"
+
+
+def test_expr_editor_validation(make_panel):
+    # Invalid expressions used to leave the parameter's value as None
+    panel = make_panel(edc())
+    panel._add_component("Gaussian", x=-0.3, y=8)
+    panel._add_component("Gaussian", x=0.25, y=3)
+    before = panel.params["p1_sigma"].value
+    for text in ["p0_sigm", "p0_sigma*", "2 *", "p1_sigma", "p0_sigma / 0"]:
+        assert not set_expr(panel, "p1_sigma", text), text
+        assert panel.expr_check.text().startswith("✗"), text
+        assert not panel.params["p1_sigma"].expr
+        assert panel.params["p1_sigma"].value == before
+    assert "circular" not in panel.status.text() and panel.status.text() == ""
+    assert set_expr(panel, "p1_sigma", "2 * p0_sigma")
+    assert panel.expr_check.text().startswith("✓")
+    assert panel.params["p1_sigma"].value == pytest.approx(
+        2 * panel.params["p0_sigma"].value
+    )
+    assert panel.status.text() == ""  # no stale error
+
+    # Insert a name at the cursor; Clear keeps the value and lets it vary
+    panel.expr_edit.setText("3 * ")
+    panel._insert_expr_name(panel.expr_insert.findText("p0_amplitude"))
+    assert panel.expr_edit.text() == "3 * p0_amplitude"
+    value = panel.params["p1_sigma"].value
+    panel._clear_expr()
+    assert not panel.params["p1_sigma"].expr and panel.params["p1_sigma"].vary
+    assert panel.params["p1_sigma"].value == value
 
 
 def test_fermi_and_convolution_and_state(make_panel):
@@ -167,8 +205,8 @@ def test_constraints(make_panel):
         cell(name, col).setText(text)
         qt_runtime.run_qt_events()
 
-    edit("p1_sigma", 5, "p0_sigma")
-    edit("p1_center", 5, "p0_center + 0.55")
+    set_expr(panel, "p1_sigma", "p0_sigma")
+    set_expr(panel, "p1_center", "p0_center + 0.55")
     edit("p1_sigma", 1, "0.2")  # a constrained value cannot be typed over
     assert panel.params["p1_sigma"].expr == "p0_sigma"
 
@@ -185,13 +223,15 @@ def test_constraints(make_panel):
     assert float(result.p1_sigma) == float(result.p0_sigma)
     assert float(result.p1_center - result.p0_center) == pytest.approx(0.55)
 
-    edit("p1_center", 5, "")  # a cleared constraint varies again
+    set_expr(panel, "p1_center", "")
+    panel._clear_expr()  # a cleared constraint varies again
     assert not p["p1_center"].expr and p["p1_center"].vary
 
-    edit("p1_center", 5, "p1_center")
+    assert not set_expr(panel, "p1_center", "p1_center")
     assert not p["p1_center"].expr
-    assert "circular" in panel.status.text()
+    assert "circular" in panel.expr_check.text()
 
+    set_expr(panel, "p1_sigma", "p0_sigma")
     # Removing p0 frees the parameter constrained to it, at its last value
     sigma = p["p1_sigma"].value
     panel.comp_list.setCurrentRow(1)
@@ -248,6 +288,15 @@ def test_2d_crop_modes_and_fit_all(make_panel):
     )
     assert len(panel.overlay) == 1 and "0 failed" in panel.status.text()
     assert len(panel.fit_all_curve.getData()[0]) > 0  # this slice's fit is shown
+    assert panel.clear_fit_button.isEnabled()
+    panel.clear_fit_button.click()
+    assert panel.fit_all is None and panel.overlay == []
+    assert (
+        panel.fit_all_curve.getData()[0] is None
+        or len(panel.fit_all_curve.getData()[0]) == 0
+    )
+    assert not panel.clear_fit_button.isEnabled()
+    panel._fit_all()
 
     # Independent mode
     panel.mode_tabs.setCurrentIndex(list(fit_panel.MODES).index("Independent"))
@@ -410,3 +459,37 @@ def test_fitting_method(make_panel):
     panel._test_fit()
     assert panel.result.method == "least_squares"
     assert run_code(panel, data)["fit_model"].item().method == "least_squares"
+
+
+def test_expr_tab_completion(make_panel):
+    from PyQt6 import QtCore
+    from PyQt6.QtTest import QTest
+
+    panel = make_panel(edc())
+    panel._add_component("Gaussian", x=-0.3, y=8)
+    panel._add_component("Gaussian", x=0.25, y=3)
+    names = [panel.table.item(r, 0).text() for r in range(panel.table.rowCount())]
+    panel.table.setCurrentCell(names.index("p1_sigma"), 0)
+    edit = panel.expr_edit
+
+    def tab():
+        QTest.keyClick(edit, QtCore.Qt.Key.Key_Tab)
+
+    QTest.keyClicks(edit, "2 * p0_s")
+    tab()  # unique: p0_sigma
+    assert edit.text() == "2 * p0_sigma"
+    assert panel.expr_check.text().startswith("✓")
+
+    edit.setText("p")
+    tab()  # p0_ and p1_ both match: nothing to add, the names are listed
+    assert edit.text() == "p"
+    assert panel.expr_check.text().startswith("Tab: p0_amplitude")
+    QTest.keyClicks(edit, "0_c")
+    tab()
+    assert edit.text() == "p0_center"
+
+    # Completes the name at the cursor, not at the end of the text
+    edit.setText("p0_a + 1")
+    edit.setCursorPosition(4)
+    tab()
+    assert edit.text() == "p0_amplitude + 1"

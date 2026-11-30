@@ -1,6 +1,8 @@
 """Interactive panel for building an lmfit model and starting parameters for `.fit`."""
 
 import operator
+import os
+import re
 from functools import reduce
 
 import numpy as np
@@ -88,7 +90,10 @@ def fit_panel(data, independent_var=None, backend=None):
     selected component at the cursor. Drag a peak's round handle to set its centre and
     height and its bar handle to set its width; drag the lines of constant and Fermi
     components and the end handles of linear ones. Drag the shaded region to set the
-    fit range. **Test fit** fits the current slice (**Undo** restores the previous
+    fit range. Set a constraint by selecting a parameter's row and typing an expression
+    (e.g. ``2 * p0_sigma``) in the box under the table: it is checked as you type and
+    only a valid one can be applied. Drag the dividers between the plots to change
+    their heights. **Test fit** fits the current slice (**Undo** restores the previous
     values); **Copy code** copies code that rebuilds the model and parameters and runs
     the full fit.
 
@@ -159,6 +164,37 @@ def _copy_param(dst, src):
         dst.set(value=src.value)
 
 
+class _ExprEdit(QtWidgets.QLineEdit):
+    """Line edit for an Expr: Tab completes the parameter name before the cursor."""
+
+    matched = QtCore.pyqtSignal(list)  # names still matching after an ambiguous Tab
+
+    def __init__(self):
+        super().__init__()
+        self.names = []
+
+    def event(self, event):
+        # Tab is handled here, before Qt uses it to move the focus
+        if (
+            event.type() == QtCore.QEvent.Type.KeyPress
+            and event.key() == QtCore.Qt.Key.Key_Tab
+        ):
+            self.complete()
+            return True
+        return super().event(event)
+
+    def complete(self):
+        """Complete as far as the matching names agree; list them if several."""
+        token = re.search(r"[A-Za-z_]\w*$", self.text()[: self.cursorPosition()])
+        token = token.group() if token else ""
+        matches = [name for name in self.names if name.startswith(token)]
+        if matches:
+            self.insert(os.path.commonprefix(matches)[len(token) :])
+        if len(matches) > 1:
+            self.matched.emit(matches)
+        return matches
+
+
 class _Saved:
     """Saved parameter settings, in the form `_copy_param` reads."""
 
@@ -205,8 +241,20 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.setCentralWidget(central)
         layout = QtWidgets.QHBoxLayout(central)
 
-        self.graphics_layout = pg.GraphicsLayoutWidget()
-        layout.addWidget(self.graphics_layout, stretch=3)
+        # Image, curve and residual plots, with draggable dividers between them
+        self.plot_splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
+        self.plot_splitter.setHandleWidth(7)
+        self.plot_splitter.setStyleSheet("QSplitter::handle { background: #888; }")
+        self.image_view, self.curve_view, self.resid_view = (
+            pg.GraphicsLayoutWidget() for _ in range(3)
+        )
+        for view in (self.image_view, self.curve_view, self.resid_view):
+            self.plot_splitter.addWidget(view)
+        self.image_view.setVisible(self.data.ndim == 2)
+        self.plot_splitter.setSizes(
+            [180, 480, 140] if self.data.ndim == 2 else [0, 560, 160]
+        )
+        layout.addWidget(self.plot_splitter, stretch=3)
 
         controls = QtWidgets.QVBoxLayout()
         layout.addLayout(controls, stretch=2)
@@ -264,8 +312,13 @@ class _FitPanel(QtWidgets.QMainWindow):
             page_layout.addStretch()
             self.mode_tabs.addTab(page, name)
         mode_layout.addWidget(self.mode_tabs)
+        fit_all_row = QtWidgets.QHBoxLayout()
         self.fit_all_button = QtWidgets.QPushButton("Fit all slices")
-        mode_layout.addWidget(self.fit_all_button)
+        self.clear_fit_button = QtWidgets.QPushButton("Clear fit", enabled=False)
+        self.clear_fit_button.setToolTip("Remove the Fit all result from the plots")
+        fit_all_row.addWidget(self.fit_all_button, stretch=1)
+        fit_all_row.addWidget(self.clear_fit_button)
+        mode_layout.addLayout(fit_all_row)
         self.mode_box.setVisible(self.data.ndim == 2)
         controls.addWidget(self.mode_box)
 
@@ -303,7 +356,33 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.table.horizontalHeader().setSectionResizeMode(
             QtWidgets.QHeaderView.ResizeMode.ResizeToContents
         )
-        tabs.addTab(self.table, "Parameters")
+        params_page = QtWidgets.QWidget()
+        params_layout = QtWidgets.QVBoxLayout(params_page)
+        params_layout.setContentsMargins(0, 0, 0, 0)
+        params_layout.addWidget(self.table)
+        expr_box = QtWidgets.QGridLayout()
+        self.expr_name = QtWidgets.QLabel("Expr:")
+        expr_box.addWidget(self.expr_name, 0, 0)
+        self.expr_insert = QtWidgets.QComboBox()
+        self.expr_insert.setToolTip("Insert a parameter name at the cursor")
+        expr_box.addWidget(self.expr_insert, 0, 1)
+        self.expr_apply = QtWidgets.QPushButton("Apply")
+        self.expr_clear = QtWidgets.QPushButton("Clear")
+        expr_box.addWidget(self.expr_apply, 0, 2)
+        expr_box.addWidget(self.expr_clear, 0, 3)
+        self.expr_edit = _ExprEdit()
+        self.expr_edit.setPlaceholderText(
+            "select a parameter row, then e.g. 2 * p0_sigma (Tab completes names)"
+        )
+        expr_box.addWidget(self.expr_edit, 1, 0, 1, 4)
+        self.expr_check = QtWidgets.QLabel()
+        self.expr_check.setWordWrap(True)
+        expr_box.addWidget(self.expr_check, 2, 0, 1, 4)
+        expr_box.setColumnStretch(0, 1)
+        params_layout.addLayout(expr_box)
+        self.expr_target = None  # the parameter the editor is for
+        self._set_expr_target(None)
+        tabs.addTab(params_page, "Parameters")
         self.code_text = QtWidgets.QPlainTextEdit(readOnly=True)
         self.code_text.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
         tabs.addTab(self.code_text, "Code")
@@ -337,12 +416,26 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.release_keyframe_button.clicked.connect(self._release_keyframe)
         self.clear_keyframes_button.clicked.connect(self._clear_keyframes)
         self.fit_all_button.clicked.connect(self._fit_all)
-        self.graphics_layout.scene().sigMouseClicked.connect(self._mouse_clicked)
+        self.clear_fit_button.clicked.connect(self._clear_fit_button_clicked)
+        self.curve_view.scene().sigMouseClicked.connect(self._mouse_clicked)
         self.add_button.clicked.connect(lambda: self._add_component())
         self.remove_button.clicked.connect(self._remove_component)
         self.fermi_check.toggled.connect(self._rebuild_model)
         self.conv_check.toggled.connect(self._rebuild_model)
         self.table.itemChanged.connect(self._table_edited)
+        self.table.currentCellChanged.connect(
+            lambda row, *_: self._set_expr_target(
+                self.table.item(row, 0).text()
+                if row >= 0 and self.table.item(row, 0)
+                else None
+            )
+        )
+        self.expr_edit.textChanged.connect(self._check_expr)
+        self.expr_edit.returnPressed.connect(self._apply_expr)
+        self.expr_edit.matched.connect(self._show_matches)
+        self.expr_insert.activated.connect(self._insert_expr_name)
+        self.expr_apply.clicked.connect(self._apply_expr)
+        self.expr_clear.clicked.connect(self._clear_expr)
         self.fit_button.clicked.connect(self._test_fit)
         self.undo_button.clicked.connect(self._undo)
         self.copy_button.clicked.connect(
@@ -355,13 +448,13 @@ class _FitPanel(QtWidgets.QMainWindow):
         if self.indep_combo.currentText() != indep:
             self.indep_combo.setCurrentText(indep)  # re-enters via the signal
             return
-        self.graphics_layout.clear()
+        for view in (self.image_view, self.curve_view, self.resid_view):
+            view.clear()
         self.x = self.data[indep].values
-        row = 0
         if self.data.ndim == 2:
             self.other = next(d for d in self.data.dims if d != indep)
             y = self.data[self.other].values
-            self.image_plot = image_plot = self.graphics_layout.addPlot(row, 0)
+            self.image_plot = image_plot = self.image_view.addPlot()
             image_plot.setLabels(bottom=indep, left=self.other)
             image = pg.ImageItem(
                 self.data.transpose(self.other, indep).values, axisOrder="row-major"
@@ -404,8 +497,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             self.polygon.sigRegionChangeFinished.connect(self._polygon_changed)
             self.poly_mask = None
             self.slice_line.label.setFormat(SLICE_ROLES[self._mode()])
-            row += 1
-        self.dc_plot = self.graphics_layout.addPlot(row, 0)
+        self.dc_plot = self.curve_view.addPlot()
         self.dc_plot.setLabels(bottom=indep)
         self.data_curve = self.dc_plot.plot(
             pen=None, symbol="o", symbolSize=4, symbolBrush=(150, 150, 150)
@@ -419,14 +511,18 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.dc_plot.addItem(self.range_region)
         self.range_region.sigRegionChanged.connect(self._range_changed)
         self.fit_all_curve = self.dc_plot.plot(pen=pg.mkPen((0, 200, 0), width=1.5))
-        self.resid_plot = self.graphics_layout.addPlot(row + 1, 0)
+        self.resid_plot = self.resid_view.addPlot()
         self.resid_plot.setXLink(self.dc_plot)
         self.resid_plot.setLabels(left="residual")
+        self.resid_plot.getAxis("left").enableAutoSIPrefix(False)  # keep the label short
         self.resid_plot.addLine(
             y=0, pen=pg.mkPen((150, 150, 150), style=QtCore.Qt.PenStyle.DashLine)
         )
         self.resid_curve = self.resid_plot.plot(pen=pg.mkPen((150, 150, 150)))
-        self.graphics_layout.ci.layout.setRowStretchFactor(row, 3)
+        for plot in (self.dc_plot, self.resid_plot) + (
+            (self.image_plot,) if self.data.ndim == 2 else ()
+        ):
+            plot.getAxis("left").setWidth(70)  # line up the x axes across the views
         for comp in self.components:
             comp["items"] = []
         self.fermi_line = None
@@ -1010,7 +1106,7 @@ class _FitPanel(QtWidgets.QMainWindow):
                 for row in range(len(names)):
                     for col in range(len(TABLE_COLUMNS)):
                         item = QtWidgets.QTableWidgetItem()
-                        if col in (0, 6):
+                        if col in (0, 5, 6):  # Expr is edited below the table
                             item.setFlags(
                                 item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable
                             )
@@ -1045,8 +1141,22 @@ class _FitPanel(QtWidgets.QMainWindow):
                         item.setCheckState(state)
                     elif item.text() != text:
                         item.setText(text)
+                if p.expr:
+                    tip = f"{name} = {p.expr} = {_fmt(p.value)}"
+                else:
+                    tip = "Select the row to set an Expr below the table"
+                self.table.item(row, 5).setToolTip(tip)
+                self.table.item(row, 1).setToolTip(tip if p.expr else "")
         finally:
             self.table.blockSignals(False)
+        if self.expr_target not in names:
+            self._set_expr_target(None)
+        self.expr_insert.blockSignals(True)
+        self.expr_insert.clear()
+        self.expr_insert.addItem("Insert…")
+        self.expr_insert.addItems(list(self.params or {}))
+        self.expr_edit.names = list(self.params or {})
+        self.expr_insert.blockSignals(False)
 
     def _table_edited(self, item):
         name = self.table.item(item.row(), 0).text()
@@ -1064,20 +1174,99 @@ class _FitPanel(QtWidgets.QMainWindow):
                 p.set(max=_parse(text, np.inf))
             elif col == 4:
                 p.set(vary=item.checkState() == QtCore.Qt.CheckState.Checked)
-            elif col == 5 and not text.strip():
-                p.set(expr="", vary=True)  # lmfit fixed it when it was constrained
-            elif col == 5:
-                try:
-                    p.set(expr=text.strip())
-                    self.params.update_constraints()
-                except Exception:
-                    p.set(expr="")
-                    raise
-        except RecursionError:
-            self.status.setText(f"Invalid entry for {name}: circular constraint")
+            if col in (2, 3, 4) or (col == 1 and not p.expr):
+                self.status.setText("")
         except Exception as e:
             self.status.setText(f"Invalid entry for {name}: {e}")
         QtCore.QTimer.singleShot(0, self._refresh)  # not inside the table's signal
+
+    # ##############################
+    # Expr editor
+    # ##############################
+    def _set_expr_target(self, name):
+        """Point the Expr editor at parameter ``name`` (or nothing)."""
+        self.expr_target = name
+        enabled = name is not None
+        for widget in (self.expr_edit, self.expr_insert, self.expr_clear):
+            widget.setEnabled(enabled)
+        self.expr_name.setText(f"Expr for {name}:" if enabled else "Expr:")
+        self.expr_edit.blockSignals(True)
+        self.expr_edit.setText((self.params[name].expr or "") if enabled else "")
+        self.expr_edit.blockSignals(False)
+        self._check_expr()
+
+    def _try_expr(self, text):
+        """Value of parameter ``expr_target`` under Expr ``text``, on a copy: (value, error)."""
+        trial = self.params.copy()
+        try:
+            trial[self.expr_target].set(expr=text)
+            trial.update_constraints()
+            value = trial[self.expr_target].value
+        except RecursionError:
+            return None, "circular constraint"
+        except Exception as e:
+            return None, str(e).strip().splitlines()[-1] if str(e).strip() else type(
+                e
+            ).__name__
+        if value is None or not np.isfinite(value):
+            return None, f"evaluates to {value}"
+        return value, None
+
+    def _check_expr(self):
+        """Validate the Expr as it is typed; only a valid one can be applied."""
+        if self.expr_target is None:
+            self.expr_check.setText("")
+            self.expr_apply.setEnabled(False)
+            return
+        text = self.expr_edit.text().strip()
+        current = self.params[self.expr_target].expr or ""
+        if not text:
+            self.expr_check.setText(
+                "No constraint." if not current else "Clear to remove the constraint."
+            )
+            self.expr_check.setStyleSheet("color: grey;")
+            self.expr_apply.setEnabled(False)
+            return
+        value, error = self._try_expr(text)
+        if error:
+            self.expr_check.setText(f"✗ {error}")
+            self.expr_check.setStyleSheet("color: #c0392b;")
+        else:
+            self.expr_check.setText(f"✓ {self.expr_target} = {_fmt(value)}")
+            self.expr_check.setStyleSheet("color: #27ae60;")
+        self.expr_apply.setEnabled(error is None and text != current)
+
+    def _apply_expr(self):
+        text = self.expr_edit.text().strip()
+        if self.expr_target is None or not text or self._try_expr(text)[1]:
+            return
+        self.params[self.expr_target].set(expr=text)
+        self.params.update_constraints()
+        self.status.setText("")
+        self._refresh()
+        self._check_expr()
+
+    def _clear_expr(self):
+        """Remove the constraint, keeping its current value; the parameter varies again."""
+        if self.expr_target is None:
+            return
+        p = self.params[self.expr_target]
+        value = p.value
+        p.set(expr="")
+        p.set(value=value, vary=True)
+        self.expr_edit.setText("")
+        self._refresh()
+        self._check_expr()
+
+    def _show_matches(self, names):
+        self.expr_check.setText("Tab: " + ", ".join(names))
+        self.expr_check.setStyleSheet("color: grey;")
+
+    def _insert_expr_name(self, index):
+        if index > 0:
+            self.expr_edit.insert(self.expr_insert.itemText(index))
+            self.expr_edit.setFocus()
+        self.expr_insert.setCurrentIndex(0)
 
     def _mouse_clicked(self, event):
         """Double-click on the data plot adds the selected component there."""
@@ -1279,9 +1468,15 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.overlay = []
         self.fit_all = None
         self.fit_all_curve.setData([], [])
+        self.clear_fit_button.setEnabled(False)
+
+    def _clear_fit_button_clicked(self):
+        self._clear_fit_all()
+        self.status.setText("Cleared the Fit all result.")
 
     def _show_fit_all_slice(self):
         """Show the Fit all result for the current slice, if it was fitted."""
+        self.clear_fit_button.setEnabled(self.fit_all is not None)
         model_result = None
         if self.fit_all is not None:
             value = self.data[self.other].values[self.slice_index]
@@ -1319,6 +1514,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             ),
             "crop_mode": self._crop_mode(),
             "method": self.method_combo.currentText(),
+            "plot_sizes": self.plot_splitter.sizes(),
             "keyframes": [[int(i), dict(v)] for i, v in self.keyframes.items()],
             "polygon": (
                 [[float(v) for v in vs] for vs in self._roi().values()]
@@ -1335,6 +1531,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             ("slice", lambda: self._restore_slice(state["slice_index"])),
             ("mode", lambda: self.mode_tabs.setCurrentIndex(state["mode"])),
             ("method", lambda: self.method_combo.setCurrentText(state["method"])),
+            ("plot sizes", lambda: self.plot_splitter.setSizes(state["plot_sizes"])),
             ("crop", lambda: self._restore_crop(state["crop"])),
             ("polygon", lambda: self._restore_polygon(state)),
             ("range", lambda: self.range_region.setRegion(state["range"])),
