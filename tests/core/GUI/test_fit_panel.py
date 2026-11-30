@@ -10,6 +10,7 @@ if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import peaks as pks  # noqa: E402, F401
+from peaks.core.GUI.fit_panel import fit_panel  # noqa: E402
 from peaks.core.GUI.fit_panel.fit_panel import _FitPanel  # noqa: E402
 from peaks.core.GUI.GUI_utils import qt_runtime  # noqa: E402
 
@@ -19,8 +20,8 @@ def make_panel():
     qt_runtime._get_runtime(headless_fallback=True)
     panels = []
 
-    def make(data, independent_var=None):
-        panels.append(_FitPanel(data, independent_var, "data"))
+    def make(data, independent_var=None, models=None):
+        panels.append(_FitPanel(data, independent_var, "data", models))
         return panels[-1]
 
     yield make
@@ -560,3 +561,122 @@ def test_slice_line_spans_the_polygon(make_panel):
     panel.polygon.setPoints([[-5, -0.05], [5, -0.05], [5, -0.2], [-5, -0.2]])
     panel._polygon_changed()
     assert -0.2 - 1e-9 <= data.eV.values[panel.slice_index] <= -0.05 + 1e-9
+
+
+@pytest.mark.parametrize("kind", [k for k in fit_panel.COMPONENTS if k != "Shirley"])
+def test_every_catalogue_component(make_panel, kind):
+    data = edc()
+    panel = make_panel(data)
+    panel._add_component(kind)
+    assert "Could not evaluate" not in panel.status.text()
+    code = panel.code_text.toPlainText()
+    model_code = code.split("\nfit_result")[0]  # all but the fit, which may not suit
+    namespace = {}
+    exec(model_code, namespace)
+    assert set(namespace["params"]) == set(panel.params)
+
+
+def xps(x):
+    from lmfit.lineshapes import gaussian
+
+    peaks = gaussian(x, 1, 2.0, 0.1) + gaussian(x, 0.5, 3.0, 0.1)
+    return peaks + 0.3 * np.cumsum(peaks[::-1])[::-1] * (x[1] - x[0]) + 0.05
+
+
+def test_shirley_background(make_panel):
+    x = np.linspace(0, 5, 501)
+    data = xr.DataArray(xps(x), coords={"eV": x}, dims="eV")
+    panel = make_panel(data)
+    panel._add_component("Shirley")  # needs a peak first
+    assert panel.components == [] and "Add a peak first" in panel.status.text()
+    panel._add_component("Constant")
+    panel._add_component("Gaussian", x=2.0, y=1.0)
+    panel._add_component("Gaussian", x=3.0, y=0.5)
+    panel._add_component("Shirley")
+    assert panel.params["shirley0_k"].value > 0  # started from the data's step
+    panel._add_component("Shirley")
+    assert "already has a Shirley" in panel.status.text()
+    assert len(panel.components) == 4
+    shirley = panel.components[-1]
+    assert not panel._has_peak_params(shirley) and len(shirley["items"]) == 1
+    panel._test_fit()
+    assert panel.params["shirley0_k"].value == pytest.approx(0.3, rel=1e-3)
+    code = panel.code_text.toPlainText()
+    assert "ActiveShirleyModel(GaussianModel(" in code
+    result = run_code(panel, data)
+    assert float(result["shirley0_k"]) == pytest.approx(0.3, rel=1e-3)
+
+    # Removing the peaks leaves no Shirley background
+    for _ in range(2):
+        panel.comp_list.setCurrentRow(1)
+        panel._remove_component()
+    assert [c["kind"] for c in panel.components] == ["Constant"]
+
+
+def my_peak(x, amplitude=1.0, center=0.0, sigma=0.1):
+    return amplitude * np.exp(-((x - center) ** 2) / (2 * sigma**2))
+
+
+def my_line(x, a, b):
+    return a * x + b
+
+
+def test_custom_models(make_panel, monkeypatch):
+    import lmfit
+
+    class MyModel(lmfit.Model):
+        def __init__(self, **kwargs):
+            super().__init__(my_line, **kwargs)
+
+    for obj in (my_peak, my_line, MyModel):
+        monkeypatch.setattr(obj, "__module__", "__main__")
+    instance = lmfit.Model(my_peak)
+    notebook = {
+        "my_peak": my_peak,
+        "my_line": my_line,
+        "MyModel": MyModel,
+        "instance": instance,
+        "GaussianModel": lmfit.models.GaussianModel,  # imported: not listed
+        "np": np,
+    }
+    monkeypatch.setattr(fit_panel, "_notebook_namespace", lambda: notebook)
+    data = edc()
+    panel = make_panel(data, models={"explicit": my_line})
+    assert set(panel.custom) == {"my_peak", "my_line", "MyModel", "instance", "explicit"}
+
+    panel._add_component("my_peak", x=-0.3, y=8)
+    assert panel.components[0]["prefix"] == "c0_"
+    assert len(panel.components[0]["items"]) == 3  # peak-shaped: drag handles
+    panel._add_component("my_line")  # no defaults: started at 1
+    assert "Set starting values" in panel.status.text()
+    panel._add_component("MyModel")
+    panel._add_component("instance")
+    panel._add_component("explicit")
+    code = panel.code_text.toPlainText()
+    assert "from lmfit import Model" in code
+    assert "# Custom models from your session:" in code
+    assert 'Model(my_peak, prefix="c0_")' in code
+    assert 'MyModel(prefix="c2_")' in code
+    assert 'Model(instance.func, prefix="c3_")' in code
+    namespace = {**notebook, "explicit": my_line, "data": data}
+    exec(code.split("\nfit_result")[0], namespace)
+    assert set(namespace["params"]) == set(panel.params)
+
+    # A re-run restores them while they are defined
+    other = make_panel(data, models={"explicit": my_line})
+    other.set_state(panel.get_state())
+    assert other.code_text.toPlainText() == code
+
+
+def test_add_menu(make_panel):
+    panel = make_panel(edc())
+    menus = {a.text(): a.menu() for a in panel.add_menu.actions() if a.menu()}
+    assert list(menus) == [*fit_panel.CATALOGUE, "Custom"]
+    steps = {a.text(): a.menu() for a in menus["Steps and edges"].actions()}
+    erf = next(a for a in steps["Step"].actions() if a.text() == "Step (erf)")
+    erf.trigger()  # chooses and adds it
+    assert panel.kind == "Step (erf)" and panel.add_button.text() == "Add Step (erf)"
+    assert panel.components[0]["kind"] == "Step (erf)"
+    assert len(panel.components[0]["items"]) == 3  # amplitude, center, sigma
+    panel.add_button.click()  # adds the current one again
+    assert len(panel.components) == 2

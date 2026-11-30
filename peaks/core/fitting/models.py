@@ -118,6 +118,57 @@ class GaussianConvolvedFitModel(create_xarray_compatible_lmfit_model(CompositeMo
         super().__init__(model, gauss_model, _convolve_gauss)
 
 
+class ActiveShirleyModel(CompositeModel):
+    """Peaks plus their active Shirley background, for fitting e.g. XPS core levels.
+
+    The background at each energy is ``k`` times the integral of the peaks from that
+    energy up to the top of the range, so it steps up on the low (kinetic) energy side
+    of each peak. It is fitted together with the peaks, rather than computed from the
+    data beforehand. Add a constant for the level on the high-energy side.
+
+    Parameters
+    ----------
+    peaks : lmfit.Model
+        The peak model (e.g. a sum of peaks) that causes the background.
+    prefix : str, optional
+        Prefix for the background's parameter ``k``. Defaults to ``"shirley_"``.
+
+    Examples
+    --------
+    Example usage is as follows::
+
+        from peaks.core.fitting.models import (
+            ActiveShirleyModel, ConstantModel, VoigtModel
+        )
+
+        peaks = VoigtModel(prefix="p0_") + VoigtModel(prefix="p1_")
+        model = ActiveShirleyModel(peaks) + ConstantModel(prefix="bg0_")
+    """
+
+    def __init__(self, peaks, prefix="shirley_"):
+        def _shirley_scale(x, k):
+            """``k`` times the step, and the direction of the energy axis."""
+            x = np.asarray(x, dtype=float)
+            step = abs(x[-1] - x[0]) / max(len(x) - 1, 1)
+            return np.array([k * step, 1.0 if x[-1] >= x[0] else -1.0])
+
+        def _add_background(peaks, scale):
+            k_step, direction = scale
+            if direction > 0:  # integrate from each point up to the highest energy
+                integral = np.cumsum(peaks[::-1])[::-1]
+            else:
+                integral = np.cumsum(peaks)
+            return peaks + k_step * integral
+
+        background = Model(_shirley_scale, prefix=prefix)
+        background.set_param_hint("k", value=0, min=0)
+        super().__init__(peaks, background, _add_background)
+
+    def background(self, params, **kwargs):
+        """Evaluate only the Shirley background."""
+        return self.eval(params, **kwargs) - self.left.eval(params, **kwargs)
+
+
 class FermiFunctionModel(create_xarray_compatible_lmfit_model(Model)):
     """lmfit compatible model for the Fermi function."""
 

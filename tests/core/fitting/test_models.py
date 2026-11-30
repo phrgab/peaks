@@ -169,6 +169,47 @@ class TestGaussianConvolvedFitModel:
         )
 
 
+class TestActiveShirleyModel:
+    @staticmethod
+    def _spectrum(x):
+        from lmfit.lineshapes import gaussian
+
+        peaks = gaussian(x, 1, 2.0, 0.1) + gaussian(x, 0.5, 3.0, 0.1)
+        step = 0.3 * np.cumsum(peaks[::-1])[::-1] * (x[1] - x[0])
+        return peaks + step + 0.05
+
+    def test_fits_peaks_and_background(self):
+        from peaks.core.fitting.models import ActiveShirleyModel, ConstantModel
+
+        x = np.linspace(0, 5, 501)
+        y = self._spectrum(x)
+        peaks = GaussianModel(prefix="p0_") + GaussianModel(prefix="p1_")
+        model = ActiveShirleyModel(peaks) + ConstantModel(prefix="bg_")
+        params = model.make_params(
+            p0_amplitude=0.8,
+            p0_center=2.1,
+            p0_sigma=0.15,
+            p1_amplitude=0.4,
+            p1_center=2.9,
+            p1_sigma=0.15,
+            bg_c=0,
+        )
+        result = model.fit(y, params, x=x)
+        assert result.params["shirley_k"].value == pytest.approx(0.3, rel=1e-3)
+        assert result.params["p1_amplitude"].value == pytest.approx(0.5, rel=1e-3)
+        assert result.params["bg_c"].value == pytest.approx(0.05, rel=1e-3)
+
+    def test_background_steps_up_to_lower_energy_either_axis_order(self):
+        from peaks.core.fitting.models import ActiveShirleyModel
+
+        model = ActiveShirleyModel(GaussianModel())
+        params = model.make_params(amplitude=1, center=0, sigma=0.1, shirley_k=0.5)
+        for x in (np.linspace(-1, 1, 201), np.linspace(1, -1, 201)):
+            background = model.background(params, x=x)
+            low, high = background[np.argmin(x)], background[np.argmax(x)]
+            assert low == pytest.approx(0.5, rel=0.02) and high < 1e-6
+
+
 class TestFermiFunctionModel:
     def test_has_expected_param_names(self):
         from peaks.core.fitting.models import FermiFunctionModel

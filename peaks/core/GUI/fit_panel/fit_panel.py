@@ -1,11 +1,13 @@
 """Interactive panel for building an lmfit model and starting parameters for `.fit`."""
 
 import html
+import inspect
 import operator
 import os
 import re
 from functools import reduce
 
+import lmfit
 import numpy as np
 import pyqtgraph as pg
 import xarray as xr
@@ -15,17 +17,103 @@ from peaks.core.fitting import models
 from peaks.core.GUI.disp_panels.disp_4d import _PolygonROI
 from peaks.core.GUI.GUI_utils import qt_runtime
 
-# Component label -> (lmfit model class in peaks.core.fitting.models, prefix stem)
-COMPONENTS = {
-    "Gaussian": ("GaussianModel", "p"),
-    "Lorentzian": ("LorentzianModel", "p"),
-    "Voigt": ("VoigtModel", "p"),
-    "Pseudo-Voigt": ("PseudoVoigtModel", "p"),
-    "Doniach-Sunjic": ("DoniachModel", "p"),
-    "Constant": ("ConstantModel", "bg"),
-    "Linear": ("LinearModel", "bg"),
-    "Quadratic": ("QuadraticModel", "bg"),
+
+def _model(cls, **options):
+    """Constructor code for a model in `peaks.core.fitting.models`."""
+    args = "".join(f"{k}={v!r}, " for k, v in options.items()).replace("'", '"')
+    return f'{cls}({args}prefix="{{prefix}}")'
+
+
+SHIRLEY = "Shirley"  # active Shirley background of the peaks (see ActiveShirleyModel)
+NO_PEAKS = "Add a peak first: the Shirley background is made by the peaks."
+# Menu of components: group -> {label: constructor code}, where a nested dict is a
+# submenu. The panel evaluates the code (with the prefix) to make the component and
+# the generated code prints it, so the two always match.
+CATALOGUE = {
+    "Peaks": {
+        "Gaussian": _model("GaussianModel"),
+        "Lorentzian": _model("LorentzianModel"),
+        "Voigt": _model("VoigtModel"),
+        "Pseudo-Voigt": _model("PseudoVoigtModel"),
+        "Doniach-Sunjic": _model("DoniachModel"),
+        "Pearson VII": _model("Pearson7Model"),
+        "Moffat": _model("MoffatModel"),
+        "Student's t": _model("StudentsTModel"),
+        "Breit-Wigner-Fano": _model("BreitWignerModel"),
+        "Log-normal": _model("LognormalModel"),
+    },
+    "Asymmetric peaks": {
+        "Skewed Gaussian": _model("SkewedGaussianModel"),
+        "Skewed Voigt": _model("SkewedVoigtModel"),
+        "Split Lorentzian": _model("SplitLorentzianModel"),
+        "Exponential Gaussian": _model("ExponentialGaussianModel"),
+    },
+    "Backgrounds": {
+        "Constant": _model("ConstantModel"),
+        "Linear": _model("LinearModel"),
+        "Quadratic": _model("QuadraticModel"),
+        "Polynomial": {
+            f"Polynomial (degree {d})": _model("PolynomialModel", degree=d)
+            for d in range(3, 8)
+        },
+        "Exponential": _model("ExponentialModel"),
+        "Power law": _model("PowerLawModel"),
+        SHIRLEY: None,  # built around the peaks, see _rebuild_model
+    },
+    "Steps and edges": {
+        "Step": {
+            f"Step ({form})": _model("StepModel", form=form)
+            for form in ("linear", "atan", "erf", "logistic")
+        },
+        "Rectangle": {
+            f"Rectangle ({form})": _model("RectangleModel", form=form)
+            for form in ("linear", "atan", "erf", "logistic")
+        },
+    },
 }
+PEAK_GROUPS = ("Peaks", "Asymmetric peaks")
+PREFIX_STEMS = {"Backgrounds": "bg", "Steps and edges": "step", "Custom": "c"}
+
+
+def _flatten(menu, group=None):
+    """``{label: (constructor, group)}`` for every component in a (nested) menu."""
+    out = {}
+    for label, item in menu.items():
+        if isinstance(item, dict):
+            out.update(_flatten(item, group or label))
+        else:
+            out[label] = (item, group)
+    return out
+
+
+COMPONENTS = _flatten(CATALOGUE)
+
+
+def _custom_models(namespace, explicit=False):
+    """Custom components from a namespace: ``{label: (constructor, extra names)}``.
+
+    Accepts lmfit Model subclasses and instances (with independent variable ``x``) and
+    functions ``f(x, ...)``. From the notebook namespace (``explicit=False``) only
+    those defined there are used, not imported ones such as lmfit's own models.
+    """
+    found = {}
+    for name, obj in namespace.items():
+        if name.startswith("_") or not name.isidentifier():
+            continue
+        local = explicit or getattr(obj, "__module__", None) == "__main__"
+        if inspect.isclass(obj) and issubclass(obj, lmfit.Model) and local:
+            found[name] = (f'{name}(prefix="{{prefix}}")', {name: obj})
+        elif isinstance(obj, lmfit.Model) and not isinstance(obj, lmfit.CompositeModel):
+            if obj.independent_vars == ["x"]:
+                code = f'Model({name}.func, prefix="{{prefix}}")'
+                found[name] = (code, {name: obj})
+        elif inspect.isfunction(obj) and local:
+            args = list(inspect.signature(obj).parameters)
+            if len(args) > 1 and args[0] == "x":
+                found[name] = (f'Model({name}, prefix="{{prefix}}")', {name: obj})
+    return found
+
+
 COLOURS = [(238, 119, 51), (51, 187, 238), (0, 153, 136), (204, 51, 153), (238, 204, 17)]
 TABLE_COLUMNS = ["Parameter", "Value", "Min", "Max", "Vary", "Expr", "± Err"]
 # Modes for fitting all slices of 2D data: tab name -> explanation
@@ -49,7 +137,7 @@ CROP_HINTS = {
 }
 
 
-def fit_panel(data, independent_var=None, backend=None):
+def fit_panel(data, independent_var=None, models=None, backend=None):
     """Interactive panel to set up a fit of a 1D or 2D :class:`xarray.DataArray`.
 
     Build a model from peak and background components, set the starting parameters by
@@ -67,6 +155,10 @@ def fit_panel(data, independent_var=None, backend=None):
         Dimension of the independent variable for 2D data. Defaults to the last
         dimension (fit MDCs of a conventional ``(eV, theta_par)`` dispersion); can be
         changed in the panel.
+    models : dict, optional
+        Custom components, ``{name: model}``: an lmfit Model subclass or instance, or a
+        function ``f(x, ...)``. Those defined in the notebook are found automatically
+        (in the Custom menu); the generated code refers to them by name.
     backend : {"qt", "notebook"}, optional
         Where to show the panel; defaults to ``pks.opts.gui.backend``.
 
@@ -87,8 +179,12 @@ def fit_panel(data, independent_var=None, backend=None):
 
     Notes
     -----
-    Add components from the **Add** menu, or double-click the plot to add the
-    selected component at the cursor. Drag a peak's round handle to set its centre and
+    Add components with the **Add** button: its menu holds peaks, asymmetric peaks,
+    backgrounds (including an active Shirley background, which is made by the peaks
+    and fitted with them; see `ActiveShirleyModel`), steps and edges, and custom
+    models (lmfit Models and functions ``f(x, ...)`` defined in the notebook, or
+    passed as ``models``). Clicking the button adds the current component again, and
+    double-clicking the plot adds it at the cursor. Drag a peak's round handle to set its centre and
     height and its bar handle to set its width; drag the lines of constant and Fermi
     components and the end handles of linear ones. Drag the shaded region to set the
     fit range. Set a constraint by selecting a parameter's row and typing an expression
@@ -125,8 +221,22 @@ def fit_panel(data, independent_var=None, backend=None):
             f"`independent_var` {independent_var!r} is not one of {data.dims}."
         )
     return qt_runtime.show_viewer(
-        _FitPanel, data, independent_var, _variable_name(data), backend=backend
+        _FitPanel,
+        data,
+        independent_var,
+        _variable_name(data),
+        models,
+        backend=backend,
     )
+
+
+def _notebook_namespace():
+    try:
+        from IPython import get_ipython
+
+        return get_ipython().user_ns
+    except Exception:  # not in IPython
+        return {}
 
 
 def _variable_name(data):
@@ -236,8 +346,11 @@ class _Saved:
 
 
 class _FitPanel(QtWidgets.QMainWindow):
-    def __init__(self, data, independent_var, data_name):
+    def __init__(self, data, independent_var, data_name, custom_models=None):
         super().__init__()
+        self.explicit_models = custom_models or {}
+        self.custom = {}  # label -> (constructor, names it needs)
+        self.kind = "Gaussian"  # what Add and a double-click add
         self.data = data.compute().pint.dequantify()
         self.data_name = data_name
         self.indep = independent_var or self.data.dims[-1]
@@ -297,22 +410,32 @@ class _FitPanel(QtWidgets.QMainWindow):
         # Components
         comp_box = QtWidgets.QGroupBox("Model")
         comp_layout = QtWidgets.QGridLayout(comp_box)
-        self.kind_combo = QtWidgets.QComboBox()
-        self.kind_combo.addItems(COMPONENTS)
-        self.add_button = QtWidgets.QPushButton("Add")
+        # Add: click to add the current component, or choose one from the menu
+        self.add_button = QtWidgets.QToolButton()
+        self.add_button.setPopupMode(
+            QtWidgets.QToolButton.ToolButtonPopupMode.MenuButtonPopup
+        )
+        self.add_button.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
+        self.add_menu = QtWidgets.QMenu(self.add_button)
+        self.add_menu.aboutToShow.connect(self._fill_add_menu)
+        self.add_button.setMenu(self.add_menu)
+        self._fill_add_menu()
+        self._set_kind(self.kind)
         self.remove_button = QtWidgets.QPushButton("Remove")
         self.comp_list = QtWidgets.QListWidget()
         self.comp_list.setFixedHeight(70)
         self.fermi_check = QtWidgets.QCheckBox("× Fermi function")
         self.conv_check = QtWidgets.QCheckBox("⊗ Gaussian resolution")
-        comp_layout.addWidget(self.kind_combo, 0, 0)
-        comp_layout.addWidget(self.add_button, 0, 1)
+        comp_layout.addWidget(self.add_button, 0, 0, 1, 2)
         comp_layout.addWidget(self.remove_button, 0, 2)
         comp_layout.addWidget(self.comp_list, 1, 0, 1, 3)
         comp_layout.addWidget(self.fermi_check, 2, 0)
         comp_layout.addWidget(self.conv_check, 2, 1, 1, 2)
         hint = QtWidgets.QLabel(
-            "Double-click the plot to add the selected component there. Drag the "
+            "Double-click the plot to add the current component there. Drag the "
             "handles to set parameters and the shaded region to set the fit range."
         )
         hint.setWordWrap(True)
@@ -398,7 +521,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.fit_all_button.clicked.connect(self._fit_all)
         self.clear_fit_button.clicked.connect(self._clear_fit_button_clicked)
         self.curve_view.scene().sigMouseClicked.connect(self._mouse_clicked)
-        self.add_button.clicked.connect(lambda: self._add_component())
+        self.add_button.clicked.connect(lambda: self._add_component(self.kind))
         self.remove_button.clicked.connect(self._remove_component)
         self.fermi_check.toggled.connect(self._rebuild_model)
         self.conv_check.toggled.connect(self._rebuild_model)
@@ -901,29 +1024,120 @@ class _FitPanel(QtWidgets.QMainWindow):
     # ##############################
     # Model building
     # ##############################
+    def _fill_add_menu(self):
+        """(Re)build the Add menu, rescanning the notebook for custom models."""
+        self.custom = _custom_models(_notebook_namespace())
+        self.custom.update(_custom_models(self.explicit_models, explicit=True))
+        self.add_menu.clear()
+
+        def add(menu, items):
+            for label, item in items.items():
+                if isinstance(item, dict):
+                    add(menu.addMenu(label), item)
+                else:
+                    action = menu.addAction(label)
+                    action.triggered.connect(lambda _, k=label: self._choose(k))
+
+        add(self.add_menu, CATALOGUE)
+        custom = self.add_menu.addMenu("Custom")
+        if self.custom:
+            add(custom, dict.fromkeys(self.custom))
+        else:
+            note = custom.addAction(
+                "Define f(x, ...) or an lmfit Model in the notebook, "
+                "or pass fit_panel(models=...)"
+            )
+            note.setEnabled(False)
+
+    def _choose(self, kind):
+        """Make ``kind`` the current component and add it."""
+        self._set_kind(kind)
+        self._add_component(kind)
+
+    def _set_kind(self, kind):
+        self.kind = kind
+        self.add_button.setText(f"Add {kind}")
+
+    def _spec(self, kind):
+        """``(constructor, group, names it needs)`` for a component kind."""
+        if kind in COMPONENTS:
+            constructor, group = COMPONENTS[kind]
+            return constructor, group, {}
+        if kind not in self.custom:
+            self._fill_add_menu()  # e.g. defined after the menu was last shown
+        constructor, names = self.custom[kind]
+        return constructor, "Custom", names
+
+    def _new_model(self, kind, prefix):
+        constructor, _, names = self._spec(kind)
+        return eval(  # our own constructor code, see CATALOGUE
+            constructor.format(prefix=prefix), {**vars(models), **names}
+        )
+
+    def _is_peak(self, comp):
+        """Peaks: placed at the residual, and integrated by a Shirley background."""
+        return comp["group"] in PEAK_GROUPS or (
+            comp["group"] == "Custom" and self._has_peak_params(comp)
+        )
+
+    def _has_peak_params(self, comp):
+        names = comp["model"].param_names if comp["model"] is not None else []
+        return comp["kind"] != SHIRLEY and all(
+            f"{comp['prefix']}{n}" in names for n in ("amplitude", "center", "sigma")
+        )
+
+    def _comp_eval(self, comp, x):
+        """A component's own contribution (for Shirley, just the background)."""
+        if comp["kind"] == SHIRLEY:
+            if comp["model"] is None:
+                return np.zeros_like(x, dtype=float)
+            return comp["model"].background(self.params, x=x)
+        return comp["model"].eval(self.params, x=x) * np.ones_like(x, dtype=float)
+
     def _add_component(self, kind=None, x=None, y=None):
         """Add a component, guessing its parameters from the current residual.
 
         A peak goes at the largest residual, or with ``x`` and ``y`` (a double-click)
         at ``x`` with its top at ``y``; its width is that of the residual there.
         """
-        kind = kind or self.kind_combo.currentText()
-        class_name, stem = COMPONENTS[kind]
+        kind = kind or self.kind
+        if kind == SHIRLEY and any(c["kind"] == SHIRLEY for c in self.components):
+            self.status.setText("The model already has a Shirley background.")
+            return
+        if kind == SHIRLEY and not any(self._is_peak(c) for c in self.components):
+            self.status.setText(NO_PEAKS)
+            return
+        _, group, _ = self._spec(kind)
+        stem = "shirley" if kind == SHIRLEY else PREFIX_STEMS.get(group, "p")
         used = {c["prefix"] for c in self.components}
         prefix = next(
             f"{stem}{i}_" for i in range(len(used) + 1) if f"{stem}{i}_" not in used
         )
-        model = getattr(models, class_name)(prefix=prefix)
+        model = None if kind == SHIRLEY else self._new_model(kind, prefix)
 
         xs, ys = self._range_xy()
         resid = ys - self._eval(xs) if self.model is not None else ys
-        guess = self._guess(kind, model, xs, resid)
-        self.components.append(dict(kind=kind, prefix=prefix, model=model, items=[]))
+        guess = self._guess(kind, model, xs, resid) if model is not None else {}
+        comp = dict(kind=kind, group=group, prefix=prefix, model=model, items=[])
+        self.components.append(comp)
         self._rebuild_model()
+        guessed = set()
         for name, param in guess.items():
             if name in self.params and name not in self.derived:
+                if param.value is None or not np.isfinite(param.value):
+                    continue  # keep the default starting value
                 _copy_param(self.params[name], param)
-        if stem == "p" and len(xs) > 2:
+                guessed.add(name)
+        unset = [
+            n
+            for n in getattr(self, "defaulted", [])
+            if n.startswith(prefix) and n not in guessed
+        ]
+        if unset:
+            self.status.setText(f"Set starting values in the table for {unset}.")
+        if kind == SHIRLEY:
+            self._guess_shirley(comp, xs, ys)
+        elif self._is_peak(comp) and len(xs) > 2:
             i = int(np.argmax(resid)) if x is None else int(np.argmin(np.abs(xs - x)))
             x = xs[i] if x is None else x
             height = resid[i] if y is None else y - (ys[i] - resid[i])
@@ -964,12 +1178,25 @@ class _FitPanel(QtWidgets.QMainWindow):
             slope = (y1 - y0) / (x1 - x0) if x1 != x0 else 0
             params[f"{prefix}slope"].set(value=slope)
             params[f"{prefix}intercept"].set(value=y0 - slope * x0)
-        elif kind == "Quadratic":
-            try:
-                params = model.guess(xr.DataArray(y, coords={"x": x}, dims="x"))
+        elif COMPONENTS.get(kind, (None, None))[1] not in PEAK_GROUPS:
+            try:  # lmfit's guess where the model has one (peaks are placed later)
+                with np.errstate(all="ignore"):  # invalid guesses are skipped
+                    params = model.guess(xr.DataArray(y, coords={"x": x}, dims="x"))
             except Exception:
                 pass
         return params
+
+    def _guess_shirley(self, comp, x, y):
+        """Start ``k`` so the background steps by the data's change across the range."""
+        if comp["model"] is None or len(x) < 3:
+            return
+        order = np.argsort(x)
+        n = max(len(x) // 20, 1)
+        step = y[order][:n].mean() - y[order][-n:].mean()  # low-energy side higher
+        peaks = comp["model"].left.eval(self.params, x=x)
+        area = np.sum(peaks) * abs(x[-1] - x[0]) / (len(x) - 1)
+        if area > 0 and step > 0:
+            self.params[f"{comp['prefix']}k"].set(value=step / area)
 
     def _remove_component(self):
         row = self.comp_list.currentRow()
@@ -981,10 +1208,33 @@ class _FitPanel(QtWidgets.QMainWindow):
     def _rebuild_model(self):
         """Rebuild the composite model, keeping the values of existing parameters."""
         old = self.params
+        orphans = []  # a Shirley background needs peaks: it goes with the last one
+        if not any(self._is_peak(c) for c in self.components):
+            orphans = [c for c in self.components if c["kind"] == SHIRLEY]
+            for c in orphans:
+                self._remove_items(c)
+                self.components.remove(c)
         if not self.components:
             self.model = self.params = None
         else:
-            model = reduce(operator.add, [c["model"] for c in self.components])
+            peaks = [c for c in self.components if self._is_peak(c)]
+            shirley = [c for c in self.components if c["kind"] == SHIRLEY]
+            terms = [
+                c["model"]
+                for c in self.components
+                if c not in peaks and c["kind"] != SHIRLEY
+            ]
+            for c in shirley:
+                c["model"] = None
+            if peaks:
+                peak_sum = reduce(operator.add, [c["model"] for c in peaks])
+                if shirley:
+                    shirley[0]["model"] = models.ActiveShirleyModel(
+                        peak_sum, prefix=shirley[0]["prefix"]
+                    )
+                    peak_sum = shirley[0]["model"]
+                terms.insert(0, peak_sum)
+            model = reduce(operator.add, terms)
             if self.fermi_check.isChecked():
                 model = model * models.FermiFunctionModel(prefix="fermi_")
             if self.conv_check.isChecked():
@@ -1005,9 +1255,20 @@ class _FitPanel(QtWidgets.QMainWindow):
             for name, param in (old or {}).items():
                 if name in self.params and name not in self.derived:
                     _copy_param(self.params[name], param)
+            # Parameters without a starting value (e.g. a custom function's): 1
+            self.defaulted = []
+            for name in self._visible_params():
+                if self.params[name].expr:  # may refer to a removed parameter
+                    continue
+                value = self.params[name].value
+                if value is None or not np.isfinite(value):
+                    self.params[name].set(value=1.0)
+                    self.defaulted.append(name)
         self.result = None
         self._clear_fit_all()
         self.status.setText("" if self.components else "Add a component to start.")
+        if orphans:
+            self.status.setText(NO_PEAKS)
         self._drop_broken_constraints(old)
         self.comp_list.clear()
         self.comp_list.addItems([f"{c['prefix']}  {c['kind']}" for c in self.components])
@@ -1031,9 +1292,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         if exclude is None:
             return self.model.eval(self.params, x=x)
         return sum(
-            c["model"].eval(self.params, x=x)
-            for c in self.components
-            if c["prefix"] != exclude
+            self._comp_eval(c, x) for c in self.components if c["prefix"] != exclude
         )
 
     # ##############################
@@ -1054,7 +1313,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             items = [self.dc_plot.plot(pen=pen)]
             kind = comp["kind"]
             target = dict(pen=pg.mkPen(colour, width=2), brush=pg.mkBrush(*colour, 80))
-            if COMPONENTS[kind][1] == "p":
+            if self._has_peak_params(comp):
                 items.append(pg.TargetItem(symbol="o", size=12, **target))
                 items.append(pg.TargetItem(symbol="|", size=14, **target))
                 items[1].sigPositionChanged.connect(lambda _, c=comp: self._drag_peak(c))
@@ -1177,11 +1436,9 @@ class _FitPanel(QtWidgets.QMainWindow):
         lo, hi = (xs.min(), xs.max()) if len(xs) else (0, 1)
         for comp in self.components:
             items = comp["items"]
-            items[0].setData(
-                xs, comp["model"].eval(self.params, x=xs) * np.ones_like(xs)
-            )
+            items[0].setData(xs, self._comp_eval(comp, xs))
             prefix = comp["prefix"]
-            if COMPONENTS[comp["kind"]][1] == "p":
+            if self._has_peak_params(comp):
                 center, height = self._peak_height(comp)
                 items[1].setPos(center, height)
                 items[2].setPos(center + self._hwhm(comp), height / 2)
@@ -1431,20 +1688,44 @@ class _FitPanel(QtWidgets.QMainWindow):
     def _code(self):
         if self.model is None:
             return "# Add a component to the model"
-        classes = sorted({COMPONENTS[c["kind"]][0] for c in self.components})
+
+        def code(c):
+            return self._spec(c["kind"])[0].format(prefix=c["prefix"])
+
+        peaks = [code(c) for c in self.components if self._is_peak(c)]
         terms = [
-            f'{COMPONENTS[c["kind"]][0]}(prefix="{c["prefix"]}")'
+            code(c)
             for c in self.components
+            if not self._is_peak(c) and c["kind"] != SHIRLEY
         ]
+        shirley = [c for c in self.components if c["kind"] == SHIRLEY and c["model"]]
+        if shirley:
+            prefix = shirley[0]["prefix"]
+            peaks = [f'ActiveShirleyModel({" + ".join(peaks)}, prefix="{prefix}")']
+        terms = peaks + terms
+        custom = sorted({n for c in self.components for n in self._spec(c["kind"])[2]})
+        classes = sorted(
+            {
+                name
+                for term in terms
+                for name in re.findall(r"\b([A-Z]\w*Model)\(", term)
+                if name not in custom
+            }
+        )
         lines = []
+        if any(re.search(r"(^|\W)Model\(", term) for term in terms):
+            lines.append("from lmfit import Model")
+        if custom:
+            lines.append(f"# Custom models from your session: {', '.join(custom)}")
         if self.fermi_check.isChecked():
             classes.append("FermiFunctionModel")
         if self.conv_check.isChecked():
             classes.append("GaussianConvolvedFitModel")
         if self.data.ndim == 2 and self._mode() == "Keyframes" and self.keyframes:
             lines.append("from peaks.core.fitting.fit import keyframe_params")
+        if classes:
+            lines.append(f"from peaks.core.fitting.models import {', '.join(classes)}")
         lines += [
-            f"from peaks.core.fitting.models import {', '.join(classes)}",
             "",
             f"model = {' + '.join(terms)}",
         ]
@@ -1683,14 +1964,24 @@ class _FitPanel(QtWidgets.QMainWindow):
             self._update_slice()
 
     def _restore_model(self, state):
+        missing = []
         for kind, prefix in state["components"]:
-            model = getattr(models, COMPONENTS[kind][0])(prefix=prefix)
-            self.components.append(dict(kind=kind, prefix=prefix, model=model, items=[]))
+            try:
+                _, group, _ = self._spec(kind)
+                model = None if kind == SHIRLEY else self._new_model(kind, prefix)
+            except Exception:  # e.g. a custom model no longer defined
+                missing.append(kind)
+                continue
+            self.components.append(
+                dict(kind=kind, group=group, prefix=prefix, model=model, items=[])
+            )
         for check, key in ((self.fermi_check, "fermi"), (self.conv_check, "conv")):
             check.blockSignals(True)
             check.setChecked(state[key])
             check.blockSignals(False)
         self._rebuild_model()
+        if missing:
+            self.status.setText(f"Could not restore {missing}: define them first.")
         for name, values in state["params"].items():
             if name in self.params:
                 _copy_param(self.params[name], _Saved(**values))
