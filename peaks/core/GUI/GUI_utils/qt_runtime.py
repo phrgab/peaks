@@ -534,16 +534,7 @@ def copy_text(widget, text, message="Copied to clipboard"):
     for record in viewers():
         if record.backend == "notebook" and record.widget is window:
             record.send({"type": "peaks_copy", "text": text})
-            _show_toast(window, message)
-            # Inline viewers only run Qt timers when a frame is drawn
-            import asyncio
-
-            try:
-                asyncio.get_running_loop().call_later(
-                    _TOAST_MS / 1000 + 0.05, record.request_draw
-                )
-            except RuntimeError:  # no event loop, e.g. in tests
-                pass
+            notify(window, message, _TOAST_MS)
             return
     clipboard = QtWidgets.QApplication.clipboard()
     try:
@@ -556,6 +547,23 @@ def copy_text(widget, text, message="Copied to clipboard"):
         _show_toast(window, message)
     else:
         _show_copy_failed(window, text)
+
+
+def notify(widget, message, ms=_FAILED_TOAST_MS):
+    """Show ``message`` over the viewer of ``widget`` for ``ms``, e.g. a refusal."""
+    window = widget.window()
+    _show_toast(window, message, ms)
+    for record in viewers():
+        if record.backend == "notebook" and record.widget is window:
+            # Inline viewers only run Qt timers when a frame is drawn
+            import asyncio
+
+            try:
+                asyncio.get_running_loop().call_later(
+                    ms / 1000 + 0.05, record.request_draw
+                )
+            except RuntimeError:  # no event loop, e.g. in tests
+                pass
 
 
 def _show_copy_failed(window, text):

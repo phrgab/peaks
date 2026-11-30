@@ -605,6 +605,10 @@ def test_shirley_background(make_panel):
     panel = make_panel(data)
     panel._add_component("Shirley")  # needs a peak first
     assert panel.components == [] and "Add a peak first" in panel.status.text()
+    from PyQt6 import QtWidgets
+
+    toast = panel.findChild(QtWidgets.QLabel, "peaks_toast")  # shown over the panel
+    assert toast is not None and "Add a peak first" in toast.text()
     panel._add_component("Constant")
     panel._add_component("Gaussian", x=2.0, y=1.0)
     panel._add_component("Gaussian", x=3.0, y=0.5)
@@ -627,6 +631,7 @@ def test_shirley_background(make_panel):
         panel.comp_list.setCurrentRow(1)
         panel._remove_component()
     assert [c["kind"] for c in panel.components] == ["Constant"]
+    assert "Removed the Shirley background" in panel.status.text()
 
 
 def my_peak(x, amplitude=1.0, center=0.0, sigma=0.1):

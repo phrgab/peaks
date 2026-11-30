@@ -1256,11 +1256,9 @@ class _FitPanel(QtWidgets.QMainWindow):
         """
         kind = kind or self.kind
         if kind == SHIRLEY and any(c["kind"] == SHIRLEY for c in self.components):
-            self.status.setText("The model already has a Shirley background.")
-            return
+            return self._refuse("The model already has a Shirley background.")
         if kind == SHIRLEY and not any(self._is_peak(c) for c in self.components):
-            self.status.setText(NO_PEAKS)
-            return
+            return self._refuse(NO_PEAKS)
         _, group, _ = self._spec(kind)
         stem = "shirley" if kind == SHIRLEY else PREFIX_STEMS.get(group, "p")
         used = {c["prefix"] for c in self.components}
@@ -1339,6 +1337,11 @@ class _FitPanel(QtWidgets.QMainWindow):
             except Exception:
                 pass
         return params
+
+    def _refuse(self, message):
+        """Say why an action was not done, in the status line and over the panel."""
+        self.status.setText(message)
+        qt_runtime.notify(self, message)
 
     def _guess_shirley(self, comp, x, y):
         """Start ``k`` so the background steps by the data's change across the range."""
@@ -1422,7 +1425,10 @@ class _FitPanel(QtWidgets.QMainWindow):
         self._clear_fit_all()
         self.status.setText("" if self.components else "Add a component to start.")
         if orphans:
-            self.status.setText(NO_PEAKS)
+            self._refuse(
+                "Removed the Shirley background with the last peak: it is made by "
+                "the peaks."
+            )
         self._drop_broken_constraints(old)
         self.comp_list.clear()
         self.comp_list.addItems([f"{c['prefix']}  {c['kind']}" for c in self.components])
