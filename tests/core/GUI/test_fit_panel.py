@@ -1378,6 +1378,7 @@ def test_views_cannot_pan_past_the_data(make_panel):
             assert box.viewRange()[1][1] <= limits["yLimits"][1] + 1e-9
     xs = data["x2"].values  # the map has x2 along x, as disp
     step = (xs.max() - xs.min()) / (len(xs) - 1)
+    margin = step / 2 + 0.03 * np.ptp(xs)  # lines at the ends stay visible
     assert panel.map_plot.getViewBox().state["limits"]["xLimits"] == pytest.approx(
-        [xs.min() - step / 2, xs.max() + step / 2]
+        [xs.min() - margin, xs.max() + margin]
     )

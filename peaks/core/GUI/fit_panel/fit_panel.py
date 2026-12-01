@@ -365,15 +365,18 @@ def _copy_param(dst, src):
 
 
 def _limit_to(plot, x, y=None):
-    """Stop panning or zooming a plot past the data, as in the display panels."""
+    """Stop panning or zooming a plot past the data, as in the display panels.
+
+    A small margin keeps lines and handles at the data's ends visible and grabbable.
+    """
     limits = {}
     for axis, values in (("x", x), ("y", y)):
         if values is None or len(values) == 0:
             continue
         lo, hi = float(np.nanmin(values)), float(np.nanmax(values))
-        half = (hi - lo) / max(len(values) - 1, 1) / 2  # image pixels: half a step
+        margin = (hi - lo) / max(len(values) - 1, 1) / 2 + 0.03 * (hi - lo)
         if hi - lo > 0:
-            limits |= {f"{axis}Min": lo - half, f"{axis}Max": hi + half}
+            limits |= {f"{axis}Min": lo - margin, f"{axis}Max": hi + margin}
     plot.getViewBox().setLimits(**limits)
 
 
