@@ -239,7 +239,7 @@ def fit_panel(
     e.g. to set up keyframes on noisy data; the full fit still fits each slice.
     **Independent variable** chooses the direction of the fitted curves (with an ``eV`` axis:
     MDCs or EDCs). When fitting along ``eV``, "− Shirley background" subtracts a
-    Shirley background computed between the cursors (**Ends** sets the points
+    Shirley background computed between the cursors (**Av.** sets the points
     averaged at each end). In the **Fit all**
     tab (its label shows the mode), the highlighted mode sets how the slices are
     fitted: *Sequential* starts at the red line and works outwards, each slice
@@ -652,7 +652,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             "fitted with the peaks."
         )
         shirley_layout.addWidget(self.shirley_check)
-        shirley_layout.addWidget(QtWidgets.QLabel("Ends:"))
+        shirley_layout.addWidget(QtWidgets.QLabel("Av.:"))
         self.shirley_ends = QtWidgets.QSpinBox(minimum=1, maximum=100)
         self.shirley_ends.setSuffix(" points")
         self.shirley_ends.setToolTip(
