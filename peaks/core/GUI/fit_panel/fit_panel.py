@@ -168,11 +168,13 @@ def fit_panel(
         dimension (fit MDCs of a conventional ``(eV, theta_par)`` dispersion); can be
         changed in the panel.
     navigate : str or tuple of str, optional
-        The dimension(s) stepped through to choose what is shown and fitted: two are
-        a clickable map of positions (e.g. ``("x1", "x2")``), others get sliders,
-        and the (one or two) dimensions left are shown and fitted at each position.
-        For 2D data, the dimension the red line steps through (fitting along the
-        other). Defaults to the conventional peaks layout, as in `disp`: a map of
+        The non-independent dimensions stepped through with the map or sliders (two
+        are a clickable map of positions, e.g. ``("x1", "x2")``, others get
+        sliders); one further non-independent dimension can be shown as an image
+        instead, whose slices the red line steps through. Every dimension is the
+        independent variable, navigated, shown as the image, or integrated. For 2D
+        data, the dimension the red line steps through (the independent variable is
+        the other). Defaults to the conventional peaks layout, as in `disp`: a map of
         ``x1`` and ``x2`` if there are both (e.g. a spatial map, angle-integrated or
         not), else for 3D data the second dimension and for 4D data the first two.
     integrate : str or list of str, optional
