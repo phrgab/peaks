@@ -18,7 +18,7 @@ from PyQt6 import QtCore, QtWidgets
 
 from peaks.core.fitting import fit as fit_module
 from peaks.core.fitting import models
-from peaks.core.fitting.fit import interpolate_keyframes
+from peaks.core.fitting.fit import interpolate_keyframes, interpolate_keyframes_nd
 from peaks.core.GUI.disp_panels.disp_4d import _PolygonROI
 from peaks.core.GUI.GUI_utils import qt_runtime
 
@@ -352,10 +352,12 @@ def _fmt(value):
 
 
 def _fmt_close(value, tol):
-    """Shortest text for ``value`` that is within ``tol`` of it."""
+    """Shortest text for ``value`` that is within ``tol`` of it (e.g. 1860, not 1.86e+03)."""
     for digits in range(3, 18):
         text = f"{value:.{digits}g}"
         if abs(float(text) - value) <= tol:
+            if "e" in text and 1e-4 <= abs(value) < 1e15:  # no exponent needed
+                text = f"{float(text):f}".rstrip("0").rstrip(".")
             return text
     return repr(float(value))
 
@@ -720,12 +722,6 @@ class _FitPanel(QtWidgets.QMainWindow):
         tabs.addTab(model_page, "Model")
         self.fit_tab = tabs.addTab(self._build_fit_all_page(), "Fit all: Sequential")
         tabs.setTabVisible(self.fit_tab, self.data.ndim == 2 or bool(self.nav_dims))
-        if self.nav_dims and self.data.ndim == 1:  # keyframes are along a slice axis
-            self.mode_buttons["Keyframes"].setEnabled(False)
-            self.mode_buttons["Keyframes"].setToolTip(
-                "Keyframes are along the slice axis of a 2D view; here, use "
-                "Sequential (across the map) or Independent"
-            )
         self.mode_hint.setText(self._mode_text())  # (signals are not connected yet)
         self.code_text = QtWidgets.QPlainTextEdit(readOnly=True)
         self.code_text.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
@@ -1269,9 +1265,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         self._update_shirley_option()  # before the plots are made from the data
         if self.data.ndim == 2 and self.image_item is not None:
             self._clear_fit_all()  # drawn for the old direction
-            for item in self.keyframe_items:
-                self.image_plot.removeItem(item)
-            self.keyframe_items = []
+            self._remove_keyframe_items()
             for item in (self.slice_line, self.average_band):
                 self.image_plot.removeItem(item)
         for view in (self.curve_view, self.resid_view):
@@ -1339,7 +1333,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.overlay = []
         self.fit_all = None
         self.keyframes = {}  # slice indices refer to the old layout
-        self.keyframe_items = []
+        self._remove_keyframe_items()
         self._make_component_items()
         if self.data.ndim == 2:
             self._crop_mode_changed()
@@ -1392,6 +1386,14 @@ class _FitPanel(QtWidgets.QMainWindow):
                     self.params[name].set(value=v)
         else:
             self.y = self.data.values
+            if (
+                self._map_keyframes()
+                and self._mode() == "Keyframes"
+                and self.keyframes
+                and self.params is not None
+            ):
+                for name, v in self._interpolated(self._kf_key()).items():
+                    self.params[name].set(value=v)
         self.data_curve.setData(self.x, self.y)
         self._show_fit_all_slice()
         if self.data.ndim == 2 and self.fit_all is not None:
@@ -1552,6 +1554,13 @@ class _FitPanel(QtWidgets.QMainWindow):
             )
         if not self.nav_dims or mode == "Independent":
             return MODES[mode]
+        if mode == "Keyframes" and self.data.ndim == 1:
+            return (
+                "Set keyframe stores this position's values (◇ on the map); other "
+                "positions start from values interpolated between them (the nearest "
+                "keyframe's beyond them) and are fitted independently. In the grid, "
+                "Vary fits or fixes a parameter everywhere."
+            )
         if self.data.ndim == 2 and mode == "Keyframes":
             return MODES[mode] + " The same at every position, separately."
         if self.data.ndim == 2:
@@ -1587,25 +1596,88 @@ class _FitPanel(QtWidgets.QMainWindow):
         """Parameters with values per keyframe: those not set by an Expr."""
         return [n for n in self._visible_params() if not self.params[n].expr]
 
-    def _interpolated(self, index):
-        """Parameter values at slice ``index``, from the keyframes (as `.fit` will)."""
+    def _keyframed(self):
+        """Whether the fit starts from keyframes (set at slices or positions)."""
+        return (
+            self._mode() == "Keyframes"
+            and bool(self.keyframes)
+            and (self.data.ndim == 2 or self._map_keyframes())
+        )
+
+    def _map_keyframes(self):
+        """Whether keyframes are at navigated positions (1D view), not image slices."""
+        return bool(self.nav_dims) and self.data.ndim == 1
+
+    def _kf_key(self):
+        """Where a keyframe would be stored: this slice, or this position."""
+        if self._map_keyframes():
+            return tuple(self.nav_index[d] for d in self.nav_dims)
+        return self.slice_index
+
+    def _kf_coords(self):
+        """The co-ordinates the keyframes are at (the navigated ones, or the slices')."""
+        if self._map_keyframes():
+            return [self.full_given[d].values.astype(float) for d in self.nav_dims]
+        return [self.data[self.other].values.astype(float)]
+
+    def _kf_values(self, key):
+        """The co-ordinate values of a keyframe's slice or position."""
+        index = key if isinstance(key, tuple) else (key,)
+        return [c[i] for c, i in zip(self._kf_coords(), index, strict=True)]
+
+    def _kf_text(self, key):
+        """A keyframe's slice or position, e.g. ``"-650, 1855"``."""
+        texts = []
+        for c, v in zip(self._kf_coords(), self._kf_values(key), strict=True):
+            step = abs(c[1] - c[0]) if len(c) > 1 else 1
+            texts.append(_fmt_close(v, step / 4))
+        return ", ".join(texts)
+
+    def _kf_order(self):
+        """The keyframes, in order of their (first) co-ordinate."""
+        return sorted(self.keyframes, key=lambda k: self._kf_values(k))
+
+    def _interpolated(self, key):
+        """Parameter values at a slice or position, from the keyframes (as `.fit` will)."""
         return {
-            name: float(track[index]) for name, track in self._keyframe_tracks().items()
+            name: float(track[key]) for name, track in self._keyframe_tracks().items()
         }
 
     def _keyframe_tracks(self):
-        """Each keyframed parameter's starting value at every slice."""
-        coord = self.data[self.other].values.astype(float)
-        order = list(self.keyframes)
+        """Each keyframed parameter's starting value at every slice (or position)."""
+        coords, order = self._kf_coords(), list(self.keyframes)
+        names = [
+            n
+            for n in self._keyframe_names()
+            if all(n in self.keyframes[k] for k in order)
+        ]
+        bounds = {n: (self.params[n].min, self.params[n].max) for n in names}
+        if not self._map_keyframes():
+            coord = coords[0]
+            return {
+                n: interpolate_keyframes(
+                    coord, coord[order], [self.keyframes[i][n] for i in order], bounds[n]
+                )
+                for n in names
+            }
+        grids = np.meshgrid(*coords, indexing="ij")
+        points = np.stack([g.ravel() for g in grids], axis=-1)
+        positions = [self._kf_values(k) for k in order]
+        if len(coords) == 1:  # as keyframe_params with a single co-ordinate
+            return {
+                n: interpolate_keyframes(
+                    coords[0],
+                    [p[0] for p in positions],
+                    [self.keyframes[k][n] for k in order],
+                    bounds[n],
+                )
+                for n in names
+            }
         return {
-            name: interpolate_keyframes(
-                coord,
-                coord[order],
-                [self.keyframes[i][name] for i in order],
-                (self.params[name].min, self.params[name].max),
-            )
-            for name in self._keyframe_names()
-            if all(name in self.keyframes[i] for i in order)
+            n: interpolate_keyframes_nd(
+                points, positions, [self.keyframes[k][n] for k in order], bounds[n]
+            ).reshape(grids[0].shape)
+            for n in names
         }
 
     def _sync_keyframes(self):
@@ -1623,38 +1695,70 @@ class _FitPanel(QtWidgets.QMainWindow):
         """Whether the values differ from this slice's keyframe or interpolation."""
         if self.params is None or not self.keyframes:
             return False
-        i = self.slice_index
-        target = self.keyframes[i] if i in self.keyframes else self._interpolated(i)
+        key = self._kf_key()
+        target = (
+            self.keyframes[key] if key in self.keyframes else self._interpolated(key)
+        )
         return not all(
             np.isclose(self.params[n].value, v, rtol=1e-9, atol=1e-12)
             for n, v in target.items()
         )
 
-    def _update_keyframe_display(self):
-        """Keyframe list, lines and interpolated tracks; the slice line's label."""
-        for item in self.keyframe_items:
-            self.image_plot.removeItem(item)
+    def _remove_keyframe_items(self):
+        for plot, item in self.keyframe_items:
+            try:
+                plot.removeItem(item)
+            except RuntimeError:  # the plot was replaced by a new layout
+                pass
         self.keyframe_items = []
-        coord = self.data[self.other].values
+
+    def _update_keyframe_display(self):
+        """Keyframe grid, and marks: lines and tracks on the image, or on the map."""
+        self._remove_keyframe_items()
         keyframes = self._mode() == "Keyframes"
         if keyframes and not self.keyframes:
             role = "no keyframes"
         elif keyframes:
-            role = "keyframe" if self.slice_index in self.keyframes else "interpolated"
+            role = "keyframe" if self._kf_key() in self.keyframes else "interpolated"
             role += " (edited)" if self._edited() else ""
         else:
             role = SLICE_ROLES[self._mode()]
+        where = "position" if self._map_keyframes() else "slice"
+        self.keyframe_row.setTitle(
+            f"Keyframes (this {where}: {role})" if keyframes else "Keyframes"
+        )
+        order = self._kf_order()
+        self._fill_keyframe_table(order)
+        if self._map_keyframes():
+            if keyframes and self.keyframes and self.map_plot is not None:
+                y_dim, x_dim = self.map_dims
+                spots = [
+                    (
+                        self.full_given[x_dim].values[k[self.nav_dims.index(x_dim)]],
+                        self.full_given[y_dim].values[k[self.nav_dims.index(y_dim)]],
+                    )
+                    for k in order
+                ]
+                marks = pg.ScatterPlotItem(
+                    *zip(*spots, strict=True),
+                    symbol="d",
+                    size=12,
+                    pen=pg.mkPen(**KEYFRAME_PEN),
+                    brush=None,
+                )
+                self.map_plot.addItem(marks, ignoreBounds=True)
+                self.keyframe_items.append((self.map_plot, marks))
+            return
         self.slice_line.label.setFormat(role)
-        order = sorted(self.keyframes, key=lambda i: coord[i])
-        self._fill_keyframe_table(order, coord)
         if not keyframes or not self.keyframes:
             return
+        coord = self.data[self.other].values
         pen = pg.mkPen(**KEYFRAME_PEN, style=QtCore.Qt.PenStyle.DashLine)
         for i in order:
             angle = 0 if self._along_x() else 90
             line = pg.InfiniteLine(coord[i], angle=angle, movable=False, pen=pen)
             self.image_plot.addItem(line, ignoreBounds=True)
-            self.keyframe_items.append(line)
+            self.keyframe_items.append((self.image_plot, line))
         tracks = self._keyframe_tracks()
         for n, comp in enumerate(self.components):
             name = f"{comp['prefix']}center"
@@ -1668,16 +1772,15 @@ class _FitPanel(QtWidgets.QMainWindow):
                 ),
             )
             self.image_plot.addItem(curve, ignoreBounds=True)
-            self.keyframe_items.append(curve)
+            self.keyframe_items.append((self.image_plot, curve))
 
-    def _fill_keyframe_table(self, order, coord):
+    def _fill_keyframe_table(self, order):
         """The keyframe grid: Vary and each keyframe's stored values."""
         table = self.kf_table
         names = self._visible_params()
-        step = abs(coord[1] - coord[0]) if len(coord) > 1 else 1
+        here = self._kf_key()
         heads = ["Parameter", "Vary"] + [
-            f"{_fmt_close(coord[i], step / 4)}" + (" ◀" if i == self.slice_index else "")
-            for i in order
+            self._kf_text(k) + (" ◀" if k == here else "") for k in order
         ]
         if not order:
             heads.append("(no keyframes)")
@@ -1715,11 +1818,11 @@ class _FitPanel(QtWidgets.QMainWindow):
                     blank = QtWidgets.QTableWidgetItem("")
                     blank.setFlags(flags.NoItemFlags)
                     table.setItem(row, 2, blank)
-                for col, i in enumerate(order, start=2):
+                for col, k in enumerate(order, start=2):
                     table.setItem(
                         row,
                         col,
-                        QtWidgets.QTableWidgetItem(_fmt(self.keyframes[i].get(name))),
+                        QtWidgets.QTableWidgetItem(_fmt(self.keyframes[k].get(name))),
                     )
         finally:
             table.blockSignals(False)
@@ -1743,28 +1846,37 @@ class _FitPanel(QtWidgets.QMainWindow):
     def _keyframe_column(self, col):
         """Clicking a keyframe's column header goes to it."""
         if col >= 2 and col - 2 < len(self.kf_columns):
-            self._restore_slice(self.kf_columns[col - 2])
+            self._go_to_keyframe(self.kf_columns[col - 2])
+
+    def _go_to_keyframe(self, key):
+        if self._map_keyframes():
+            self._set_position(dict(zip(self.nav_dims, key, strict=True)))
+            self._update_position_display()
+        else:
+            self._restore_slice(key)
 
     def _revert_keyframe(self):
         """Discard trial edits: back to the keyframe's (or interpolated) values."""
         if self.keyframes:
-            self._update_slice()  # applies the keyframes' values at this slice
+            self._update_slice()  # applies the keyframes' values here
             self.status.setText("Back to the keyframes' values.")
 
     def _set_keyframe(self):
-        """Store the current values as this slice's keyframe."""
+        """Store the current values as this slice's (or position's) keyframe."""
         if self.params is None:
             return
-        self.keyframes[self.slice_index] = {
+        key = self._kf_key()
+        self.keyframes[key] = {
             n: float(self.params[n].value) for n in self._keyframe_names()
         }
-        self.status.setText(f"Set a keyframe at {self.slice_label.text()}.")
+        self.status.setText(f"Set a keyframe at {self._kf_text(key)}.")
         self._refresh()
 
     def _release_keyframe(self):
-        """Remove this slice's keyframe; its values become interpolated."""
-        if self.keyframes.pop(self.slice_index, None) is not None:
-            self.status.setText(f"Released the keyframe at {self.slice_label.text()}.")
+        """Remove this keyframe; its values become interpolated."""
+        key = self._kf_key()
+        if self.keyframes.pop(key, None) is not None:
+            self.status.setText(f"Released the keyframe at {self._kf_text(key)}.")
             self._update_slice()
 
     def _clear_keyframes(self):
@@ -2185,7 +2297,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             self.status.setText(f"Could not evaluate the model: {e}")
         finally:
             self.updating = False
-        if self.data.ndim == 2:
+        if self.data.ndim == 2 or self._map_keyframes():
             self._sync_keyframes()
             self._update_keyframe_display()
         self._fill_table()
@@ -2487,7 +2599,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             classes.append("FermiFunctionModel")
         if self.conv_check.isChecked():
             classes.append("GaussianConvolvedFitModel")
-        if self.data.ndim == 2 and self._mode() == "Keyframes" and self.keyframes:
+        if self._keyframed():
             lines.append("from peaks.core.fitting.fit import keyframe_params")
         if classes:
             lines.append(f"from peaks.core.fitting.models import {', '.join(classes)}")
@@ -2560,6 +2672,28 @@ class _FitPanel(QtWidgets.QMainWindow):
                 f'fit_result = {data}.fit(model, params, independent_var="{self.indep}", '
                 f"sequential_dim={seq}, sequential_start={{{', '.join(starts)}}}{m})"
             ]
+        if self._keyframed():
+            dims = self.nav_dims if self._map_keyframes() else [self.other]
+            frames = [
+                f"    {self._kf_text(k) if len(dims) == 1 else f'({self._kf_text(k)})'}: {{"
+                + ", ".join(
+                    f'"{n}": {_fmt(v) or 0}' for n, v in self.keyframes[k].items()
+                )
+                + "},"
+                for k in self._kf_order()
+            ]
+            coords = [f'data_to_fit["{d}"]' for d in dims]
+            coords = coords[0] if len(dims) == 1 else f"[{', '.join(coords)}]"
+            per = "position" if self._map_keyframes() else "slice"
+            return lines + [
+                f"data_to_fit = {data}",
+                "keyframes = {",
+                *frames,
+                "}",
+                f"params_per_{per} = keyframe_params(params, keyframes, {coords})",
+                f"fit_result = data_to_fit.fit(model, params_per_{per}, "
+                f'independent_var="{self.indep}"{m})',
+            ]
         if self.data.ndim == 1:
             return [f"fit_result = {data}.fit(model, params{m})"]
         call = f'fit_result = {data}.fit(model, params, independent_var="{self.indep}"'
@@ -2569,24 +2703,6 @@ class _FitPanel(QtWidgets.QMainWindow):
             self._mode() == "Keyframes" and not self.keyframes
         ):
             return lines + [call + f", sequential=False{m})"]
-        if self._mode() == "Keyframes":
-            step = abs(coord[1] - coord[0])
-            frames = [
-                f"    {_fmt_close(coord[i], step / 4)}: {{"
-                + ", ".join(
-                    f'"{n}": {_fmt(v) or 0}' for n, v in self.keyframes[i].items()
-                )
-                + "},"
-                for i in sorted(self.keyframes, key=lambda i: coord[i])
-            ]
-            return lines + [
-                f"data_to_fit = {data}",
-                "keyframes = {",
-                *frames,
-                "}",
-                f'params_per_slice = keyframe_params(params, keyframes, data_to_fit["{self.other}"])',
-                f'fit_result = data_to_fit.fit(model, params_per_slice, independent_var="{self.indep}"{m})',
-            ]
         if self.slice_index in rows[:1]:
             return lines + [call + m + ")"]
         step = abs(coord[1] - coord[0])
@@ -2943,7 +3059,10 @@ class _FitPanel(QtWidgets.QMainWindow):
             "subtract_shirley": self.shirley_check.isChecked(),
             "shirley_ends": self.shirley_ends.value(),
             "plot_sizes": self.plot_splitter.sizes(),
-            "keyframes": [[int(i), dict(v)] for i, v in self.keyframes.items()],
+            "keyframes": [
+                [list(k) if isinstance(k, tuple) else int(k), dict(v)]
+                for k, v in self.keyframes.items()
+            ],
             "polygon": (
                 [[float(v) for v in vs] for vs in self._roi().values()]
                 if self.data.ndim == 2
@@ -3020,8 +3139,11 @@ class _FitPanel(QtWidgets.QMainWindow):
             self._update_slice()
 
     def _restore_keyframes(self, state):
-        if self.data.ndim == 2:
-            self.keyframes = {int(i): dict(v) for i, v in state["keyframes"]}
+        if self.data.ndim == 2 or self._map_keyframes():
+            self.keyframes = {
+                tuple(k) if isinstance(k, list) else int(k): dict(v)
+                for k, v in state["keyframes"]
+            }
             self._update_slice()
 
     def _restore_model(self, state):

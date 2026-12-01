@@ -1159,7 +1159,7 @@ def test_spatial_map_integrated(make_panel):
         assert panel.map_plot is not None and not panel.sliders
         assert panel.side_tabs.isTabVisible(panel.fit_tab)
         assert panel._mode() == "Sequential" and not panel.seq_row.isHidden()
-        assert not panel.mode_buttons["Keyframes"].isEnabled()  # 1D view
+        assert panel.mode_buttons["Keyframes"].isEnabled()  # at map positions
 
         # Choose a position on the map: the curve is the angle-integrated EDC there
         panel.map_marker.setPos(4.2, 1.9)  # x2 on x, x1 on y (as disp)
@@ -1439,3 +1439,43 @@ def test_fit_all_in_a_thread(make_panel):
         fit_module._slice_callbacks.pop(0)
     assert panel.status.text() == "Fit all cancelled." and panel.fit_all is not None
     assert panel.fit_button.isEnabled() and not fit_module._slice_callbacks
+
+
+def test_keyframes_across_a_map(make_panel):
+    data, centres = spatial_map()  # centres = 2 + 0.1 x1 + 0.05 x2: linear
+    panel = make_panel(data, integrate=["theta_par"])
+    panel._add_component("Constant")
+    panel._add_component("Gaussian")
+    panel._set_mode("Keyframes")
+    assert "this position's values" in panel.mode_hint.text()
+    corners = [(0, 0), (5, 0), (0, 4), (5, 4)]
+    for x1, x2 in corners:
+        panel._set_position({"x1": x1, "x2": x2})
+        panel.params["p0_center"].set(value=centres[x1, x2])
+        panel._set_keyframe()
+    assert set(panel.keyframes) == set(corners)
+    assert len(panel.keyframe_items) == 1  # the markers on the map
+    assert panel.keyframe_row.title() == "Keyframes (this position: keyframe)"
+    # Elsewhere, the starting values are interpolated (as keyframe_params does)
+    panel._set_position({"x1": 2, "x2": 3})
+    assert panel.params["p0_center"].value == pytest.approx(centres[2, 3])
+    assert "interpolated" in panel.keyframe_row.title()
+    code = panel.code_text.toPlainText()
+    assert "    (0, 0): {" in code and "(5, 4): {" in code
+    assert (
+        "params_per_position = keyframe_params(params, keyframes, "
+        '[data_to_fit["x1"], data_to_fit["x2"]])'
+    ) in code
+    panel._fit_all()
+    np.testing.assert_allclose(
+        panel.fit_all["p0_center"].transpose("x1", "x2"), centres, atol=1e-4
+    )
+    # Clicking a keyframe's column goes there; the keyframes survive a re-run
+    panel._keyframe_column(2 + panel.kf_columns.index((5, 0)))
+    assert panel.nav_index == {"x1": 5, "x2": 0}
+    other = make_panel(data, integrate=["theta_par"])
+    other.set_state(panel.get_state())
+    assert set(other.keyframes) == set(corners)
+    assert other.code_text.toPlainText() == panel.code_text.toPlainText()
+    panel._release_keyframe()
+    assert (5, 0) not in panel.keyframes
