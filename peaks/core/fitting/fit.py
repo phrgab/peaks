@@ -21,6 +21,7 @@ def fit(
     sequential_start=None,
     method="leastsq",
     fit_kws=None,
+    sequential_dim=None,
 ):
     """
     Fit an :class:`lmfit.Model` to an :class:`xarray.DataArray`, specifying the co-ordinate correspinding to
@@ -54,9 +55,15 @@ def fit(
         last slice. Defaults to False.
     sequential_start: dict, optional
         For a sequential fit, the slice to start from, as ``{dim: value}`` for the non-independent dimension
-        (the nearest slice is used), e.g. ``{"eV": 105.0}``. The initial parameters are for this slice; the fit
+        (the nearest slice is used), e.g. ``{"eV": 105.0}``; with `sequential_dim`, along that dimension. The initial parameters are for this slice; the fit
         proceeds from it to the end of the data, then from it back to the start. Defaults to the first slice.
         Cannot be combined with `reverse_sequential_fit_order`.
+    sequential_dim: str, optional
+        For data with more than two dimensions, the dimension to fit sequentially along (starting from the
+        first slice, or from `sequential_start`), separately at every position of the other non-independent
+        dimensions; e.g. ``"eV"`` to fit the MDCs of each dispersion of a spatial map sequentially in energy, or
+        ``"x2"`` to fit the EDCs of a spatial map sequentially across it. For 2D data it is the non-independent
+        dimension (and can be omitted).
     method: str, optional
         The fitting method passed to :meth:`lmfit.model.Model.fit`, e.g. ``"least_squares"`` or ``"nelder"``.
         Defaults to ``"leastsq"`` (Levenberg-Marquardt). Its numerical derivatives use steps relative to each
@@ -121,56 +128,52 @@ def fit(
             "Per-slice `params` must not vary along the independent variable."
         )
 
-    if data_array.ndim > 2 and sequential and not per_slice:
+    if sequential_dim is not None:
+        if sequential_dim not in data_array.dims or sequential_dim == independent_var:
+            raise ValueError(
+                f"`sequential_dim` should be a dimension other than the independent variable: one of "
+                f"{[d for d in data_array.dims if d != independent_var]}."
+            )
+    if data_array.ndim > 2 and sequential and not per_slice and sequential_dim is None:
         sequential = False
         analysis_warning(
-            "Sequential fitting only supported for 2D data. Defaulting to non-sequential.",
+            "Sequential fitting of data with more than two dimensions needs `sequential_dim`. "
+            "Defaulting to non-sequential.",
             title="Analysis info",
             warn_type="info",
         )
-    sequential = sequential and data_array.ndim == 2 and not per_slice
+    sequential = sequential and data_array.ndim >= 2 and not per_slice
     if sequential_start is not None and not sequential:
-        raise ValueError(
-            "`sequential_start` applies only to a sequential fit of 2D data."
-        )
+        raise ValueError("`sequential_start` applies only to a sequential fit.")
 
-    # Sequential fitting, updating params each iteration
-    if sequential:
-        if isinstance(data_array.data, da.array.core.Array):
-            raise ValueError(
-                "Dask arrays are not supported for sequential fitting. Either set `sequential=False` or load your "
-                "data into memory first with ``.compute()``"
-            )
-
-        non_indep_dim = list(set(data_array.dims) - set([independent_var]))[0]
-        non_indep_dim_len = data_array.sizes[non_indep_dim]
+    def fit_sequentially(data_2d, seq_dim, params, progress):
+        """Fit 2D data along ``seq_dim``, each slice starting from its neighbour's fit."""
+        n = data_2d.sizes[seq_dim]
         if sequential_start is not None:
             if reverse_sequential_fit_order:
                 raise ValueError(
                     "Use either `sequential_start` or `reverse_sequential_fit_order`, not both."
                 )
-            if set(sequential_start) != {non_indep_dim}:
+            if set(sequential_start) != {seq_dim}:
                 raise ValueError(
-                    f"`sequential_start` should be a dict with the single key {non_indep_dim!r}."
+                    f"`sequential_start` should be a dict with the single key {seq_dim!r}."
                 )
-            coord = data_array[non_indep_dim].values
-            start = int(
-                np.argmin(np.abs(coord - float(sequential_start[non_indep_dim])))
-            )
+            coord = data_2d[seq_dim].values
+            start = int(np.argmin(np.abs(coord - float(sequential_start[seq_dim]))))
         else:
-            start = non_indep_dim_len - 1 if reverse_sequential_fit_order else 0
+            start = n - 1 if reverse_sequential_fit_order else 0
 
         # Fit from the start slice to the end, then from the start back to the beginning
-        order = list(range(start, non_indep_dim_len)) + list(range(start - 1, -1, -1))
+        order = list(range(start, n)) + list(range(start - 1, -1, -1))
         fit_results = {}
         start_params = params
-        for i in tqdm(order, desc="Fitting"):
+        for i in tqdm(order, desc="Fitting", disable=not progress):
             if i == start - 1:
                 params = start_params
             results_subset = xr.apply_ufunc(
                 fit_func,
-                data_array.isel({non_indep_dim: i}),
-                data_array.coords[independent_var],
+                data_2d.isel({seq_dim: i}),
+                data_2d.coords[independent_var],
                 kwargs={"initial_params": params},
                 input_core_dims=[[independent_var], [independent_var]],
                 output_core_dims=[["fit_params"]],
@@ -186,10 +189,31 @@ def fit(
                 params = model_result.params
                 if i == start:
                     start_params = params
-        # Concatenate the results along the non-independent dimension into a single DataArray
-        results = xr.concat(
-            [fit_results[i] for i in range(non_indep_dim_len)], dim=non_indep_dim
+        # Concatenate the results along the sequential dimension, in the order of the data
+        return xr.concat([fit_results[i] for i in range(n)], dim=seq_dim)
+
+    # Sequential fitting, updating params each iteration
+    if sequential:
+        if isinstance(data_array.data, da.array.core.Array):
+            raise ValueError(
+                "Dask arrays are not supported for sequential fitting. Either set `sequential=False` or load your "
+                "data into memory first with ``.compute()``"
+            )
+        seq_dim = sequential_dim or next(
+            d for d in data_array.dims if d != independent_var
         )
+        others = [d for d in data_array.dims if d not in (independent_var, seq_dim)]
+        if not others:
+            results = fit_sequentially(data_array, seq_dim, params, progress=True)
+        else:  # separately at every position of the other dimensions
+            shape = [data_array.sizes[d] for d in others]
+            pieces = np.empty(shape, dtype=object)
+            for index in tqdm(list(np.ndindex(*shape)), desc="Fitting positions"):
+                position = data_array.isel(dict(zip(others, index, strict=True)))
+                pieces[index] = fit_sequentially(
+                    position, seq_dim, params, progress=False
+                )
+            results = xr.combine_nested(pieces.tolist(), concat_dim=others)
     else:
         # Apply the fitting function across all dimensions except the independent variable
         args = [data_array, data_array.coords[independent_var]]

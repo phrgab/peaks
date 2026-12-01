@@ -262,6 +262,57 @@ class TestFitStartAndPerSlice:
         assert result["fit_model"].values[0].method == "least_squares"
         np.testing.assert_allclose(result["p0_center"], 2 + 10 * result.eV, atol=1e-3)
 
+    def test_sequential_dim_for_more_dimensions(self):
+        # (x, eV, k): a band moving 16 widths in eV, shifted at each x
+        x, eV, k = np.arange(3.0), np.linspace(0, -0.4, 41), np.linspace(-1, 1, 201)
+        centres = 0.6 + 2 * eV[None, :] + 0.05 * x[:, None]
+        values = np.exp(-((k - centres[..., None]) ** 2) / (2 * 0.03**2))
+        da = xr.DataArray(
+            values, coords={"x": x, "eV": eV, "k": k}, dims=("x", "eV", "k")
+        )
+        model, params = self._params(centres[0, 20])
+        result = da.fit(
+            model,
+            params,
+            independent_var="k",
+            sequential_dim="eV",
+            sequential_start={"eV": eV[20]},
+            method="least_squares",  # the band crosses k = 0 (see the test above)
+        )
+        np.testing.assert_allclose(
+            result["center"].transpose("x", "eV"), centres, atol=1e-4
+        )
+        # An empty position is NaN; the others are still fitted
+        from peaks.core.fitting import fit as fit_module
+
+        da[1] = np.nan
+        with patch.object(fit_module, "analysis_warning"):
+            result = fit_module.fit(
+                da,
+                model,
+                params,
+                independent_var="k",
+                sequential_dim="eV",
+                sequential_start={"eV": eV[20]},
+                method="least_squares",
+            )
+        assert np.isnan(result["center"].sel(x=1)).all()
+        np.testing.assert_allclose(result["center"].sel(x=2), centres[2], atol=1e-4)
+
+    def test_sequential_dim_errors(self):
+        da, centres = self._band()
+        model, params = self._params(centres[0])
+        with pytest.raises(ValueError, match="other than the independent variable"):
+            da.fit(model, params, independent_var="k", sequential_dim="k")
+        with pytest.raises(ValueError, match="only to a sequential fit"):
+            da.fit(
+                model,
+                params,
+                independent_var="k",
+                sequential=False,
+                sequential_start={"eV": 0},
+            )
+
     def test_all_failed_raises(self):
         da, centres = self._band()
         model, params = self._params(centres[0])
