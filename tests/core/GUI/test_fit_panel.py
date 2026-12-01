@@ -1278,3 +1278,48 @@ def test_keyframes_at_every_position(make_panel):
     np.testing.assert_allclose(
         panel.fit_all["p0_center"].transpose("x", "eV"), centres, atol=1e-3
     )
+
+
+def test_integrate_and_navigate_controls(make_panel):
+    data, centres = spatial_map()
+    panel = make_panel(data)  # 4D: map of x1, x2; the dispersion (eV, theta_par)
+    assert panel.nav_dims == ["x1", "x2"] and panel.data.dims == ("eV", "theta_par")
+    assert panel.integrate_button.text() == "Integrate: none ▾"
+    panel._set_indep("eV")
+    panel._add_component("Constant")
+    panel._add_component("Gaussian")
+    params = {n: panel.params[n].value for n in panel._visible_params()}
+
+    def tick(button, dim, on=True):
+        action = next(a for a in button.menu().actions() if a.text() == dim)
+        action.setChecked(on)
+        qt_runtime.run_qt_events()  # the panel is laid out again
+
+    tick(panel.integrate_button, "theta_par")
+    assert panel.integrate == ["theta_par"] and panel.data.dims == ("eV",)
+    assert panel.nav_dims == ["x1", "x2"] and panel.indep == "eV"
+    assert panel.integrate_button.text() == "Integrate: theta_par ▾"
+    assert {n: panel.params[n].value for n in panel._visible_params()} == params
+    assert 'data.mean("theta_par").fit(' in panel.code_text.toPlainText()
+
+    tick(panel.navigate_button, "x2", on=False)  # navigate x1 only
+    assert panel.nav_dims == ["x1"] and panel.data.dims == ("x2", "eV")
+    assert "x1" in panel.sliders and panel.map_plot is None
+    assert panel.indep == "eV" and len(panel.components) == 2
+
+    tick(panel.integrate_button, "x2")  # 2D left: (x1, eV), shown as an image
+    assert panel.nav_dims == [] and panel.data.dims == ("x1", "eV")
+    assert panel.navigate_button.isHidden()  # 2D: the fit direction is chosen below
+    tick(panel.integrate_button, "eV")  # fine: 1D along x1 (fitted along it)
+    assert panel.data.dims == ("x1",) and panel.indep == "x1"
+    tick(panel.integrate_button, "x1")  # nothing would be left to fit
+    assert "Nothing would be left" in panel.status.text()
+    assert panel.integrate == ["x2", "eV", "theta_par"]
+    tick(panel.integrate_button, "eV", on=False)  # back to (x1, eV)
+    panel._set_indep("eV")
+
+    other = make_panel(data)  # a re-run keeps the choices made in the panel
+    other.set_state(panel.get_state())
+    assert other.integrate == ["x2", "theta_par"] and other.nav_dims == []
+    assert other.indep == "eV"
+    assert other.code_text.toPlainText() == panel.code_text.toPlainText()

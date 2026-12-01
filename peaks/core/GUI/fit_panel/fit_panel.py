@@ -176,6 +176,8 @@ def fit_panel(
     integrate : str or list of str, optional
         Dimension(s) to average over before fitting (as `tot` and `DOS` do), e.g.
         ``"theta_par"`` to fit angle-integrated spectra of a spatial map.
+        Both can also be changed in the panel (**Integrate** and **Navigate**),
+        keeping the model.
     models : dict, optional
         Custom components, ``{name: model}``: an lmfit Model subclass or instance, or a
         function ``f(x, ...)``. Those defined in the notebook are found automatically
@@ -487,7 +489,16 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.custom = {}  # label -> (constructor, names it needs)
         self.kind = "Gaussian"  # what Add and a double-click add
         self.data_original = data.compute()  # as given (e.g. with units)
+        self.data_name = data_name
+        self.setWindowTitle("Fit Panel")
+        self.setGeometry(100, 100, 1100, 860)
+        self._setup(independent_var, primary_dim, integrate)
+
+    def _setup(self, independent_var, primary_dim, integrate):
+        """Lay out the panel for the data integrated and navigated as given."""
+        data = self.data_original
         self.integrate = list(integrate or [])
+        self.primary_dim = primary_dim
         full = self.data_original
         if self.integrate:  # averaged, as `tot` and `DOS` do
             full = full.mean(self.integrate, keep_attrs=True)
@@ -499,7 +510,6 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.shirley_bg = None  # a Shirley background subtracted from the data
         self.data_given = self._view_given()  # the data at this position
         self.data = self.data_given.pint.dequantify()  # what is shown and fitted
-        self.data_name = data_name
         if (
             independent_var is None
             and isinstance(primary_dim, str)
@@ -533,8 +543,6 @@ class _FitPanel(QtWidgets.QMainWindow):
     # GUI layout
     # ##############################
     def _init_UI(self):
-        self.setWindowTitle("Fit Panel")
-        self.setGeometry(100, 100, 1100, 860)
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
         layout = QtWidgets.QHBoxLayout(central)
@@ -565,7 +573,10 @@ class _FitPanel(QtWidgets.QMainWindow):
         else:
             sizes = [0, 330, 400, 130] if self.data.ndim == 2 else [0, 0, 600, 180]
         self.plot_splitter.setSizes(sizes)
-        layout.addWidget(self.plot_splitter, stretch=3)
+        left = QtWidgets.QVBoxLayout()
+        left.addWidget(self._build_layout_controls())
+        left.addWidget(self.plot_splitter, stretch=1)
+        layout.addLayout(left, stretch=3)
 
         controls = QtWidgets.QVBoxLayout()
         layout.addLayout(controls, stretch=2)
@@ -743,6 +754,90 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.undo_button.clicked.connect(self._undo)
         self.copy_button.clicked.connect(
             lambda: qt_runtime.copy_text(self, self.code_text.toPlainText())
+        )
+
+    def _build_layout_controls(self):
+        """Integrate and Navigate: which dimensions are averaged and navigated."""
+        box = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(box)
+        row.setContentsMargins(4, 0, 4, 0)
+        self.integrate_button = self._dims_button(
+            "Integrate", self.data_original.dims, self.integrate, self._integrate_toggled
+        )
+        self.integrate_button.setToolTip(
+            "Average over these dimensions before fitting (as tot and DOS do)"
+        )
+        self.navigate_button = self._dims_button(
+            "Navigate", self.full_given.dims, self.nav_dims, self._navigate_toggled
+        )
+        self.navigate_button.setToolTip(
+            "Dimensions stepped through (as disp's primary_dim): the first two as a "
+            "map, the rest as sliders; at most two others are shown and fitted"
+        )
+        row.addWidget(self.integrate_button)
+        row.addWidget(self.navigate_button)
+        row.addStretch()
+        box.setVisible(self.data_original.ndim >= 2)
+        self.navigate_button.setVisible(self.full_given.ndim >= 3)
+        return box
+
+    def _dims_button(self, title, dims, checked, toggled):
+        """A button whose menu ticks dimensions; its text lists the ticked ones."""
+        button = QtWidgets.QToolButton()
+        button.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
+        button.setText(f"{title}: {', '.join(checked) or 'none'} ▾")
+        menu = QtWidgets.QMenu(button)
+        for dim in dims:
+            action = menu.addAction(dim)
+            action.setCheckable(True)
+            action.setChecked(dim in checked)
+            action.toggled.connect(lambda on, d=dim: toggled(d, on))
+        button.setMenu(menu)
+        return button
+
+    def _integrate_toggled(self, dim, on):
+        integrate = [
+            d for d in self.data_original.dims if d in self.integrate or d == dim
+        ]
+        if not on:
+            integrate.remove(dim)
+        if len(integrate) >= self.data_original.ndim:
+            return self._refuse("Nothing would be left to fit.")
+        primary = [d for d in self.nav_dims if d not in integrate] or None
+        self._relayout(primary, integrate)
+
+    def _navigate_toggled(self, dim, on):
+        primary = [d for d in self.nav_dims if d != dim] + ([dim] if on else [])
+        primary = [d for d in self.full_given.dims if d in primary]
+        if len(primary) >= self.full_given.ndim:
+            return self._refuse("Leave at least one dimension to fit along.")
+        self._relayout(primary, self.integrate)
+
+    def _relayout(self, primary_dim, integrate):
+        """Lay out the panel again for new Integrate/Navigate choices, keeping the model."""
+        state = self.get_state()
+        indep = state["indep"]
+        dims_left = [d for d in self.data_original.dims if d not in integrate]
+        if indep not in dims_left or (primary_dim and indep in primary_dim):
+            indep = None
+        QtCore.QTimer.singleShot(
+            0, lambda: self._redo_layout(state, indep, primary_dim, integrate)
+        )
+
+    def _redo_layout(self, state, indep, primary_dim, integrate):
+        # Not inside the old menu's signal: the old widgets are replaced
+        self._setup(indep, primary_dim, integrate)
+        steps = [
+            ("model", lambda: self._restore_model(state)),
+            ("method", lambda: self.method_combo.setCurrentText(state["method"])),
+            ("mode", lambda: self._set_mode(state["mode"])),
+        ]
+        qt_runtime.apply_state_steps(steps)
+        if not self.mode_buttons[self._mode()].isEnabled():
+            self._set_mode("Sequential")
+        self.status.setText(
+            f"Integrating {', '.join(self.integrate) or 'nothing'}; "
+            f"navigating {', '.join(self.nav_dims) or 'nothing'}."
         )
 
     def _build_navigator(self):
@@ -2625,6 +2720,8 @@ class _FitPanel(QtWidgets.QMainWindow):
             "indep": self.indep,
             "slice_index": self.slice_index,
             "nav_index": dict(self.nav_index),
+            "integrate": list(self.integrate),
+            "primary": list(self.nav_dims),
             "seq_dim": self.seq_combo.currentText(),
             "average": self.average_box.value(),
             "components": [[c["kind"], c["prefix"]] for c in self.components],
@@ -2657,6 +2754,11 @@ class _FitPanel(QtWidgets.QMainWindow):
         }
 
     def set_state(self, state):
+        integrate, primary = state.get("integrate"), state.get("primary")
+        if integrate is not None and (
+            integrate != self.integrate or primary != self.nav_dims
+        ):  # chosen in the panel: lay it out so first
+            self._setup(state["indep"], primary or None, integrate)
         if state["dims"] != list(self.data.dims):
             return
         steps = [
