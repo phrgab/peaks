@@ -911,3 +911,182 @@ def test_keyframe_grid(make_panel):
     other = make_panel(data)
     other.set_state(panel.get_state())
     assert other.code_text.toPlainText() == panel.code_text.toPlainText()
+
+
+def test_subtract_shirley_from_the_data(make_panel):
+    from PyQt6 import QtWidgets
+
+    from peaks.core.fitting.models import _shirley_bg
+
+    x = np.linspace(0, 5, 501)
+    data = xr.DataArray(xps(x), coords={"eV": x}, dims="eV")
+    panel = make_panel(data)
+    assert not panel.shirley_row.isHidden()  # fitting along eV
+    panel.shirley_check.setChecked(True)
+    np.testing.assert_allclose(panel.y, data.values - _shirley_bg(data.values))
+    panel._add_component("Gaussian", x=2.0, y=1.0)
+    panel._add_component("Gaussian", x=3.0, y=0.5)
+    panel._test_fit()
+    code = panel.code_text.toPlainText()
+    assert 'fit_result = data.bgs("Shirley").fit(model, params)' in code
+    result = run_code(panel, data)  # subtracts from the original data, as the panel
+    for name in ("p0_center", "p1_amplitude"):
+        assert float(result[name]) == pytest.approx(panel.params[name].value, rel=1e-6)
+
+    other = make_panel(data)
+    other.set_state(panel.get_state())
+    assert other.shirley_check.isChecked()
+    np.testing.assert_allclose(other.y, panel.y)
+
+    panel.shirley_check.setChecked(False)  # back to the data as given
+    np.testing.assert_allclose(panel.y, data.values)
+    assert ".bgs(" not in panel.code_text.toPlainText()
+
+    # If the subtraction fails, the box unticks and says why
+    panel.data_given = data.rename(eV="kinetic")
+    panel.shirley_check.setChecked(True)
+    assert not panel.shirley_check.isChecked()
+    toast = panel.findChild(QtWidgets.QLabel, "peaks_toast")
+    assert "Could not subtract a Shirley background" in toast.text()
+
+
+def test_subtract_shirley_2d_and_without_eV(make_panel):
+    data, _ = dispersion()
+    panel = make_panel(data)  # MDC fits (along theta_par): no Shirley option
+    assert panel.shirley_row.isHidden()
+    labels = [panel.indep_combo.itemText(i) for i in range(2)]
+    assert labels == ["eV (EDCs)", "theta_par (MDCs)"]
+
+    panel._set_indep("eV")  # EDC fits: offered
+    assert not panel.shirley_row.isHidden()
+    panel.shirley_check.setChecked(True)
+    subtracted = data.bgs("Shirley")
+    shown = panel.image_item.image  # the image keeps its axes: rows are eV
+    np.testing.assert_allclose(shown, subtracted.transpose("eV", "theta_par").values)
+    panel._add_component("Gaussian")
+    assert 'data.bgs("Shirley")' in panel.code_text.toPlainText()
+
+    panel._set_indep("theta_par")  # back to MDCs: unticked, the data as given
+    assert panel.shirley_row.isHidden() and not panel.shirley_check.isChecked()
+    np.testing.assert_allclose(panel.data.values, data.values)
+    assert ".bgs(" not in panel.code_text.toPlainText()
+
+    other = make_panel(data.rename(eV="kz"))  # any 2D data: just the axis names
+    assert other.shirley_row.isHidden()
+    assert [other.indep_combo.itemText(i) for i in range(2)] == ["kz", "theta_par"]
+
+    panel.average_box.setValue(5)  # its width in the data's units
+    step = abs(float(data.eV[1] - data.eV[0]))
+    width = fit_panel._fmt_close(5 * step, step / 20)
+    assert panel.average_box.suffix() == f" slices ({width} eV)"
+
+
+def test_shirley_end_points(make_panel):
+    from peaks.core.fitting.models import _shirley_bg
+
+    x = np.linspace(0, 5, 501)
+    data = xr.DataArray(
+        xps(x) + np.random.default_rng(0).normal(0, 0.01, x.size),
+        coords={"eV": x},
+        dims="eV",
+    )
+    panel = make_panel(data)
+    panel.shirley_check.setChecked(True)
+    panel.shirley_ends.setValue(10)
+    np.testing.assert_allclose(
+        panel.y, data.values - _shirley_bg(data.values, num_avg=10)
+    )
+    panel._add_component("Gaussian", x=2.0, y=1.0)
+    assert 'data.bgs("Shirley", num_avg=10).fit(' in panel.code_text.toPlainText()
+    other = make_panel(data)
+    other.set_state(panel.get_state())
+    assert other.shirley_ends.value() == 10
+    np.testing.assert_allclose(other.y, panel.y)
+
+
+def test_shirley_subtraction_between_the_cursors(make_panel):
+    from peaks.core.fitting.models import _shirley_bg
+
+    x = np.linspace(0, 5, 501)
+    data = xr.DataArray(xps(x), coords={"eV": x}, dims="eV")
+    panel = make_panel(data)
+    panel.range_region.setRegion((1.0, 4.0))
+    panel.shirley_check.setChecked(True)
+    inside = (x > 0.995) & (x < 4.005)
+    expected = data.values[inside] - _shirley_bg(data.values[inside])
+    np.testing.assert_allclose(panel.y[inside], expected)
+    # Outside the cursors it continues at the background's end values
+    np.testing.assert_allclose(
+        panel.y[x < 0.99], data.values[x < 0.99] - (data.values[inside][0] - expected[0])
+    )
+
+    panel._add_component("Gaussian", x=2.0, y=0.8)
+    panel._add_component("Gaussian", x=3.0, y=0.4)
+    panel._test_fit()
+    code = panel.code_text.toPlainText()
+    assert '.sel({"eV": slice(0.995, 4.005)}).bgs("Shirley").fit(' in code  # crop first
+    result = run_code(panel, data)
+    for name in ("p0_center", "p1_amplitude"):
+        assert float(result[name]) == pytest.approx(panel.params[name].value, rel=1e-6)
+
+    # Moving the cursors recomputes it when they are released
+    panel.range_region.setRegion((1.5, 3.5))
+    panel.range_region.sigRegionChangeFinished.emit(panel.range_region)
+    inside = (x > 1.495) & (x < 3.505)
+    np.testing.assert_allclose(
+        panel.y[inside], data.values[inside] - _shirley_bg(data.values[inside])
+    )
+    other = make_panel(data)  # a re-run: over the restored cursors
+    other.set_state(panel.get_state())
+    np.testing.assert_allclose(other.y, panel.y)
+
+
+def test_average_neighbouring_slices_for_the_curve(make_panel):
+    data, _ = dispersion()
+    rng = np.random.default_rng(0)
+    data = data + rng.normal(0, 0.05, data.shape)
+    panel = make_panel(data)
+    panel._restore_slice(10)
+    panel._add_component("Gaussian")
+    code = panel.code_text.toPlainText()
+    assert not panel.average_band.isVisible()
+
+    panel.average_box.setValue(5)  # slices 8 to 12
+    np.testing.assert_allclose(panel.y, data.isel(eV=slice(8, 13)).mean("eV").values)
+    assert panel.average_band.isVisible()
+    lo, hi = panel.average_band.getRegion()
+    eV = data.eV.values
+    step = abs(eV[1] - eV[0])
+    assert (lo, hi) == pytest.approx((eV[12] - step / 2, eV[8] + step / 2))
+    assert panel.code_text.toPlainText() == code  # the full fit is unchanged
+
+    panel._restore_slice(0)  # cut at the edge of the data
+    np.testing.assert_allclose(panel.y, data.isel(eV=slice(0, 3)).mean("eV").values)
+
+    other = make_panel(data)
+    other.set_state(panel.get_state())
+    assert other.average_box.value() == 5
+    np.testing.assert_allclose(other.y, panel.y)
+
+
+def test_switching_fit_direction_keeps_the_image(make_panel):
+    data, centres = dispersion()
+    panel = make_panel(data)  # MDCs: theta_par along the image's x, line horizontal
+    image = panel.image_item.image.copy()
+    assert panel.slice_line.angle == 0
+    panel.crop.setPos((-5, -0.3), finish=False)
+    panel.crop.setSize((10, 0.2))
+    panel._set_indep("eV")  # EDCs
+    np.testing.assert_array_equal(panel.image_item.image, image)  # not flipped
+    assert panel.slice_line.angle == 90  # the line turns: vertical, at a theta_par
+    assert panel.slice_line.maxRange == pytest.approx((-5, 5))
+    # The crop's extents are now along eV and across theta_par
+    assert np.ravel(panel._crop_bounds()) == pytest.approx([-0.3, -0.1, -5, 5])
+    assert panel.range_region.getRegion() == pytest.approx((-0.3, -0.1))
+    panel.range_region.setRegion((-0.25, -0.15))  # the range moves the box's eV sides
+    (x0, y0), (w, h) = panel.crop.pos(), panel.crop.size()
+    assert (y0, y0 + h, x0, x0 + w) == pytest.approx((-0.25, -0.15, -5, 5))
+    panel._add_component("Gaussian")
+    code = panel.code_text.toPlainText()
+    assert 'independent_var="eV"' in code and '"theta_par": slice(' in code
+    run_code(panel, data)

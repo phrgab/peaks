@@ -186,7 +186,10 @@ def fit_panel(data, independent_var=None, models=None, backend=None):
     backgrounds (including an active Shirley background, which is made by the peaks
     and fitted with them; see `ActiveShirleyModel`), steps and edges, and custom
     models (lmfit Models and functions ``f(x, ...)`` defined in the notebook, or
-    passed as ``models``). Clicking the button adds the current component again, and
+    passed as ``models``). Alternatively, tick "− Shirley background" to subtract a
+    Shirley background computed from the data (`bgs`) before fitting, which needs no
+    peaks but is biased where peak tails reach the ends of the range. Clicking the
+    button adds the current component again, and
     double-clicking the plot adds it at the cursor. Drag a peak's round handle to set its centre and
     height and its bar handle to set its width; drag the lines of constant and Fermi
     components and the end handles of linear ones. Drag the edges of the shaded
@@ -201,7 +204,13 @@ def fit_panel(data, independent_var=None, models=None, backend=None):
     of the dashed box on the image, or choose *Polygon* to draw a region that
     follows a dispersing feature: each slice is then fitted over its row of the
     polygon (the code masks with `mask_data` and sets the model's
-    ``nan_policy = "omit"``); the red line stays within the crop. In the **Fit all**
+    ``nan_policy = "omit"``); the red line stays within the crop. **Average**
+    averages neighbouring slices (shaded band) for the curve shown and the test fit,
+    e.g. to set up keyframes on noisy data; the full fit still fits each slice.
+    **Fit along** chooses the direction of the fitted curves (with an ``eV`` axis:
+    MDCs or EDCs). When fitting along ``eV``, "− Shirley background" subtracts a
+    Shirley background computed between the cursors (**Ends** sets the points
+    averaged at each end). In the **Fit all**
     tab (its label shows the mode), the highlighted mode sets how the slices are
     fitted: *Sequential* starts at the red line and works outwards, each slice
     starting from its neighbour's fit; *Independent* starts every slice from the
@@ -407,7 +416,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.explicit_models = custom_models or {}
         self.custom = {}  # label -> (constructor, names it needs)
         self.kind = "Gaussian"  # what Add and a double-click add
-        self.data = data.compute().pint.dequantify()
+        self.data_given = data.compute()  # as given (e.g. with units)
+        self.data = self.data_given.pint.dequantify()  # what is shown and fitted
         self.data_name = data_name
         self.indep = independent_var or self.data.dims[-1]
         self.components = []  # dicts: kind, prefix, model, items
@@ -420,6 +430,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.updating = False  # set while plot items are moved by code
         self.fermi_line = None
         self.colorbar = None
+        self.image_item = None  # the 2D image, built once
         self.fit_all = None  # result of the last Fit all
         self.overlay = []  # Fit all markers on the image
         self.keyframes = {}  # slice index -> {parameter: value}
@@ -497,7 +508,29 @@ class _FitPanel(QtWidgets.QMainWindow):
         )
         hint.setWordWrap(True)
         hint.setStyleSheet("color: grey;")
-        comp_layout.addWidget(hint, 3, 0, 1, 3)
+        # Shown when fitting along eV (a Shirley background is along energy)
+        self.shirley_row = QtWidgets.QWidget()
+        shirley_layout = QtWidgets.QHBoxLayout(self.shirley_row)
+        shirley_layout.setContentsMargins(0, 0, 0, 0)
+        self.shirley_check = QtWidgets.QCheckBox("− Shirley background (from the data)")
+        self.shirley_check.setToolTip(
+            "Subtract a Shirley background computed from the data between the "
+            "cursors before fitting (`.bgs('Shirley')`; for 2D data, one background "
+            "from the summed data). The alternative is the Shirley component, "
+            "fitted with the peaks."
+        )
+        shirley_layout.addWidget(self.shirley_check)
+        shirley_layout.addWidget(QtWidgets.QLabel("Ends:"))
+        self.shirley_ends = QtWidgets.QSpinBox(minimum=1, maximum=100)
+        self.shirley_ends.setSuffix(" points")
+        self.shirley_ends.setToolTip(
+            "Points averaged at each end of the range for the background's end "
+            "values (`bgs`'s num_avg)"
+        )
+        shirley_layout.addWidget(self.shirley_ends)
+        shirley_layout.addStretch()
+        comp_layout.addWidget(self.shirley_row, 3, 0, 1, 3)
+        comp_layout.addWidget(hint, 4, 0, 1, 3)
         model_page = QtWidgets.QWidget()
         model_layout = QtWidgets.QVBoxLayout(model_page)
         model_layout.setContentsMargins(4, 4, 4, 4)
@@ -565,8 +598,11 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.status.setWordWrap(True)
         controls.addWidget(self.status)
 
-        self.indep_combo.currentTextChanged.connect(self._set_indep)
+        self.indep_combo.currentIndexChanged.connect(
+            lambda i: self._set_indep(self.indep_combo.itemData(i))
+        )
         self.reset_crop_button.clicked.connect(self._reset_crop)
+        self.average_box.valueChanged.connect(lambda _: self._update_slice())
         self.crop_combo.currentTextChanged.connect(self._crop_mode_changed)
         self.mode_group.buttonToggled.connect(
             lambda button, checked: checked and self._mode_changed()
@@ -584,6 +620,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.remove_button.clicked.connect(self._remove_component)
         self.fermi_check.toggled.connect(self._rebuild_model)
         self.conv_check.toggled.connect(self._rebuild_model)
+        self.shirley_check.toggled.connect(self._subtract_shirley)
+        self.shirley_ends.valueChanged.connect(self._crop_finished)
         self.table.itemChanged.connect(self._table_edited)
         self.table.currentCellChanged.connect(
             lambda row, *_: self._set_expr_target(
@@ -611,10 +649,26 @@ class _FitPanel(QtWidgets.QMainWindow):
         row.setContentsMargins(4, 2, 4, 2)
         row.addWidget(QtWidgets.QLabel("Fit along:"))
         self.indep_combo = QtWidgets.QComboBox()
-        self.indep_combo.addItems(self.data.dims)
+        for dim in self.data.dims:  # with eV, fitting along it fits EDCs, else MDCs
+            kind = (
+                ""
+                if "eV" not in self.data.dims
+                else (" (EDCs)" if dim == "eV" else " (MDCs)")
+            )
+            self.indep_combo.addItem(dim + kind, dim)
         row.addWidget(self.indep_combo)
         self.slice_label = QtWidgets.QLabel()
-        row.addWidget(self.slice_label, stretch=1)
+        row.addWidget(self.slice_label)
+        row.addWidget(QtWidgets.QLabel("Average:"))
+        self.average_box = QtWidgets.QSpinBox(minimum=1, maximum=99, singleStep=2)
+        self.average_box.setSuffix(" slices")
+        self.average_box.setToolTip(
+            "Average this many neighbouring slices (centred on the red line) for the "
+            "curve shown and the test fit, e.g. to set keyframes on noisy data. The "
+            "full fit still fits each slice."
+        )
+        row.addWidget(self.average_box)
+        row.addStretch()
         row.addWidget(QtWidgets.QLabel("Crop:"))
         self.crop_combo = QtWidgets.QComboBox()
         self.crop_combo.addItems(CROP_HINTS)
@@ -697,88 +751,116 @@ class _FitPanel(QtWidgets.QMainWindow):
         layout.addStretch()
         return page
 
+    def _build_image(self):
+        """The image with its colour bar, crop box and polygon, in fixed axes."""
+        self.img_x, self.img_y = self.indep, self.other
+        x, y = self.data[self.img_x].values, self.data[self.img_y].values
+        self.image_plot = image_plot = self.image_view.addPlot(row=1, col=0)
+        image_plot.setLabels(bottom=self.img_x, left=self.img_y)
+        image = pg.ImageItem(self._image_values(), axisOrder="row-major")
+        dx = (x[-1] - x[0]) / max(len(x) - 1, 1) or 1
+        dy = (y[-1] - y[0]) / max(len(y) - 1, 1) or 1
+        image.setTransform(
+            pg.QtGui.QTransform(dx, 0, 0, 0, dy, 0, x[0] - dx / 2, y[0] - dy / 2, 1)
+        )
+        image_plot.addItem(image)
+        self.image_item = image
+        # Colour bar as in the display panels: right-click for colour maps, drag
+        # the ends to set the range
+        lo, hi = (float(f(self.data.values)) for f in (np.nanmin, np.nanmax))
+        span = abs(hi - lo)
+        self.colorbar = pg.ColorBarItem(
+            colorMap=pg.colormap.get("Greys", source="matplotlib"),
+            colorMapMenu=True,
+            interactive=True,
+            orientation="h",
+            limits=(lo, hi),
+            values=(lo, hi),
+            rounding=min(span / 2000, 1) if span > 0 else 1e-9,
+        )
+        self.colorbar.setImageItem(image)
+        self.image_view.addItem(self.colorbar, row=0, col=0)
+        self.crop = pg.RectROI(
+            (min(x), min(y)),
+            (np.ptp(x), np.ptp(y)),
+            pen=pg.mkPen(CROP_COLOUR, width=1.5, style=QtCore.Qt.PenStyle.DashLine),
+            maxBounds=QtCore.QRectF(min(x), min(y), np.ptp(x), np.ptp(y)),
+            removable=False,
+        )
+        # Resized by its corners and edges, not moved by dragging inside it
+        self.crop.translatable = False
+        for corner in ([0, 0], [1, 0], [0, 1]):
+            self.crop.addScaleHandle(corner, [1 - corner[0], 1 - corner[1]])
+        for edge, centre in (
+            ([0.5, 0], [0.5, 1]),
+            ([0.5, 1], [0.5, 0]),
+            ([0, 0.5], [1, 0.5]),
+            ([1, 0.5], [0, 0.5]),
+        ):
+            self.crop.addScaleHandle(edge, centre)
+        image_plot.addItem(self.crop)
+        self.crop.sigRegionChanged.connect(self._crop_changed)
+        self.crop.sigRegionChangeFinished.connect(self._crop_finished)
+        self.polygon = _EdgePolygonROI(self._box_corners())
+        image_plot.addItem(self.polygon)
+        self.polygon.sigRegionChangeFinished.connect(self._polygon_changed)
+        self.poly_mask = None
+
+    def _image_values(self):
+        return self.data.transpose(self.img_y, self.img_x).values
+
+    def _along_x(self):
+        """Whether the fitted curves run along the image's x axis."""
+        return self.indep == self.img_x
+
+    def _on_image(self, along, across):
+        """Image ``(x, y)`` of points given along and across the fitted curves."""
+        return (along, across) if self._along_x() else (across, along)
+
     def _set_indep(self, indep):
         """(Re)build the plots for fitting along ``indep``."""
         self.indep = indep
-        if self.indep_combo.currentText() != indep:
-            self.indep_combo.setCurrentText(indep)  # re-enters via the signal
-            return
-        # Keep the colour map and range when the plots are rebuilt
-        colour = (
-            qt_runtime.colour_state(self.colorbar) if self.colorbar is not None else None
-        )
-        for view in (self.image_view, self.curve_view, self.resid_view):
+        if self.indep_combo.currentData() != indep:
+            self.indep_combo.setCurrentIndex(self.indep_combo.findData(indep))
+            return  # re-entered via the signal
+        self._update_shirley_option()  # before the plots are made from the data
+        if self.data.ndim == 2 and self.image_item is not None:
+            self._clear_fit_all()  # drawn for the old direction
+            for item in self.keyframe_items:
+                self.image_plot.removeItem(item)
+            self.keyframe_items = []
+            for item in (self.slice_line, self.average_band):
+                self.image_plot.removeItem(item)
+        for view in (self.curve_view, self.resid_view):
             view.clear()
         self.x = self.data[indep].values
         if self.data.ndim == 2:
             self.other = next(d for d in self.data.dims if d != indep)
+            if self.image_item is None:
+                self._build_image()  # once: the image keeps its axes
             y = self.data[self.other].values
-            self.image_plot = image_plot = self.image_view.addPlot(row=1, col=0)
-            image_plot.setLabels(bottom=indep, left=self.other)
-            image = pg.ImageItem(
-                self.data.transpose(self.other, indep).values, axisOrder="row-major"
-            )
-            dx = (self.x[-1] - self.x[0]) / max(len(self.x) - 1, 1) or 1
-            dy = (y[-1] - y[0]) / max(len(y) - 1, 1) or 1
-            image.setTransform(
-                pg.QtGui.QTransform(
-                    dx, 0, 0, 0, dy, 0, self.x[0] - dx / 2, y[0] - dy / 2, 1
-                )
-            )
-            image_plot.addItem(image)
-            # Colour bar as in the display panels: right-click for colour maps, drag
-            # the ends to set the range
-            lo, hi = (float(f(self.data.values)) for f in (np.nanmin, np.nanmax))
-            span = abs(hi - lo)
-            self.colorbar = pg.ColorBarItem(
-                colorMap=pg.colormap.get("Greys", source="matplotlib"),
-                colorMapMenu=True,
-                interactive=True,
-                orientation="h",
-                limits=(lo, hi),
-                values=(lo, hi),
-                rounding=min(span / 2000, 1) if span > 0 else 1e-9,
-            )
-            self.colorbar.setImageItem(image)
-            self.image_view.addItem(self.colorbar, row=0, col=0)
-            if colour is not None:
-                qt_runtime.set_colour_state(self.colorbar, colour)
             self.slice_index = min(self.slice_index, len(y) - 1)
+            # The red line runs across the fitted curves: along the image's x or y
+            along_x = self._along_x()
             self.slice_line = pg.InfiniteLine(
                 y[self.slice_index],
-                angle=0,
+                angle=0 if along_x else 90,
                 movable=True,
                 pen=pg.mkPen("r", width=2),
                 label="",
                 labelOpts=dict(position=0.05, color="r", anchors=[(0, 1), (0, 1)]),
             )
             self.slice_line.setBounds((min(y), max(y)))
-            image_plot.addItem(self.slice_line)
+            self.image_plot.addItem(self.slice_line)
             self.slice_line.sigPositionChanged.connect(self._slice_moved)
-            self.crop = pg.RectROI(
-                (min(self.x), min(y)),
-                (np.ptp(self.x), np.ptp(y)),
-                pen=pg.mkPen(CROP_COLOUR, width=1.5, style=QtCore.Qt.PenStyle.DashLine),
-                maxBounds=QtCore.QRectF(min(self.x), min(y), np.ptp(self.x), np.ptp(y)),
-                removable=False,
+            # The slices averaged for the curve shown (see the Average box)
+            self.average_band = pg.LinearRegionItem(
+                orientation="horizontal" if along_x else "vertical",
+                movable=False,
+                brush=(255, 0, 0, 40),
             )
-            # Resized by its corners and edges, not moved by dragging inside it
-            self.crop.translatable = False
-            for corner in ([0, 0], [1, 0], [0, 1]):
-                self.crop.addScaleHandle(corner, [1 - corner[0], 1 - corner[1]])
-            for edge, centre in (
-                ([0.5, 0], [0.5, 1]),
-                ([0.5, 1], [0.5, 0]),
-                ([0, 0.5], [1, 0.5]),
-                ([1, 0.5], [0, 0.5]),
-            ):
-                self.crop.addScaleHandle(edge, centre)
-            image_plot.addItem(self.crop)
-            self.crop.sigRegionChanged.connect(self._crop_changed)
-            self.polygon = _EdgePolygonROI(self._box_corners())
-            image_plot.addItem(self.polygon)
-            self.polygon.sigRegionChangeFinished.connect(self._polygon_changed)
-            self.poly_mask = None
+            self.average_band.setZValue(5)
+            self.image_plot.addItem(self.average_band, ignoreBounds=True)
             self.slice_line.label.setFormat(SLICE_ROLES[self._mode()])
         self.dc_plot = self.curve_view.addPlot()
         self.dc_plot.setLabels(bottom=indep)
@@ -793,6 +875,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.range_region.setZValue(-10)
         self.dc_plot.addItem(self.range_region)
         self.range_region.sigRegionChanged.connect(self._range_changed)
+        self.range_region.sigRegionChangeFinished.connect(self._crop_finished)
         self.fit_all_curve = self.dc_plot.plot(pen=pg.mkPen((0, 200, 0), width=1.5))
         self.resid_plot = self.resid_view.addPlot()
         self.resid_plot.setXLink(self.dc_plot)
@@ -830,10 +913,28 @@ class _FitPanel(QtWidgets.QMainWindow):
 
     def _update_slice(self):
         if self.data.ndim == 2:
-            self.y = self.data.isel({self.other: self.slice_index}).values
-            value = self.data[self.other].values[self.slice_index]
             coord = self.data[self.other].values
+            i0, i1 = self._averaged_slices()
+            self.y = (
+                self.data.isel({self.other: slice(i0, i1)})
+                .mean(self.other, skipna=True)
+                .transpose(self.indep)
+                .values
+            )
             step = abs(coord[1] - coord[0]) if len(coord) > 1 else 1
+            self.average_band.setVisible(i1 - i0 > 1)
+            n = self.average_box.value()
+            width = _fmt_close(n * step, step / 20)  # short, to a twentieth of a slice
+            self.average_box.setSuffix(
+                f" slices ({width} {self.other})" if n > 1 else " slice"
+            )
+            self.average_band.setRegion(
+                (
+                    min(coord[i0], coord[i1 - 1]) - step / 2,
+                    max(coord[i0], coord[i1 - 1]) + step / 2,
+                )
+            )
+            value = coord[self.slice_index]
             self.slice_label.setText(f"{self.other} = {_fmt_close(value, step / 4)}")
             self.updating = True
             self.slice_line.setValue(value)
@@ -851,10 +952,23 @@ class _FitPanel(QtWidgets.QMainWindow):
         self._show_fit_all_slice()
         self._refresh()
 
+    def _averaged_slices(self):
+        """``(first, end)`` indices of the slices averaged around the red line."""
+        half = self.average_box.value() // 2
+        n = self.data.sizes[self.other]
+        return max(self.slice_index - half, 0), min(self.slice_index + half + 1, n)
+
     def _crop_bounds(self):
-        """``((x0, x1), (y0, y1))`` of the crop box (2D data)."""
+        """``((along0, along1), (across0, across1))``: the crop box (2D data), along
+        and across the fitted curves."""
         (x0, y0), (w, h) = self.crop.pos(), self.crop.size()
-        return (x0, x0 + w), (y0, y0 + h)
+        return self._on_image((x0, x0 + w), (y0, y0 + h))
+
+    def _set_crop(self, along, across, finish=True):
+        """Set the crop box from its extents along and across the fitted curves."""
+        (x0, x1), (y0, y1) = self._on_image(along, across)
+        self.crop.setPos((x0, y0), finish=False)
+        self.crop.setSize((x1 - x0, y1 - y0), finish=finish)
 
     def _crop_changed(self):
         """Crop box moved: follow with the fit range and keep the slice inside it."""
@@ -883,17 +997,17 @@ class _FitPanel(QtWidgets.QMainWindow):
         if self.updating:
             return
         if self.data.ndim == 2:
-            (lo, hi), (y0, y1) = self.range_region.getRegion(), self._crop_bounds()[1]
             self.updating = True
-            self.crop.setPos((lo, y0), finish=False)
-            self.crop.setSize((hi - lo, y1 - y0), finish=False)
+            self._set_crop(
+                self.range_region.getRegion(), self._crop_bounds()[1], finish=False
+            )
             self.updating = False
         self._refresh()
 
     def _reset_crop(self):
-        y = self.data[self.other].values
-        self.crop.setPos((min(self.x), min(y)), finish=False)
-        self.crop.setSize((np.ptp(self.x), np.ptp(y)))
+        x, y = self.data[self.img_x].values, self.data[self.img_y].values
+        self.crop.setPos((min(x), min(y)), finish=False)
+        self.crop.setSize((np.ptp(x), np.ptp(y)))
         self._set_polygon(self._box_corners())
         self._polygon_changed()
 
@@ -901,8 +1015,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         return self.crop_combo.currentText() if self.data.ndim == 2 else "Box"
 
     def _box_corners(self):
-        (x0, x1), (y0, y1) = self._crop_bounds()
-        return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+        (x0, y0), (w, h) = self.crop.pos(), self.crop.size()
+        return [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]
 
     def _crop_mode_changed(self):
         """Show the box or the polygon; the polygon starts from the box."""
@@ -936,8 +1050,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         ]
         roi = {}
         for dim, values in (
-            (self.indep, [p.x() for p in points]),
-            (self.other, [p.y() for p in points]),
+            (self.img_x, [p.x() for p in points]),
+            (self.img_y, [p.y() for p in points]),
         ):
             step = np.min(np.abs(np.diff(self.data[dim].values)))
             roi[dim] = [_fmt_close(v, step / 100) for v in values]
@@ -956,7 +1070,10 @@ class _FitPanel(QtWidgets.QMainWindow):
         if self._crop_mode() == "Polygon" and ys:
             # The red line spans the polygon, from its lowest corner to its highest
             self._keep_slice_in(min(ys), max(ys))
-            self._update_slice()
+            if self.shirley_check.isChecked():  # the background of the new crop
+                self._subtract_shirley()
+            else:
+                self._update_slice()
         else:
             self._refresh()
 
@@ -1045,7 +1162,8 @@ class _FitPanel(QtWidgets.QMainWindow):
             return
         pen = pg.mkPen(**KEYFRAME_PEN, style=QtCore.Qt.PenStyle.DashLine)
         for i in order:
-            line = pg.InfiniteLine(coord[i], angle=0, movable=False, pen=pen)
+            angle = 0 if self._along_x() else 90
+            line = pg.InfiniteLine(coord[i], angle=angle, movable=False, pen=pen)
             self.image_plot.addItem(line, ignoreBounds=True)
             self.keyframe_items.append(line)
         tracks = self._keyframe_tracks()
@@ -1055,8 +1173,7 @@ class _FitPanel(QtWidgets.QMainWindow):
                 continue
             track = tracks[name]
             curve = pg.PlotCurveItem(
-                track,
-                coord,
+                *self._on_image(track, coord),
                 pen=pg.mkPen(
                     COLOURS[n % len(COLOURS)], width=2, style=QtCore.Qt.PenStyle.DotLine
                 ),
@@ -1917,16 +2034,11 @@ class _FitPanel(QtWidgets.QMainWindow):
                 f"roi = {{{roi}}}",
                 'model.nan_policy = "omit"  # the ROI leaves NaNs outside the polygon',
             ]
-            data = f"{self.data_name}.mask_data(roi, return_integrated=False)"
             rows = np.flatnonzero(self.poly_mask.any(axis=1))
-        else:
-            sels = [self._sel_text(self.indep, *self.range_region.getRegion())]
-            if self.data.ndim == 2:
-                sels.append(self._sel_text(self.other, *self._crop_bounds()[1]))
-                y0, y1 = self._crop_bounds()[1]
-                rows = np.flatnonzero((coord >= y0) & (coord <= y1))
-            sels = [text for text in sels if text]
-            data = self.data_name + (f".sel({{{', '.join(sels)}}})" if sels else "")
+        elif self.data.ndim == 2:
+            y0, y1 = self._crop_bounds()[1]
+            rows = np.flatnonzero((coord >= y0) & (coord <= y1))
+        data = self.data_name + self._crop()[0] + self._shirley_code()
         method = self.method_combo.currentText()
         m = "" if method == METHODS[0] else f', method="{method}"'
         if self.data.ndim == 1:
@@ -1962,8 +2074,83 @@ class _FitPanel(QtWidgets.QMainWindow):
         start = _fmt_close(coord[self.slice_index], step / 4)
         return lines + [call + f', sequential_start={{"{self.other}": {start}}}{m})']
 
-    def _sel_text(self, dim, lo, hi):
-        """``.sel`` entry selecting exactly the co-ordinates of ``dim`` in [lo, hi]."""
+    def _update_shirley_option(self):
+        """Offer the Shirley subtraction only when fitting along eV."""
+        along_eV = self.indep == "eV"
+        self.shirley_row.setVisible(along_eV)
+        if not along_eV and self.shirley_check.isChecked():
+            self.shirley_check.blockSignals(True)
+            self.shirley_check.setChecked(False)
+            self.shirley_check.blockSignals(False)
+            self.data = self.data_given.pint.dequantify()  # as given again
+
+    def _shirley_code(self):
+        if not self.shirley_check.isChecked():
+            return ""
+        ends = self.shirley_ends.value()
+        return f'.bgs("Shirley", num_avg={ends})' if ends > 1 else '.bgs("Shirley")'
+
+    def _crop(self):
+        """The crop: ``(code, crop)``, its code and a function applying it to data.
+
+        Both use the same (rounded) numbers, so the panel crops as the code does.
+        """
+        if self._crop_mode() == "Polygon":
+            roi = {d: [float(v) for v in vs] for d, vs in self._roi().items()}
+            return (
+                ".mask_data(roi, return_integrated=False)",
+                lambda data: data.mask_data(roi, return_integrated=False),
+            )
+        bounds = [(self.indep, self.range_region.getRegion())]
+        if self.data.ndim == 2:
+            bounds.append((self.other, self._crop_bounds()[1]))
+        sels = {d: self._sel_bounds(d, *b) for d, b in bounds}
+        sels = {d: b for d, b in sels.items() if b is not None}
+        if not sels:
+            return "", lambda data: data
+        code = ", ".join(f'"{d}": slice({lo}, {hi})' for d, (lo, hi) in sels.items())
+
+        def number(text):
+            return None if text == "None" else float(text)
+
+        selection = {d: slice(number(lo), number(hi)) for d, (lo, hi) in sels.items()}
+        return f".sel({{{code}}})", lambda data: data.sel(selection)
+
+    def _subtract_shirley(self, checked=None):
+        """Show (and fit) the data less a Shirley background between the cursors.
+
+        The background is that of the crop, as in the generated code; outside the
+        crop (not fitted) it continues at its end values.
+        """
+        data = self.data_given.pint.dequantify()
+        if self.shirley_check.isChecked():
+            try:
+                cropped = self._crop()[1](self.data_given)
+                subtracted = cropped.bgs("Shirley", num_avg=self.shirley_ends.value())
+                background = (cropped - subtracted).pint.dequantify()
+            except Exception as e:  # e.g. the background does not converge
+                self.shirley_check.blockSignals(True)
+                self.shirley_check.setChecked(False)
+                self.shirley_check.blockSignals(False)
+                self._refuse(f"Could not subtract a Shirley background: {e}")
+            else:
+                others = [d for d in background.dims if d != "eV"]
+                background = background.mean(others) if others else background
+                background = background.dropna("eV").sortby("eV")
+                data = data - background.reindex(eV=data["eV"], method="nearest")
+        self.data = data.transpose(*self.data_given.dims)
+        if self.data.ndim == 2:
+            self.image_item.setImage(self._image_values(), autoLevels=False)
+            self._clear_fit_all()
+        self._update_slice()
+
+    def _crop_finished(self, *_):
+        """Cursors or crop released: a Shirley background follows them."""
+        if self.shirley_check.isChecked():
+            self._subtract_shirley()
+
+    def _sel_bounds(self, dim, lo, hi):
+        """``.sel`` slice bounds (as text) selecting exactly ``dim`` in [lo, hi]."""
         coord = self.data[dim].values
         inside = (coord >= lo) & (coord <= hi)
         if inside.all() or not inside.any():
@@ -1977,7 +2164,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         upper = _fmt_close((b + above[0]) / 2, step / 4) if len(above) else "None"
         if coord[0] > coord[-1]:
             lower, upper = upper, lower
-        return f'"{dim}": slice({lower}, {upper})'
+        return lower, upper
 
     # ##############################
     # Fit all slices
@@ -1986,7 +2173,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         """Run the generated code, so the result matches what the user will paste."""
         if self.model is None:
             return
-        namespace = {self.data_name: self.data}
+        namespace = {self.data_name: self.data_given}  # the code subtracts any Shirley
         try:
             exec(self._code(), namespace)
         except Exception as e:
@@ -2006,7 +2193,10 @@ class _FitPanel(QtWidgets.QMainWindow):
                 x, y = self.fit_all[name].values, self.fit_all[self.other].values
                 ok = np.isfinite(x)
                 item = pg.ScatterPlotItem(
-                    x[ok], y[ok], size=5, pen=None, brush=COLOURS[i % len(COLOURS)]
+                    *self._on_image(x[ok], y[ok]),
+                    size=5,
+                    pen=None,
+                    brush=COLOURS[i % len(COLOURS)],
                 )
                 self.image_plot.addItem(item, ignoreBounds=True)  # keep the zoom
                 self.overlay.append(item)
@@ -2051,6 +2241,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             "dims": list(self.data.dims),
             "indep": self.indep,
             "slice_index": self.slice_index,
+            "average": self.average_box.value(),
             "components": [[c["kind"], c["prefix"]] for c in self.components],
             "fermi": self.fermi_check.isChecked(),
             "conv": self.conv_check.isChecked(),
@@ -2069,6 +2260,8 @@ class _FitPanel(QtWidgets.QMainWindow):
             ),
             "crop_mode": self._crop_mode(),
             "method": self.method_combo.currentText(),
+            "subtract_shirley": self.shirley_check.isChecked(),
+            "shirley_ends": self.shirley_ends.value(),
             "plot_sizes": self.plot_splitter.sizes(),
             "keyframes": [[int(i), dict(v)] for i, v in self.keyframes.items()],
             "polygon": (
@@ -2083,6 +2276,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             return
         steps = [
             ("independent variable", lambda: self._set_indep(state["indep"])),
+            ("average", lambda: self.average_box.setValue(state["average"])),
             ("slice", lambda: self._restore_slice(state["slice_index"])),
             ("mode", lambda: self._set_mode(state["mode"])),
             ("colour", lambda: self._restore_colour(state.get("colour"))),
@@ -2093,6 +2287,13 @@ class _FitPanel(QtWidgets.QMainWindow):
             ("range", lambda: self.range_region.setRegion(state["range"])),
             ("model", lambda: self._restore_model(state)),
             ("keyframes", lambda: self._restore_keyframes(state)),
+            (  # last: computed over the restored range
+                "Shirley subtraction",
+                lambda: (
+                    self.shirley_ends.setValue(state["shirley_ends"]),
+                    self.shirley_check.setChecked(state["subtract_shirley"]),
+                ),
+            ),
         ]
         qt_runtime.apply_state_steps(steps)
 
@@ -2102,9 +2303,7 @@ class _FitPanel(QtWidgets.QMainWindow):
 
     def _restore_crop(self, crop):
         if crop is not None:
-            (x0, x1), (y0, y1) = crop
-            self.crop.setPos((x0, y0), finish=False)
-            self.crop.setSize((x1 - x0, y1 - y0))
+            self._set_crop(*crop)
 
     def _restore_polygon(self, state):
         if state["polygon"] is not None:
