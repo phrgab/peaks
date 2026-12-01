@@ -1173,7 +1173,8 @@ def test_spatial_map_integrated(make_panel):
         panel._test_fit()
         assert panel.params["p0_center"].value == pytest.approx(centres[2, 4], abs=1e-4)
         assert (  # across the map, along x2 from the chosen position
-            'independent_var="eV", sequential_dim="x2", sequential_start={"x2": 4})'
+            'independent_var="eV", sequential_dim=("x1", "x2"), '
+            'sequential_start={"x1": 2, "x2": 4})'
         ) in panel.code_text.toPlainText()
         panel._set_mode("Independent")
         assert panel.side_tabs.tabText(panel.fit_tab) == "Fit all: Independent"
@@ -1226,9 +1227,13 @@ def test_3d_data_with_a_slider(make_panel):
     panel._add_component("Constant")
     panel._add_component("Gaussian")
     panel._test_fit()
-    assert (  # along the image's slice axis, at every eV
-        'sequential_dim="ky", sequential_start={"ky": -1})'
+    assert (  # outwards across eV from this one, and along each image's slices
+        'sequential_dim=("eV", "ky"), sequential_start={"eV": -0.2, "ky": -1})'
         in panel.code_text.toPlainText()
+    )
+    panel._fit_all()
+    np.testing.assert_allclose(
+        panel.fit_all["p0_center"].transpose("ky", "eV"), centres[..., 0], atol=1e-3
     )
     panel._set_mode("Independent")
     assert 'independent_var="kx", sequential=False' in panel.code_text.toPlainText()
@@ -1260,7 +1265,8 @@ def test_sequential_across_a_map(make_panel):
 
     panel._set_mode("Sequential")
     assert panel.seq_combo.currentText() == "x2"
-    assert "along x2" in panel.mode_hint.text() and "each x1" in panel.mode_hint.text()
+    hint = panel.mode_hint.text()
+    assert "along x1 through it" in hint and "each row in x2" in hint
     panel._fit_all()
     np.testing.assert_allclose(
         panel.fit_all["p0_center"].transpose("x1", "x2"), centres, atol=1e-4

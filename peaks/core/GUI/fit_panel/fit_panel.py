@@ -205,9 +205,9 @@ def fit_panel(
         import peaks as pks
 
         # Angle-integrated spectra of a spatial map (x1, x2, eV, theta_par): a map of
-        # the positions, the EDC at the chosen one, and all positions fitted (each
-        # starting from its neighbour's fit, outwards from the chosen position, or
-        # independently)
+        # the positions, the EDC at the chosen one, and all positions fitted (outwards
+        # across the map from the chosen position, each starting from a fitted
+        # neighbour, or independently)
         spatial_map.fit_panel(integrate="theta_par")
 
         disp = pks.load("disp.ibw")
@@ -253,9 +253,13 @@ def fit_panel(
     trial edits, **Release** removes a keyframe), fits every slice independently,
     and draws the interpolated peak centres as dotted tracks. Its grid shows each
     keyframe's stored values for editing (click a column header to go to that
-    keyframe), and *Vary* fits or fixes a parameter at every slice.
+    keyframe), and *Vary* fits or fixes a parameter at every slice. With navigated
+    dimensions (e.g. a map), *Sequential* works outwards across the positions from
+    the chosen one (**Rows along** sets the direction of a map's rows), so every
+    position starts from a fitted neighbour.
     **Fit all slices** runs the
-    generated code in the panel and marks the fitted peak centres on the image, with
+    generated code in the panel (in the background, with a progress bar; the button
+    cancels it meanwhile) and marks the fitted peak centres on the image, with
     the current slice's fit in green; **Clear fit** removes them. The colour bar
     above the image sets the colour map (right-click) and range (drag), as in the
     display panels. The fitting method (``leastsq`` or ``least_squares``) is chosen
@@ -1123,11 +1127,11 @@ class _FitPanel(QtWidgets.QMainWindow):
             modes.addWidget(button)
         self.mode_buttons["Sequential"].setChecked(True)
         layout.addLayout(modes)
-        # Sequential across the map: along which navigated dimension (1D views)
+        # Sequential across the map: the direction of its rows (1D views)
         self.seq_row = QtWidgets.QWidget()
         seq_layout = QtWidgets.QHBoxLayout(self.seq_row)
         seq_layout.setContentsMargins(0, 0, 0, 0)
-        seq_layout.addWidget(QtWidgets.QLabel("Sequential along:"))
+        seq_layout.addWidget(QtWidgets.QLabel("Rows along:"))
         self.seq_combo = QtWidgets.QComboBox()
         across = self.nav_dims[1:2] if len(self.nav_dims) >= 2 else self.nav_dims
         self.seq_combo.addItems(across + [d for d in self.nav_dims if d not in across])
@@ -1548,16 +1552,33 @@ class _FitPanel(QtWidgets.QMainWindow):
             )
         if not self.nav_dims or mode == "Independent":
             return MODES[mode]
-        if self.data.ndim == 2:
+        if self.data.ndim == 2 and mode == "Keyframes":
             return MODES[mode] + " The same at every position, separately."
-        dim = self.seq_combo.currentText()
-        others = [d for d in self.nav_dims if d != dim]
-        rows = f", separately for each {' and '.join(others)}" if others else ""
+        if self.data.ndim == 2:
+            return (
+                "Starts at the red line at the chosen position with the table's "
+                "parameters, then works outwards across the positions and, at each, "
+                "the slices: every slice starts from a fitted neighbour."
+            )
+        *spine, rows = self._sequential_dims()
+        if not spine:
+            return (
+                "Starts at the chosen position with the table's parameters; each next "
+                f"position along {rows} starts from its neighbour's fit, outwards in "
+                "both directions."
+            )
         return (
-            "Starts at the chosen position with the table's parameters; each next "
-            f"position along {dim} starts from its neighbour's fit, outwards in both "
-            f"directions{rows}."
+            "Starts at the chosen position with the table's parameters, then works "
+            f"outwards along {' and '.join(spine)} through it, and along each row in "
+            f"{rows} from there: every position starts from a fitted neighbour."
         )
+
+    def _sequential_dims(self):
+        """Dimensions of a sequential fit at every position, outermost first."""
+        if self.data.ndim == 2:  # across the positions, then each one's slices
+            return [*self.nav_dims, self.other]
+        rows = self.seq_combo.currentText()
+        return [d for d in self.nav_dims if d != rows] + [rows]
 
     # ##############################
     # Keyframes
@@ -2524,18 +2545,20 @@ class _FitPanel(QtWidgets.QMainWindow):
                 f'fit_result = {data}.fit(model, params, independent_var="{self.indep}", '
                 f"sequential=False{m})"
             ]
-        if self.nav_dims and mode == "Sequential":
-            if self.data.ndim == 2:  # along the slice axis, at every position
-                dim, values = self.other, self.data[self.other].values
-                index = self.slice_index
-            else:  # across the map, from the chosen position
-                dim = self.seq_combo.currentText()
-                values, index = self.full_given[dim].values, self.nav_index[dim]
-            step = abs(values[1] - values[0]) if len(values) > 1 else 1
-            start = _fmt_close(values[index], step / 4)
+        if self.nav_dims and mode == "Sequential":  # outwards from the chosen one
+            dims, starts = self._sequential_dims(), []
+            for d in dims:
+                if d in self.nav_index:
+                    values, index = self.full_given[d].values, self.nav_index[d]
+                else:  # the image's slices
+                    values, index = self.data[d].values, self.slice_index
+                step = abs(values[1] - values[0]) if len(values) > 1 else 1
+                starts.append(f'"{d}": {_fmt_close(values[index], step / 4)}')
+            quoted = [f'"{d}"' for d in dims]
+            seq = quoted[0] if len(dims) == 1 else f"({', '.join(quoted)})"
             return lines + [
                 f'fit_result = {data}.fit(model, params, independent_var="{self.indep}", '
-                f'sequential_dim="{dim}", sequential_start={{"{dim}": {start}}}{m})'
+                f"sequential_dim={seq}, sequential_start={{{', '.join(starts)}}}{m})"
             ]
         if self.data.ndim == 1:
             return [f"fit_result = {data}.fit(model, params{m})"]
