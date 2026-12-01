@@ -171,7 +171,9 @@ def fit_panel(
         As for `disp`: for 2D data, the dimension on the image's y axis; for 3D data,
         the dimension stepped through (a slider); for 4D data and above, the two
         dimensions of the map of positions (e.g. ``("x1", "x2")``). Defaults to the
-        conventional peaks layout (3D: the second dimension; 4D: the first two).
+        conventional peaks layout: a map of ``x1`` and ``x2`` if there are both (e.g.
+        a spatial map, angle-integrated or not), else for 3D data the second
+        dimension and for 4D data the first two.
         Further dimensions get sliders.
     integrate : str or list of str, optional
         Dimension(s) to average over before fitting (as `tot` and `DOS` do), e.g.
@@ -286,14 +288,17 @@ def _split_dims(original_dims, dims, primary_dim=None, independent_var=None):
     """``(navigation, view)`` dimensions, following `disp`'s ``primary_dim``.
 
     ``dims`` are those left after integration. Data with up to 2 dimensions is all
-    view. Otherwise the primary dimension(s) (default: the second of 3D data, the
-    first two of 4D data and above) are navigated, the view is the last two other
+    view. Otherwise the primary dimension(s) (default: the spatial ``x1`` and ``x2``
+    if there are both, else the second of 3D data or the first two of 4D data and
+    above) are navigated, the view is the last two other
     dimensions (including ``independent_var``), and any further ones are navigated.
     """
     dims = list(dims)
     if len(dims) <= 2:
         return [], dims
-    if primary_dim is None:
+    if primary_dim is None and {"x1", "x2"} <= set(dims):  # a spatial map
+        primary = [d for d in dims if d in ("x1", "x2")]
+    elif primary_dim is None:
         n = len(original_dims)
         primary = [original_dims[1]] if n == 3 else list(original_dims[:2])
     else:

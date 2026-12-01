@@ -1133,6 +1133,16 @@ def test_split_dims():
         ["x1", "eV"],
         ["x2", "theta_par"],
     )
+    # Spatial maps: x1 and x2 are the map whatever the order and dimension
+    assert split(("x2", "x1", "eV"), ("x2", "x1", "eV")) == (["x2", "x1"], ["eV"])
+    assert split(("eV", "x1", "x2", "k"), ("eV", "x1", "x2", "k")) == (
+        ["x1", "x2"],
+        ["eV", "k"],
+    )
+    assert split(("x2", "x1", "eV"), ("x2", "x1", "eV"), primary_dim="x1") == (
+        ["x1"],
+        ["x2", "eV"],
+    )
     dims5 = ("x1", "x2", "hv", "eV", "k")
     assert split(dims5, dims5) == (["x1", "x2", "hv"], ["eV", "k"])
 
