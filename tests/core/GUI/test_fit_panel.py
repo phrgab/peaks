@@ -1487,3 +1487,26 @@ def test_keyframes_across_a_map(make_panel):
     assert other.code_text.toPlainText() == panel.code_text.toPlainText()
     panel._release_keyframe()
     assert (5, 0) not in panel.keyframes
+
+
+def test_map_crosshair_drags(make_panel):
+    data, _ = spatial_map()  # x1: 6 positions (map's y), x2: 5 (map's x)
+    panel = make_panel(data, integrate=["theta_par"])
+    panel._set_position({"x1": 2, "x2": 1})
+    view, drag = inline_drags(panel)
+    gv, plot = panel.map_view, panel.map_plot
+    plot.vb.setRange(xRange=(-0.5, 4.5), yRange=(-0.5, 5.5), padding=0)
+    qt_runtime.run_qt_events()
+    lines = panel.map_lines
+    assert (lines["x2"].value(), lines["x1"].value()) == (1, 2)  # through the position
+    assert tuple(panel.map_marker.pos()) == (1, 2)
+
+    drag(gv, plot, (1, 4.6), (3.1, 4.6))  # the vertical line, away from the target
+    assert panel.nav_index == {"x1": 2, "x2": 3}  # x2 only, snapped
+    assert lines["x2"].value() == 3 and tuple(panel.map_marker.pos()) == (3, 2)
+    drag(gv, plot, (0.3, 2), (0.3, 4.2))  # the horizontal line
+    assert panel.nav_index == {"x1": 4, "x2": 3}
+    drag(gv, plot, (3, 4), (1.9, 0.8))  # the target: both
+    assert panel.nav_index == {"x1": 1, "x2": 2}
+    assert (lines["x2"].value(), lines["x1"].value()) == (2, 1)
+    view.close()

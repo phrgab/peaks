@@ -925,7 +925,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             self.map_combo.addItem("Intensity")
             self.map_combo.setToolTip(
                 "The map shows the intensity, or a fitted parameter after Fit all. "
-                "Click it (or drag the marker) to choose the position."
+                "Click it, or drag the crosshair (or one of its lines), to choose the position."
             )
             self.map_combo.currentIndexChanged.connect(lambda _: self._update_map())
             header.addWidget(self.map_combo)
@@ -953,11 +953,29 @@ class _FitPanel(QtWidgets.QMainWindow):
             )
             self.map_bar.setImageItem(self.map_image)
             self.map_view.addItem(self.map_bar, row=0, col=0)
+            # A crosshair: drag the target (both) or a line (one dimension); the
+            # panel follows as it moves, snapping to the positions
+            self.map_lines = {}
+            for dim, values, angle in ((x_dim, x, 90), (y_dim, y, 0)):
+                line = pg.InfiniteLine(
+                    angle=angle,
+                    movable=True,
+                    pen=pg.mkPen("r", width=1.5),
+                    hoverPen=pg.mkPen("r", width=3),
+                    bounds=(float(np.min(values)), float(np.max(values))),
+                )
+                line.setZValue(10)
+                self.map_plot.addItem(line, ignoreBounds=True)
+                line.sigPositionChanged.connect(
+                    lambda *_, d=dim: self._map_line_moved(d)
+                )
+                self.map_lines[dim] = line
             self.map_marker = pg.TargetItem(
                 pen=pg.mkPen("r", width=2), brush=pg.mkBrush(255, 0, 0, 60)
             )
+            self.map_marker.setZValue(11)
             self.map_plot.addItem(self.map_marker)
-            self.map_marker.sigPositionChangeFinished.connect(self._map_marker_moved)
+            self.map_marker.sigPositionChanged.connect(self._map_marker_moved)
             self.map_view.scene().sigMouseClicked.connect(self._map_clicked)
             layout.addWidget(self.map_view, stretch=1)
         self.sliders = {}
@@ -1002,9 +1020,13 @@ class _FitPanel(QtWidgets.QMainWindow):
         if self.map_plot is not None:
             y_dim, x_dim = self.map_dims
             x, y = (self.full_given[d].values[self.nav_index[d]] for d in (x_dim, y_dim))
-            self.map_marker.blockSignals(True)
-            self.map_marker.setPos(x, y)
-            self.map_marker.blockSignals(False)
+            for item, value in (
+                (self.map_marker, (x, y)),
+                (self.map_lines[x_dim], x),
+                (self.map_lines[y_dim], y),
+            ):
+                with QtCore.QSignalBlocker(item):
+                    item.setPos(value)
             self.map_label.setText(
                 f"{self._coord_text(y_dim)}, {self._coord_text(x_dim)}"
             )
@@ -1024,6 +1046,12 @@ class _FitPanel(QtWidgets.QMainWindow):
             {x_dim: self._nearest(x_dim, pos.x()), y_dim: self._nearest(y_dim, pos.y())}
         )
         self._update_position_display()  # snap the marker to the position
+
+    def _map_line_moved(self, dim):
+        """A crosshair line dragged: move along its dimension only."""
+        line = self.map_lines[dim]
+        self._set_position({dim: self._nearest(dim, line.value())})
+        self._update_position_display()  # snap the crosshair to the position
 
     def _map_clicked(self, event):
         if not self.map_plot.sceneBoundingRect().contains(event.scenePos()):
