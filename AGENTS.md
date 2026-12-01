@@ -547,7 +547,7 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
 - function: xr.DataArray accessor .fit_panel()
 - parameters:
   - independent_var: str (optional, default=None) — for 2D data, the dimension to fit along; defaults to the last dimension (MDC fits of an (eV, theta_par) dispersion)
-  - primary_dim: str or tuple (optional, default=None) — as for disp: 2D: the image's y axis; 3D: the dimension stepped through (slider); 4D+: the two dimensions of the map of positions; defaults to the conventional peaks layout
+  - navigate: str or tuple (optional, default=None) — the dimension(s) stepped through: two as a clickable map of positions, others as sliders; the one or two left are shown and fitted at each position (2D data: the dimension the red line steps through); defaults to a map of x1 and x2 if both exist, else as disp's primary_dim (3D: the second dimension; 4D: the first two); also accepted as primary_dim
   - integrate: str or list (optional, default=None) — dimension(s) averaged over before fitting, e.g. "theta_par" for angle-integrated spectra of a spatial map
   - models: dict (optional, default=None) — custom components {name: lmfit Model subclass or instance, or function f(x, ...)}; those defined in the notebook are found automatically
   - backend: str (optional, default=None) — 'qt' or 'notebook'; defaults to `pks.opts.gui.backend`

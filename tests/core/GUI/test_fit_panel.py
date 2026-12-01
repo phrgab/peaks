@@ -20,9 +20,9 @@ def make_panel():
     qt_runtime._get_runtime(headless_fallback=True)
     panels = []
 
-    def make(data, independent_var=None, models=None, primary_dim=None, integrate=None):
+    def make(data, independent_var=None, models=None, navigate=None, integrate=None):
         panels.append(
-            _FitPanel(data, independent_var, "data", models, primary_dim, integrate)
+            _FitPanel(data, independent_var, "data", models, navigate, integrate)
         )
         return panels[-1]
 
@@ -195,8 +195,12 @@ def test_accessor_rejects_invalid_dims():
         data.fit_panel(integrate=["a", "b", "c"])
     with pytest.raises(ValueError, match="cannot be integrated"):
         data.fit_panel(independent_var="c", integrate="c")
-    with pytest.raises(ValueError, match="`primary_dim` 'z'"):
+    with pytest.raises(ValueError, match="`navigate` 'z'"):
+        data.fit_panel(navigate=("a", "z"))
+    with pytest.raises(ValueError, match="`navigate` 'z'"):  # its other name
         data.fit_panel(primary_dim=("a", "z"))
+    with pytest.raises(ValueError, match="not both"):
+        data.fit_panel(navigate="a", primary_dim="a")
 
 
 def test_constraints(make_panel):
@@ -1124,7 +1128,7 @@ def test_split_dims():
     dims4 = ("x1", "x2", "eV", "theta_par")
     assert split(dims4, dims4) == (["x1", "x2"], ["eV", "theta_par"])
     assert split(dims4, ("x1", "x2", "eV")) == (["x1", "x2"], ["eV"])
-    assert split(dims4, dims4, primary_dim=("eV", "x1")) == (
+    assert split(dims4, dims4, navigate=("eV", "x1")) == (
         ["eV", "x1"],
         ["x2", "theta_par"],
     )
@@ -1139,7 +1143,7 @@ def test_split_dims():
         ["x1", "x2"],
         ["eV", "k"],
     )
-    assert split(("x2", "x1", "eV"), ("x2", "x1", "eV"), primary_dim="x1") == (
+    assert split(("x2", "x1", "eV"), ("x2", "x1", "eV"), navigate="x1") == (
         ["x1"],
         ["x2", "eV"],
     )
@@ -1238,7 +1242,7 @@ def test_sequential_across_a_map(make_panel):
     data = xr.DataArray(
         values, coords={"x1": x1, "x2": x2, "eV": eV}, dims=("x1", "x2", "eV")
     )
-    panel = make_panel(data, primary_dim=("x1", "x2"))
+    panel = make_panel(data, navigate=("x1", "x2"))
     assert panel.nav_dims == ["x1", "x2"] and panel.data.dims == ("eV",)
     panel._set_position({"x1": 1, "x2": 4})
     panel._add_component("Constant")
@@ -1256,7 +1260,7 @@ def test_sequential_across_a_map(make_panel):
     np.testing.assert_allclose(
         panel.fit_all["p0_center"].transpose("x1", "x2"), centres, atol=1e-4
     )
-    other = make_panel(data, primary_dim=("x1", "x2"))
+    other = make_panel(data, navigate=("x1", "x2"))
     panel.seq_combo.setCurrentText("x1")
     other.set_state(panel.get_state())
     assert other.seq_combo.currentText() == "x1"
@@ -1268,7 +1272,7 @@ def test_keyframes_at_every_position(make_panel):
     centres = 8 - 30 * eV**2 - 5 * eV + 0.1 * x[:, None]
     values = gaussian(k, 1, centres[..., None], 0.2) + 0.1
     data = xr.DataArray(values, coords={"x": x, "eV": eV, "k": k}, dims=("x", "eV", "k"))
-    panel = make_panel(data, primary_dim="x")
+    panel = make_panel(data, navigate="x")
     assert panel.nav_dims == ["x"] and panel.data.dims == ("eV", "k")
     panel._add_component("Constant")
     panel._add_component("Gaussian")

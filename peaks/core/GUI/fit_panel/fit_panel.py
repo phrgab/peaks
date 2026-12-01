@@ -143,10 +143,11 @@ CROP_HINTS = {
 def fit_panel(
     data,
     independent_var=None,
-    primary_dim=None,
+    navigate=None,
     integrate=None,
     models=None,
     backend=None,
+    primary_dim=None,
 ):
     """Interactive panel to set up a fit of an :class:`xarray.DataArray` of any dimension.
 
@@ -161,20 +162,20 @@ def fit_panel(
         1D data (e.g. an EDC or MDC), or 2D data to fit slice by slice along the
         independent variable (e.g. MDCs of a dispersion). For 2D data, pick the slice
         used to set the starting parameters by dragging the red line on the image.
-        Data with more dimensions is navigated by its primary dimension(s), see
-        ``primary_dim``, and shown (and fitted) as 1D or 2D data at each position.
+        Data with more dimensions is navigated, see ``navigate``, and shown (and
+        fitted) as 1D or 2D data at each position.
     independent_var : str, optional
         Dimension of the independent variable for 2D data. Defaults to the last
         dimension (fit MDCs of a conventional ``(eV, theta_par)`` dispersion); can be
         changed in the panel.
-    primary_dim : str or tuple of str, optional
-        As for `disp`: for 2D data, the dimension on the image's y axis; for 3D data,
-        the dimension stepped through (a slider); for 4D data and above, the two
-        dimensions of the map of positions (e.g. ``("x1", "x2")``). Defaults to the
-        conventional peaks layout: a map of ``x1`` and ``x2`` if there are both (e.g.
-        a spatial map, angle-integrated or not), else for 3D data the second
-        dimension and for 4D data the first two.
-        Further dimensions get sliders.
+    navigate : str or tuple of str, optional
+        The dimension(s) stepped through to choose what is shown and fitted: two are
+        a clickable map of positions (e.g. ``("x1", "x2")``), others get sliders,
+        and the (one or two) dimensions left are shown and fitted at each position.
+        For 2D data, the dimension the red line steps through (fitting along the
+        other). Defaults to the conventional peaks layout, as in `disp`: a map of
+        ``x1`` and ``x2`` if there are both (e.g. a spatial map, angle-integrated or
+        not), else for 3D data the second dimension and for 4D data the first two.
     integrate : str or list of str, optional
         Dimension(s) to average over before fitting (as `tot` and `DOS` do), e.g.
         ``"theta_par"`` to fit angle-integrated spectra of a spatial map.
@@ -184,6 +185,8 @@ def fit_panel(
         Custom components, ``{name: model}``: an lmfit Model subclass or instance, or a
         function ``f(x, ...)``. Those defined in the notebook are found automatically
         (in the Custom menu); the generated code refers to them by name.
+    primary_dim : str or tuple of str, optional
+        Another name for ``navigate``, as in `disp`.
     backend : {"qt", "notebook"}, optional
         Where to show the panel; defaults to ``pks.opts.gui.backend``.
 
@@ -259,11 +262,17 @@ def fit_panel(
         data = data.squeeze()
     if not isinstance(data, xr.DataArray):
         raise ValueError("`fit_panel` needs an xarray.DataArray.")
+    if primary_dim is not None:
+        if navigate is not None:
+            raise ValueError(
+                "Give `navigate` or its other name `primary_dim`, not both."
+            )
+        navigate = primary_dim
     integrated = [integrate] if isinstance(integrate, str) else list(integrate or [])
     for name, dims in (
         ("integrate", integrated),
         ("independent_var", [independent_var] if independent_var else []),
-        ("primary_dim", [primary_dim] if isinstance(primary_dim, str) else primary_dim),
+        ("navigate", [navigate] if isinstance(navigate, str) else navigate),
     ):
         for dim in dims or []:
             if dim not in data.dims:
@@ -278,17 +287,17 @@ def fit_panel(
         independent_var,
         _variable_name(data),
         models,
-        primary_dim,
+        navigate,
         integrated,
         backend=backend,
     )
 
 
-def _split_dims(original_dims, dims, primary_dim=None, independent_var=None):
-    """``(navigation, view)`` dimensions, following `disp`'s ``primary_dim``.
+def _split_dims(original_dims, dims, navigate=None, independent_var=None):
+    """``(navigation, view)`` dimensions (``navigate`` as `disp`'s ``primary_dim``).
 
     ``dims`` are those left after integration. Data with up to 2 dimensions is all
-    view. Otherwise the primary dimension(s) (default: the spatial ``x1`` and ``x2``
+    view. Otherwise the navigated dimension(s) (default: the spatial ``x1`` and ``x2``
     if there are both, else the second of 3D data or the first two of 4D data and
     above) are navigated, the view is the last two other
     dimensions (including ``independent_var``), and any further ones are navigated.
@@ -296,13 +305,13 @@ def _split_dims(original_dims, dims, primary_dim=None, independent_var=None):
     dims = list(dims)
     if len(dims) <= 2:
         return [], dims
-    if primary_dim is None and {"x1", "x2"} <= set(dims):  # a spatial map
+    if navigate is None and {"x1", "x2"} <= set(dims):  # a spatial map
         primary = [d for d in dims if d in ("x1", "x2")]
-    elif primary_dim is None:
+    elif navigate is None:
         n = len(original_dims)
         primary = [original_dims[1]] if n == 3 else list(original_dims[:2])
     else:
-        primary = [primary_dim] if isinstance(primary_dim, str) else list(primary_dim)
+        primary = [navigate] if isinstance(navigate, str) else list(navigate)
     primary = [d for d in primary if d in dims and d != independent_var]
     rest = [d for d in dims if d not in primary]
     if independent_var in rest:
@@ -486,7 +495,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         independent_var,
         data_name,
         custom_models=None,
-        primary_dim=None,
+        navigate=None,
         integrate=None,
     ):
         super().__init__()
@@ -497,19 +506,19 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.data_name = data_name
         self.setWindowTitle("Fit Panel")
         self.setGeometry(100, 100, 1100, 860)
-        self._setup(independent_var, primary_dim, integrate)
+        self._setup(independent_var, navigate, integrate)
 
-    def _setup(self, independent_var, primary_dim, integrate):
+    def _setup(self, independent_var, navigate, integrate):
         """Lay out the panel for the data integrated and navigated as given."""
         data = self.data_original
         self.integrate = list(integrate or [])
-        self.primary_dim = primary_dim
+        self.navigate = navigate
         full = self.data_original
         if self.integrate:  # averaged, as `tot` and `DOS` do
             full = full.mean(self.integrate, keep_attrs=True)
         self.full_given = full  # all positions, integrated
         self.nav_dims, self.view_dims = _split_dims(
-            data.dims, full.dims, primary_dim, independent_var
+            data.dims, full.dims, navigate, independent_var
         )
         self.nav_index = {d: full.sizes[d] // 2 for d in self.nav_dims}
         self.shirley_bg = None  # a Shirley background subtracted from the data
@@ -517,10 +526,10 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.data = self.data_given.pint.dequantify()  # what is shown and fitted
         if (
             independent_var is None
-            and isinstance(primary_dim, str)
-            and (self.data.ndim == 2 and primary_dim in self.data.dims)
-        ):  # 2D: the primary dimension is on the image's y axis
-            independent_var = next(d for d in self.data.dims if d != primary_dim)
+            and isinstance(navigate, str)
+            and (self.data.ndim == 2 and navigate in self.data.dims)
+        ):  # 2D: the red line steps through the navigated dimension
+            independent_var = next(d for d in self.data.dims if d != navigate)
         self.indep = independent_var or self.data.dims[-1]
         self.components = []  # dicts: kind, prefix, model, items
         self.model = None
@@ -818,20 +827,20 @@ class _FitPanel(QtWidgets.QMainWindow):
             return self._refuse("Leave at least one dimension to fit along.")
         self._relayout(primary, self.integrate)
 
-    def _relayout(self, primary_dim, integrate):
+    def _relayout(self, navigate, integrate):
         """Lay out the panel again for new Integrate/Navigate choices, keeping the model."""
         state = self.get_state()
         indep = state["indep"]
         dims_left = [d for d in self.data_original.dims if d not in integrate]
-        if indep not in dims_left or (primary_dim and indep in primary_dim):
+        if indep not in dims_left or (navigate and indep in navigate):
             indep = None
         QtCore.QTimer.singleShot(
-            0, lambda: self._redo_layout(state, indep, primary_dim, integrate)
+            0, lambda: self._redo_layout(state, indep, navigate, integrate)
         )
 
-    def _redo_layout(self, state, indep, primary_dim, integrate):
+    def _redo_layout(self, state, indep, navigate, integrate):
         # Not inside the old menu's signal: the old widgets are replaced
-        self._setup(indep, primary_dim, integrate)
+        self._setup(indep, navigate, integrate)
         steps = [
             ("model", lambda: self._restore_model(state)),
             ("method", lambda: self.method_combo.setCurrentText(state["method"])),
@@ -2726,7 +2735,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             "slice_index": self.slice_index,
             "nav_index": dict(self.nav_index),
             "integrate": list(self.integrate),
-            "primary": list(self.nav_dims),
+            "navigate": list(self.nav_dims),
             "seq_dim": self.seq_combo.currentText(),
             "average": self.average_box.value(),
             "components": [[c["kind"], c["prefix"]] for c in self.components],
@@ -2759,7 +2768,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         }
 
     def set_state(self, state):
-        integrate, primary = state.get("integrate"), state.get("primary")
+        integrate, primary = state.get("integrate"), state.get("navigate")
         if integrate is not None and (
             integrate != self.integrate or primary != self.nav_dims
         ):  # chosen in the panel: lay it out so first
