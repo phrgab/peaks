@@ -10,6 +10,10 @@ from tqdm.auto import tqdm
 from peaks.core.fitting.models import LinearDosFermiModel
 from peaks.core.utils.misc import analysis_warning
 
+# Called after each slice is fitted, e.g. by the fit panel to show progress (raise to
+# stop the fit). Kept when the accessors reload this module.
+_slice_callbacks = globals().get("_slice_callbacks", [])
+
 
 def fit(
     data_array,
@@ -85,6 +89,12 @@ def fit(
     failures = []
 
     def fit_func(y, x, initial_params):
+        result = fit_slice(y, x, initial_params)
+        for callback in _slice_callbacks:
+            callback()
+        return result
+
+    def fit_slice(y, x, initial_params):
         try:
             result = model.fit(
                 y, params=initial_params, x=x, method=method, fit_kws=fit_kws
@@ -167,7 +177,8 @@ def fit(
         order = list(range(start, n)) + list(range(start - 1, -1, -1))
         fit_results = {}
         start_params = params
-        for i in tqdm(order, desc="Fitting", disable=not progress):
+        quiet = not progress or bool(_slice_callbacks)  # shown elsewhere
+        for i in tqdm(order, desc="Fitting", disable=quiet):
             if i == start - 1:
                 params = start_params
             results_subset = xr.apply_ufunc(
@@ -208,7 +219,9 @@ def fit(
         else:  # separately at every position of the other dimensions
             shape = [data_array.sizes[d] for d in others]
             pieces = np.empty(shape, dtype=object)
-            for index in tqdm(list(np.ndindex(*shape)), desc="Fitting positions"):
+            positions = list(np.ndindex(*shape))
+            quiet = bool(_slice_callbacks)
+            for index in tqdm(positions, desc="Fitting positions", disable=quiet):
                 position = data_array.isel(dict(zip(others, index, strict=True)))
                 pieces[index] = fit_sequentially(
                     position, seq_dim, params, progress=False

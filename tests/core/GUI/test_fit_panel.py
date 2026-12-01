@@ -24,6 +24,9 @@ def make_panel():
         panels.append(
             _FitPanel(data, independent_var, "data", models, navigate, integrate)
         )
+        panels[
+            -1
+        ].fit_in_thread = False  # results at once (see test_fit_all_in_a_thread)
         return panels[-1]
 
     yield make
@@ -1150,6 +1153,7 @@ def test_split_dims():
 def test_spatial_map_integrated(make_panel):
     data, centres = spatial_map()
     panel = _FitPanel(data, None, "data", None, None, ["theta_par"])
+    panel.fit_in_thread = False
     try:
         assert panel.nav_dims == ["x1", "x2"] and panel.data.dims == ("eV",)
         assert panel.map_plot is not None and not panel.sliders
@@ -1388,3 +1392,44 @@ def test_views_cannot_pan_past_the_data(make_panel):
     assert panel.map_plot.getViewBox().state["limits"]["xLimits"] == pytest.approx(
         [xs.min() - margin, xs.max() + margin]
     )
+
+
+def test_fit_all_in_a_thread(make_panel):
+    import time
+
+    data, centres = spatial_map()
+    panel = make_panel(data, integrate=["theta_par"])
+    panel.fit_in_thread = True
+    panel._add_component("Gaussian")
+    panel._set_mode("Independent")
+
+    def wait():
+        end = time.time() + 60
+        while panel.fit_run is not None and time.time() < end:
+            qt_runtime.run_qt_events()
+            time.sleep(0.02)
+
+    panel._fit_all()
+    assert panel.fit_all_button.text() == "Cancel" and not panel.fit_progress.isHidden()
+    assert not panel.fit_button.isEnabled() and panel.fit_progress.maximum() == 30
+    wait()
+    assert (
+        panel.fit_all_button.text() == "Fit all slices" and panel.fit_button.isEnabled()
+    )
+    assert (
+        not panel.fit_progress.isVisible() and "Fitted 30 curves" in panel.status.text()
+    )
+    assert panel.fit_all["p0_center"].shape == (6, 5)
+
+    # Cancelled from its first slice: the previous result stays
+    from peaks.core.fitting import fit as fit_module
+
+    fit_module._slice_callbacks.append(lambda: time.sleep(0.05))  # slow it down
+    try:
+        panel._fit_all()
+        panel._fit_all()  # the Cancel button
+        wait()
+    finally:
+        fit_module._slice_callbacks.pop(0)
+    assert panel.status.text() == "Fit all cancelled." and panel.fit_all is not None
+    assert panel.fit_button.isEnabled() and not fit_module._slice_callbacks

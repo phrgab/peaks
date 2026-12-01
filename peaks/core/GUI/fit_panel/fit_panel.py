@@ -2,9 +2,12 @@
 
 import html
 import inspect
+import itertools
 import operator
 import os
 import re
+import threading
+import types
 from functools import reduce
 
 import lmfit
@@ -13,6 +16,7 @@ import pyqtgraph as pg
 import xarray as xr
 from PyQt6 import QtCore, QtWidgets
 
+from peaks.core.fitting import fit as fit_module
 from peaks.core.fitting import models
 from peaks.core.fitting.fit import interpolate_keyframes
 from peaks.core.GUI.disp_panels.disp_4d import _PolygonROI
@@ -380,6 +384,10 @@ def _limit_to(plot, x, y=None):
     plot.getViewBox().setLimits(**limits)
 
 
+class _Cancelled(Exception):
+    """Raised in the fitting thread to stop a Fit all run."""
+
+
 class _ExprEdit(QtWidgets.QLineEdit):
     """Line edit for an Expr, completing parameter names like a shell.
 
@@ -517,6 +525,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.setGeometry(100, 100, 1100, 860)
         # The layout asked for: a re-run cell asking for another one gets it
         self.call = repr((independent_var, navigate, list(integrate or [])))
+        self.fit_run = None  # a Fit all run in progress
+        self.fit_in_thread = True
         self._setup(independent_var, navigate, integrate)
 
     def _setup(self, independent_var, navigate, integrate):
@@ -1173,6 +1183,9 @@ class _FitPanel(QtWidgets.QMainWindow):
         buttons.addWidget(self.fit_all_button, stretch=1)
         buttons.addWidget(self.clear_fit_button)
         layout.addLayout(buttons)
+        self.fit_progress = QtWidgets.QProgressBar(visible=False)
+        self.fit_progress.setFormat("%v / %m curves")
+        layout.addWidget(self.fit_progress)
         layout.addStretch()
         return page
 
@@ -2676,17 +2689,109 @@ class _FitPanel(QtWidgets.QMainWindow):
     # Fit all slices
     # ##############################
     def _fit_all(self):
-        """Run the generated code, so the result matches what the user will paste."""
+        """Run the generated code, so the result matches what the user will paste.
+
+        It runs in a thread (unless ``fit_in_thread`` is False), so the panel stays
+        responsive and shows its progress; the button cancels it meanwhile.
+        """
+        if self.fit_run is not None:  # the button is Cancel while fitting
+            self.fit_run.cancel = True
+            self.fit_all_button.setEnabled(False)
+            self.status.setText("Cancelling…")
+            return
         if self.model is None:
             return
-        namespace = {self.data_name: self.data_original}  # the code does the rest
-        try:
-            exec(self._code(), namespace)
-        except Exception as e:
-            self.status.setText(f"Fit all failed: {e}")
+        cropped = self._crop()[1](self.full_given)
+        total = cropped.size // max(cropped.sizes[self.indep], 1)
+        code, namespace = self._code(), {self.data_name: self.data_original}
+        run = types.SimpleNamespace(
+            count=itertools.count(1), done=0, cancel=False, result=None, error=None
+        )
+
+        def slice_fitted():  # in the fitting thread(s): no Qt here
+            run.done = next(run.count)
+            if run.cancel:
+                raise _Cancelled
+
+        def work():
+            # shortcut: the callback also sees fits run elsewhere meanwhile (e.g. a
+            # notebook cell); pass one to .fit if that matters
+            fit_module._slice_callbacks.append(slice_fitted)
+            try:
+                exec(code, namespace)  # the code does the rest
+                run.result = namespace["fit_result"]
+            except BaseException as e:
+                run.error = e
+            finally:
+                fit_module._slice_callbacks.remove(slice_fitted)
+
+        self.fit_run = run
+        self._lock_for_fit(True)
+        self.fit_progress.setRange(0, total)
+        self.fit_progress.setValue(0)
+        self.status.setText(f"Fitting {total} curves…")
+        if not self.fit_in_thread:
+            work()
+            return self._fit_all_finished(run)
+        thread = threading.Thread(target=work, daemon=True)
+        timer = QtCore.QTimer(self, interval=100)
+        self.destroyed.connect(lambda: setattr(run, "cancel", True))  # panel closed
+
+        def poll():
+            self.fit_progress.setValue(min(run.done, total))
+            if not thread.is_alive():
+                timer.stop()
+                timer.deleteLater()
+                self._fit_all_finished(run)
+
+        timer.timeout.connect(poll)
+        thread.start()
+        timer.start()
+
+    def busy(self):
+        """Whether a Fit all run is in progress (inline viewers keep drawing)."""
+        return self.fit_run is not None
+
+    def _lock_for_fit(self, locked):
+        """While fitting, keep the model and layout as fitted; positions can change."""
+        widgets = [
+            self.side_tabs.widget(0),  # the model
+            self.method_combo,
+            self.fit_button,
+            self.undo_button,
+            self.clear_fit_button,
+            self.integrate_button,
+            self.navigate_button,
+            self.indep_combo,
+            self.crop_combo,
+            self.reset_crop_button,
+            self.average_box,
+            self.seq_combo,
+            self.keyframe_row,
+            *self.mode_buttons.values(),
+        ]
+        if locked:
+            self.unlocked = {w: w.isEnabled() for w in widgets}
+            for w in widgets:
+                w.setEnabled(False)
+        else:
+            for w, enabled in self.unlocked.items():
+                w.setEnabled(enabled)
+        self.fit_all_button.setText("Cancel" if locked else "Fit all slices")
+        self.fit_all_button.setEnabled(True)
+        self.fit_progress.setVisible(locked)
+
+    def _fit_all_finished(self, run):
+        self.fit_run = None
+        self._lock_for_fit(False)
+        if isinstance(run.error, _Cancelled):
+            self.status.setText("Fit all cancelled.")
+            return
+        if run.error is not None:
+            self.status.setText(f"Fit all failed: {run.error}")
             return
         self._clear_fit_all()
-        self.fit_all = namespace["fit_result"]
+        self.fit_all = run.result
         model_results = self.fit_all["fit_model"].values
         failed = sum(m is None for m in model_results.flat)
         where = []

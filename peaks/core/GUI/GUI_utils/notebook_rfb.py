@@ -681,11 +681,16 @@ class QWidgetRFB(RemoteFrameBuffer):
         finally:
             self.widget.setAttribute(attr, True)
 
-    def _redraw_later(self):
-        """Draw periodically while popups or dialogs are open.
+    def _busy(self):
+        """Whether the widget says it is working (its ``busy()``, e.g. a fit)."""
+        busy = getattr(self.widget, "busy", None)
+        return bool(busy and busy())
 
-        Qt timers (e.g. opening or switching a submenu) only run when a frame is
-        drawn; unchanged frames are not sent.
+    def _redraw_later(self):
+        """Draw periodically while popups or dialogs are open, or the widget is busy.
+
+        Qt timers (e.g. opening or switching a submenu, or polling work in a thread)
+        only run when a frame is drawn; unchanged frames are not sent.
         """
         if self._overlay_redraw is not None:
             return
@@ -702,7 +707,7 @@ class QWidgetRFB(RemoteFrameBuffer):
         if self.widget is None or self.status != "active":
             return
         self.request_draw()
-        if self._live_overlays():
+        if self._live_overlays() or self._busy():
             self._redraw_later()
 
     def render_image(self, max_side=_STATIC_MAX_SIDE):
@@ -797,6 +802,8 @@ class QWidgetRFB(RemoteFrameBuffer):
             self._place_overlays()
             self._mark_focus()
             frame = self._render()[1]
+            if self._busy():
+                self._redraw_later()
         last = self._rfb_last_frame
         if (
             last is not None
@@ -954,7 +961,7 @@ class QWidgetRFB(RemoteFrameBuffer):
         overlays = self._live_overlays()
         self._place_overlays()
         self.request_draw()
-        if overlays:
+        if overlays or self._busy():
             self._redraw_later()
 
     # ----- zoom
