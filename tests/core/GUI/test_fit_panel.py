@@ -1415,21 +1415,29 @@ def test_fit_all_in_a_thread(make_panel):
             qt_runtime.run_qt_events()
             time.sleep(0.02)
 
-    panel._fit_all()
-    assert panel.fit_all_button.text() == "Cancel" and not panel.fit_progress.isHidden()
-    assert not panel.fit_button.isEnabled() and panel.fit_progress.maximum() == 30
-    wait()
-    assert (
-        panel.fit_all_button.text() == "Fit all slices" and panel.fit_button.isEnabled()
-    )
-    assert (
-        not panel.fit_progress.isVisible() and "Fitted 30 curves" in panel.status.text()
-    )
+    import sys
+
+    from peaks.core.fitting import fit as fit_module
+
+    # While fitting, the thread hands the GIL back sooner (or every redraw of the
+    # panel waits for it, freezing the panel for seconds)
+    interval, during = sys.getswitchinterval(), []
+    fit_module._slice_callbacks.append(lambda: during.append(sys.getswitchinterval()))
+    try:
+        panel._fit_all()
+        assert panel.fit_all_button.text() == "Cancel"
+        assert not panel.fit_progress.isHidden() and not panel.fit_button.isEnabled()
+        assert panel.fit_progress.maximum() == 30
+        wait()
+    finally:
+        fit_module._slice_callbacks.pop(0)
+    assert during and max(during) <= 2e-4 and sys.getswitchinterval() == interval
+    assert panel.fit_all_button.text() == "Fit all slices"
+    assert panel.fit_button.isEnabled() and panel.fit_progress.isHidden()
+    assert "Fitted 30 curves" in panel.status.text()
     assert panel.fit_all["p0_center"].shape == (6, 5)
 
     # Cancelled from its first slice: the previous result stays
-    from peaks.core.fitting import fit as fit_module
-
     fit_module._slice_callbacks.append(lambda: time.sleep(0.05))  # slow it down
     try:
         panel._fit_all()

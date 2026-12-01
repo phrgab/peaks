@@ -6,6 +6,7 @@ import itertools
 import operator
 import os
 import re
+import sys
 import threading
 import types
 from functools import reduce
@@ -2856,12 +2857,19 @@ class _FitPanel(QtWidgets.QMainWindow):
             # shortcut: the callback also sees fits run elsewhere meanwhile (e.g. a
             # notebook cell); pass one to .fit if that matters
             fit_module._slice_callbacks.append(slice_fitted)
+            # Hand the GIL back to the panel sooner: redrawing it calls into Python
+            # hundreds of times, each waiting up to the switch interval (5 ms) for
+            # this thread, which froze the panel for seconds. The fit is no slower.
+            # shortcut: process-wide while fitting; restored by the first run to end
+            interval = sys.getswitchinterval()
+            sys.setswitchinterval(min(interval, 2e-4))
             try:
                 exec(code, namespace)  # the code does the rest
                 run.result = namespace["fit_result"]
             except BaseException as e:
                 run.error = e
             finally:
+                sys.setswitchinterval(interval)
                 fit_module._slice_callbacks.remove(slice_fitted)
 
         self.fit_run = run
