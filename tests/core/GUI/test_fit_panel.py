@@ -1173,6 +1173,7 @@ def test_spatial_map_integrated(make_panel):
         ) in panel.code_text.toPlainText()
         panel._set_mode("Independent")
         assert panel.side_tabs.tabText(panel.fit_tab) == "Fit all: Independent"
+        assert "chosen position" in panel.mode_hint.text()  # no red line in 1D
         code = panel.code_text.toPlainText()
         assert (
             'fit_result = data.mean("theta_par").fit(model, params, '
@@ -1186,6 +1187,10 @@ def test_spatial_map_integrated(make_panel):
         )
         assert len(panel.fit_all_curve.getData()[0]) > 0  # the fit at this position
         panel.map_combo.setCurrentText("p0_center")  # a parameter map
+        assert (
+            panel.map_combo.sizeHint().width()
+            > panel.map_combo.fontMetrics().horizontalAdvance("p0_center")
+        )
         np.testing.assert_allclose(panel.map_image.image, centres, atol=1e-4)
         panel._clear_fit_all()
         assert panel.map_combo.count() == 1  # back to the intensity

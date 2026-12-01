@@ -860,6 +860,9 @@ class _FitPanel(QtWidgets.QMainWindow):
             header = QtWidgets.QHBoxLayout()
             header.addWidget(QtWidgets.QLabel("Map:"))
             self.map_combo = QtWidgets.QComboBox()
+            self.map_combo.setSizeAdjustPolicy(  # show the parameter names in full
+                QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents
+            )
             self.map_combo.addItem("Intensity")
             self.map_combo.setToolTip(
                 "The map shows the intensity, or a fitted parameter after Fit all. "
@@ -1473,6 +1476,12 @@ class _FitPanel(QtWidgets.QMainWindow):
     def _mode_text(self):
         """The explanation of the mode, including how positions are fitted."""
         mode = self._mode()
+        if self.nav_dims and mode == "Independent" and self.data.ndim == 1:
+            return (  # no red line: the starting values are set at a position
+                "Every position starts from the table's parameters (set at the chosen "
+                "position). For features that barely move; runs in parallel for lazy "
+                "data."
+            )
         if not self.nav_dims or mode == "Independent":
             return MODES[mode]
         if self.data.ndim == 2:
