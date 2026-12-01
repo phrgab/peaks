@@ -364,6 +364,19 @@ def _copy_param(dst, src):
         dst.set(value=src.value)
 
 
+def _limit_to(plot, x, y=None):
+    """Stop panning or zooming a plot past the data, as in the display panels."""
+    limits = {}
+    for axis, values in (("x", x), ("y", y)):
+        if values is None or len(values) == 0:
+            continue
+        lo, hi = float(np.nanmin(values)), float(np.nanmax(values))
+        half = (hi - lo) / max(len(values) - 1, 1) / 2  # image pixels: half a step
+        if hi - lo > 0:
+            limits |= {f"{axis}Min": lo - half, f"{axis}Max": hi + half}
+    plot.getViewBox().setLimits(**limits)
+
+
 class _ExprEdit(QtWidgets.QLineEdit):
     """Line edit for an Expr, completing parameter names like a shell.
 
@@ -769,13 +782,23 @@ class _FitPanel(QtWidgets.QMainWindow):
         row = QtWidgets.QHBoxLayout(box)
         row.setContentsMargins(4, 0, 4, 0)
         self.integrate_button = self._dims_button(
-            "Integrate", self.data_original.dims, self.integrate, self._integrate_toggled
+            "Integrate",
+            self.data_original.dims,
+            self.integrate,
+            self._integrate_toggled,
+            self._integrate_allowed,
+            "Nothing would be left to fit.",
         )
         self.integrate_button.setToolTip(
             "Average over these dimensions before fitting (as tot and DOS do)"
         )
         self.navigate_button = self._dims_button(
-            "Navigate", self.full_given.dims, self.nav_dims, self._navigate_toggled
+            "Navigate",
+            self.full_given.dims,
+            self.nav_dims,
+            self._navigate_toggled,
+            self._navigate_allowed,
+            "Leave one or two dimensions to show; the others are navigated.",
         )
         self.navigate_button.setToolTip(
             "Dimensions stepped through (as disp's primary_dim): the first two as a "
@@ -788,8 +811,12 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.navigate_button.setVisible(self.full_given.ndim >= 3)
         return box
 
-    def _dims_button(self, title, dims, checked, toggled):
-        """A button whose menu ticks dimensions; its text lists the ticked ones."""
+    def _dims_button(self, title, dims, checked, toggled, allowed, refusal):
+        """A button whose menu ticks dimensions; its text lists the ticked ones.
+
+        Ticks that would leave an invalid layout (``allowed(dim)`` false) are greyed,
+        and undone with ``refusal`` shown if made anyway.
+        """
         button = QtWidgets.QToolButton()
         button.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         button.setText(f"{title}: {', '.join(checked) or 'none'} ▾")
@@ -798,29 +825,45 @@ class _FitPanel(QtWidgets.QMainWindow):
             action = menu.addAction(dim)
             action.setCheckable(True)
             action.setChecked(dim in checked)
-            action.toggled.connect(lambda on, d=dim: toggled(d, on))
+
+            def tick(on, d=dim, a=action):
+                if allowed(d):
+                    return toggled(d, on)
+                with QtCore.QSignalBlocker(a):
+                    a.setChecked(not on)
+                self._refuse(refusal)
+
+            action.toggled.connect(tick)
+        menu.aboutToShow.connect(
+            lambda: [a.setEnabled(allowed(a.text())) for a in menu.actions()]
+        )
         button.setMenu(menu)
         return button
 
+    def _toggled_dims(self, current, dims, dim):
+        """``current`` with ``dim`` ticked or unticked, in the order of ``dims``."""
+        return [d for d in dims if (d in current) != (d == dim)]
+
+    def _integrate_allowed(self, dim):
+        """Something must be left to fit."""
+        dims = self.data_original.dims
+        return len(self._toggled_dims(self.integrate, dims, dim)) < len(dims)
+
+    def _navigate_allowed(self, dim):
+        """One or two dimensions must be left to show, all the others navigated."""
+        dims = self.full_given.dims
+        navigate = self._toggled_dims(self.nav_dims, dims, dim)
+        nav, view = _split_dims(self.data_original.dims, dims, navigate)
+        return set(nav) == set(navigate) and len(view) >= 1
+
     def _integrate_toggled(self, dim, on):
-        integrate = [
-            d for d in self.data_original.dims if d in self.integrate or d == dim
-        ]
-        if not on:
-            integrate.remove(dim)
-        if len(integrate) >= self.data_original.ndim:
-            return self._refuse("Nothing would be left to fit.")
+        integrate = self._toggled_dims(self.integrate, self.data_original.dims, dim)
         primary = [d for d in self.nav_dims if d not in integrate] or None
         self._relayout(primary, integrate)
 
     def _navigate_toggled(self, dim, on):
-        primary = [d for d in self.nav_dims if d != dim] + ([dim] if on else [])
-        primary = [d for d in self.full_given.dims if d in primary]
-        if len(primary) >= self.full_given.ndim:
-            return self._refuse(
-                "Leave at least one dimension for the independent variable."
-            )
-        self._relayout(primary, self.integrate)
+        dims = self.full_given.dims
+        self._relayout(self._toggled_dims(self.nav_dims, dims, dim), self.integrate)
 
     def _relayout(self, navigate, integrate):
         """Lay out the panel again for new Integrate/Navigate choices, keeping the model."""
@@ -885,6 +928,7 @@ class _FitPanel(QtWidgets.QMainWindow):
                 pg.QtGui.QTransform(dx, 0, 0, 0, dy, 0, x[0] - dx / 2, y[0] - dy / 2, 1)
             )
             self.map_plot.addItem(self.map_image)
+            _limit_to(self.map_plot, x, y)
             self.map_bar = pg.ColorBarItem(
                 colorMap=pg.colormap.get("Greys", source="matplotlib"),
                 colorMapMenu=True,
@@ -1140,6 +1184,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             pg.QtGui.QTransform(dx, 0, 0, 0, dy, 0, x[0] - dx / 2, y[0] - dy / 2, 1)
         )
         image_plot.addItem(image)
+        _limit_to(image_plot, x, y)
         self.image_item = image
         # Colour bar as in the display panels: right-click for colour maps, drag
         # the ends to set the range
@@ -1253,6 +1298,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.range_region.sigRegionChanged.connect(self._range_changed)
         self.range_region.sigRegionChangeFinished.connect(self._crop_finished)
         self.fit_all_curve = self.dc_plot.plot(pen=pg.mkPen((0, 200, 0), width=1.5))
+        _limit_to(self.dc_plot, self.x)
         self.resid_plot = self.resid_view.addPlot()
         self.resid_plot.setXLink(self.dc_plot)
         self.resid_plot.setLabels(left="residual")

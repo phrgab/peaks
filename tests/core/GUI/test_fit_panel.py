@@ -1310,6 +1310,24 @@ def test_integrate_and_navigate_controls(make_panel):
         action.setChecked(on)
         qt_runtime.run_qt_events()  # the panel is laid out again
 
+    def enabled(button):
+        button.menu().aboutToShow.emit()
+        return {a.text(): a.isEnabled() for a in button.menu().actions()}
+
+    # Unticking x1 would leave three dims, too many to show (x1 would stay navigated)
+    assert enabled(panel.navigate_button) == {
+        "x1": False,
+        "x2": False,
+        "eV": True,
+        "theta_par": True,
+    }
+    tick(panel.navigate_button, "x1", on=False)  # refused and undone
+    assert panel.nav_dims == ["x1", "x2"] and "Leave one or two" in panel.status.text()
+    assert all(
+        a.isChecked() == (a.text() in ("x1", "x2"))
+        for a in panel.navigate_button.menu().actions()
+    )
+
     tick(panel.integrate_button, "theta_par")
     assert panel.integrate == ["theta_par"] and panel.data.dims == ("eV",)
     assert panel.nav_dims == ["x1", "x2"] and panel.indep == "eV"
@@ -1317,6 +1335,7 @@ def test_integrate_and_navigate_controls(make_panel):
     assert {n: panel.params[n].value for n in panel._visible_params()} == params
     assert 'data.mean("theta_par").fit(' in panel.code_text.toPlainText()
 
+    assert not enabled(panel.navigate_button)["eV"]  # nothing left to show
     tick(panel.navigate_button, "x2", on=False)  # navigate x1 only
     assert panel.nav_dims == ["x1"] and panel.data.dims == ("x2", "eV")
     assert "x1" in panel.sliders and panel.map_plot is None
@@ -1327,8 +1346,12 @@ def test_integrate_and_navigate_controls(make_panel):
     assert panel.navigate_button.isHidden()  # 2D: the fit direction is chosen below
     tick(panel.integrate_button, "eV")  # fine: 1D along x1 (fitted along it)
     assert panel.data.dims == ("x1",) and panel.indep == "x1"
+    assert not enabled(panel.integrate_button)["x1"]
     tick(panel.integrate_button, "x1")  # nothing would be left to fit
     assert "Nothing would be left" in panel.status.text()
+    assert not next(
+        a for a in panel.integrate_button.menu().actions() if a.text() == "x1"
+    ).isChecked()
     assert panel.integrate == ["x2", "eV", "theta_par"]
     tick(panel.integrate_button, "eV", on=False)  # back to (x1, eV)
     panel._set_indep("eV")
@@ -1338,3 +1361,23 @@ def test_integrate_and_navigate_controls(make_panel):
     assert other.integrate == ["x2", "theta_par"] and other.nav_dims == []
     assert other.indep == "eV"
     assert other.code_text.toPlainText() == panel.code_text.toPlainText()
+
+
+def test_views_cannot_pan_past_the_data(make_panel):
+    data, _ = spatial_map()
+    panel = make_panel(data, integrate=["theta_par"])
+    panel_2d = make_panel(dispersion()[0])
+    plots = [panel.map_plot, panel.dc_plot, panel_2d.image_plot, panel_2d.dc_plot]
+    for plot in plots:
+        box = plot.getViewBox()
+        (x0, x1), (y0, y1) = box.viewRange()
+        box.translateBy(x=1e6 * (x1 - x0), y=1e6 * (y1 - y0))
+        limits = box.state["limits"]
+        assert box.viewRange()[0][1] <= limits["xLimits"][1] + 1e-9
+        if limits["yLimits"][1] is not None:
+            assert box.viewRange()[1][1] <= limits["yLimits"][1] + 1e-9
+    xs = data["x2"].values  # the map has x2 along x, as disp
+    step = (xs.max() - xs.min()) / (len(xs) - 1)
+    assert panel.map_plot.getViewBox().state["limits"]["xLimits"] == pytest.approx(
+        [xs.min() - step / 2, xs.max() + step / 2]
+    )
