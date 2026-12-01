@@ -20,8 +20,10 @@ def make_panel():
     qt_runtime._get_runtime(headless_fallback=True)
     panels = []
 
-    def make(data, independent_var=None, models=None):
-        panels.append(_FitPanel(data, independent_var, "data", models))
+    def make(data, independent_var=None, models=None, primary_dim=None, integrate=None):
+        panels.append(
+            _FitPanel(data, independent_var, "data", models, primary_dim, integrate)
+        )
         return panels[-1]
 
     yield make
@@ -1142,9 +1144,8 @@ def test_spatial_map_integrated(make_panel):
         assert panel.nav_dims == ["x1", "x2"] and panel.data.dims == ("eV",)
         assert panel.map_plot is not None and not panel.sliders
         assert panel.side_tabs.isTabVisible(panel.fit_tab)
-        assert panel._mode() == "Independent"
-        assert not panel.mode_buttons["Sequential"].isEnabled()
-        assert panel.side_tabs.tabText(panel.fit_tab) == "Fit all: Independent"
+        assert panel._mode() == "Sequential" and not panel.seq_row.isHidden()
+        assert not panel.mode_buttons["Keyframes"].isEnabled()  # 1D view
 
         # Choose a position on the map: the curve is the angle-integrated EDC there
         panel.map_marker.setPos(4.2, 1.9)  # x2 on x, x1 on y (as disp)
@@ -1157,6 +1158,11 @@ def test_spatial_map_integrated(make_panel):
         panel._add_component("Gaussian")
         panel._test_fit()
         assert panel.params["p0_center"].value == pytest.approx(centres[2, 4], abs=1e-4)
+        assert (  # across the map, along x2 from the chosen position
+            'independent_var="eV", sequential_dim="x2", sequential_start={"x2": 4})'
+        ) in panel.code_text.toPlainText()
+        panel._set_mode("Independent")
+        assert panel.side_tabs.tabText(panel.fit_tab) == "Fit all: Independent"
         code = panel.code_text.toPlainText()
         assert (
             'fit_result = data.mean("theta_par").fit(model, params, '
@@ -1201,9 +1207,74 @@ def test_3d_data_with_a_slider(make_panel):
     panel._add_component("Constant")
     panel._add_component("Gaussian")
     panel._test_fit()
+    assert (  # along the image's slice axis, at every eV
+        'sequential_dim="ky", sequential_start={"ky": -1})'
+        in panel.code_text.toPlainText()
+    )
+    panel._set_mode("Independent")
     assert 'independent_var="kx", sequential=False' in panel.code_text.toPlainText()
     panel._fit_all()
     np.testing.assert_allclose(
         panel.fit_all["p0_center"].transpose("ky", "eV"), centres[..., 0], atol=1e-3
     )
     assert len(panel.overlay) == 1  # the fitted centres at this eV, on the image
+
+
+def test_sequential_across_a_map(make_panel):
+    # A peak moving 8 widths along x2: too far for independent fits from one start
+    x1, x2, eV = np.arange(3.0), np.arange(9.0), np.linspace(0, 5, 251)
+    centres = 1.5 + 0.2 * x2[None, :] + 0.05 * x1[:, None]
+    values = gaussian(eV, 1, centres[..., None], 0.1) + 0.1
+    data = xr.DataArray(
+        values, coords={"x1": x1, "x2": x2, "eV": eV}, dims=("x1", "x2", "eV")
+    )
+    panel = make_panel(data, primary_dim=("x1", "x2"))
+    assert panel.nav_dims == ["x1", "x2"] and panel.data.dims == ("eV",)
+    panel._set_position({"x1": 1, "x2": 4})
+    panel._add_component("Constant")
+    panel._add_component("Gaussian")
+    panel._test_fit()
+    panel._set_mode("Independent")
+    panel._fit_all()
+    independent = panel.fit_all["p0_center"].transpose("x1", "x2").values
+    assert np.abs(independent - centres).max() > 0.1  # loses the far positions
+
+    panel._set_mode("Sequential")
+    assert panel.seq_combo.currentText() == "x2"
+    assert "along x2" in panel.mode_hint.text() and "each x1" in panel.mode_hint.text()
+    panel._fit_all()
+    np.testing.assert_allclose(
+        panel.fit_all["p0_center"].transpose("x1", "x2"), centres, atol=1e-4
+    )
+    other = make_panel(data, primary_dim=("x1", "x2"))
+    panel.seq_combo.setCurrentText("x1")
+    other.set_state(panel.get_state())
+    assert other.seq_combo.currentText() == "x1"
+
+
+def test_keyframes_at_every_position(make_panel):
+    # (x, eV, k): at each x, a band dispersing strongly in eV (MDC fits along k)
+    x, eV, k = np.arange(3.0), np.linspace(0, -0.4, 41), np.linspace(-10, 10, 401)
+    centres = 8 - 30 * eV**2 - 5 * eV + 0.1 * x[:, None]
+    values = gaussian(k, 1, centres[..., None], 0.2) + 0.1
+    data = xr.DataArray(values, coords={"x": x, "eV": eV, "k": k}, dims=("x", "eV", "k"))
+    panel = make_panel(data, primary_dim="x")
+    assert panel.nav_dims == ["x"] and panel.data.dims == ("eV", "k")
+    panel._add_component("Constant")
+    panel._add_component("Gaussian")
+    panel._test_fit()
+    panel._set_mode("Keyframes")
+    assert "The same at every position" in panel.mode_hint.text()
+    panel._set_keyframe()
+    handle = panel.components[1]["items"][1]
+    for i in (20, 40):
+        panel._restore_slice(i)
+        handle.setPos(centres[1, i], handle.pos().y())  # x = 1, the position shown
+        panel._test_fit()
+        panel._set_keyframe()
+    code = panel.code_text.toPlainText()
+    assert "keyframe_params(params, keyframes" in code
+    panel._fit_all()
+    np.testing.assert_allclose(
+        panel.fit_all["p0_center"].transpose("x", "eV"), centres, atol=1e-3
+    )

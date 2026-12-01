@@ -195,7 +195,9 @@ def fit_panel(
         import peaks as pks
 
         # Angle-integrated spectra of a spatial map (x1, x2, eV, theta_par): a map of
-        # the positions, the EDC at the chosen one, and all positions fitted
+        # the positions, the EDC at the chosen one, and all positions fitted (each
+        # starting from its neighbour's fit, outwards from the chosen position, or
+        # independently)
         spatial_map.fit_panel(integrate="theta_par")
 
         disp = pks.load("disp.ibw")
@@ -525,6 +527,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         self._set_indep(self.indep)
         self._update_map()
         self._update_position_display()
+        self._mode_changed()  # its controls and explanation
 
     # ##############################
     # GUI layout
@@ -667,15 +670,13 @@ class _FitPanel(QtWidgets.QMainWindow):
         tabs.addTab(model_page, "Model")
         self.fit_tab = tabs.addTab(self._build_fit_all_page(), "Fit all: Sequential")
         tabs.setTabVisible(self.fit_tab, self.data.ndim == 2 or bool(self.nav_dims))
-        if self.nav_dims:  # stage A: positions are fitted independently
-            self._set_mode("Independent")  # (signals are not connected yet)
-            self.mode_hint.setText(MODES["Independent"])
-            tabs.setTabText(self.fit_tab, "Fit all: Independent")
-            for name in ("Sequential", "Keyframes"):
-                self.mode_buttons[name].setEnabled(False)
-                self.mode_buttons[name].setToolTip(
-                    "Not yet for data with navigated dimensions: fitted independently"
-                )
+        if self.nav_dims and self.data.ndim == 1:  # keyframes are along a slice axis
+            self.mode_buttons["Keyframes"].setEnabled(False)
+            self.mode_buttons["Keyframes"].setToolTip(
+                "Keyframes are along the slice axis of a 2D view; here, use "
+                "Sequential (across the map) or Independent"
+            )
+        self.mode_hint.setText(self._mode_text())  # (signals are not connected yet)
         self.code_text = QtWidgets.QPlainTextEdit(readOnly=True)
         self.code_text.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
         tabs.addTab(self.code_text, "Code")
@@ -956,6 +957,19 @@ class _FitPanel(QtWidgets.QMainWindow):
             modes.addWidget(button)
         self.mode_buttons["Sequential"].setChecked(True)
         layout.addLayout(modes)
+        # Sequential across the map: along which navigated dimension (1D views)
+        self.seq_row = QtWidgets.QWidget()
+        seq_layout = QtWidgets.QHBoxLayout(self.seq_row)
+        seq_layout.setContentsMargins(0, 0, 0, 0)
+        seq_layout.addWidget(QtWidgets.QLabel("Sequential along:"))
+        self.seq_combo = QtWidgets.QComboBox()
+        across = self.nav_dims[1:2] if len(self.nav_dims) >= 2 else self.nav_dims
+        self.seq_combo.addItems(across + [d for d in self.nav_dims if d not in across])
+        self.seq_combo.currentTextChanged.connect(lambda _: self._mode_changed())
+        seq_layout.addWidget(self.seq_combo)
+        seq_layout.addStretch()
+        self.seq_row.setVisible(False)
+        layout.addWidget(self.seq_row)
         self.mode_hint = QtWidgets.QLabel(MODES["Sequential"])
         self.mode_hint.setWordWrap(True)
         self.mode_hint.setStyleSheet("color: grey;")
@@ -1342,11 +1356,31 @@ class _FitPanel(QtWidgets.QMainWindow):
 
     def _mode_changed(self):
         """Show the mode's controls and explanation; relabel the slice line."""
-        self.keyframe_row.setVisible(self._mode() == "Keyframes")
-        self.mode_hint.setText(MODES[self._mode()])
-        self.side_tabs.setTabText(self.fit_tab, f"Fit all: {self._mode()}")
-        if self.data.ndim == 2:
+        mode = self._mode()
+        self.keyframe_row.setVisible(mode == "Keyframes")
+        self.seq_row.setVisible(
+            mode == "Sequential" and bool(self.nav_dims) and self.data.ndim == 1
+        )
+        self.mode_hint.setText(self._mode_text())
+        self.side_tabs.setTabText(self.fit_tab, f"Fit all: {mode}")
+        if self.data.ndim == 2 or self.nav_dims:
             self._refresh()
+
+    def _mode_text(self):
+        """The explanation of the mode, including how positions are fitted."""
+        mode = self._mode()
+        if not self.nav_dims or mode == "Independent":
+            return MODES[mode]
+        if self.data.ndim == 2:
+            return MODES[mode] + " The same at every position, separately."
+        dim = self.seq_combo.currentText()
+        others = [d for d in self.nav_dims if d != dim]
+        rows = f", separately for each {' and '.join(others)}" if others else ""
+        return (
+            "Starts at the chosen position with the table's parameters; each next "
+            f"position along {dim} starts from its neighbour's fit, outwards in both "
+            f"directions{rows}."
+        )
 
     # ##############################
     # Keyframes
@@ -2303,10 +2337,28 @@ class _FitPanel(QtWidgets.QMainWindow):
         )
         method = self.method_combo.currentText()
         m = "" if method == METHODS[0] else f', method="{method}"'
-        if self.nav_dims:  # every curve at every position, independently
+        mode = self._mode()
+        if self.nav_dims and (
+            mode == "Independent" or (mode == "Keyframes" and not self.keyframes)
+        ):  # every curve at every position, independently
+            if mode == "Keyframes":
+                lines.append("# No keyframes set: every slice starts from `params`")
             return lines + [
                 f'fit_result = {data}.fit(model, params, independent_var="{self.indep}", '
                 f"sequential=False{m})"
+            ]
+        if self.nav_dims and mode == "Sequential":
+            if self.data.ndim == 2:  # along the slice axis, at every position
+                dim, values = self.other, self.data[self.other].values
+                index = self.slice_index
+            else:  # across the map, from the chosen position
+                dim = self.seq_combo.currentText()
+                values, index = self.full_given[dim].values, self.nav_index[dim]
+            step = abs(values[1] - values[0]) if len(values) > 1 else 1
+            start = _fmt_close(values[index], step / 4)
+            return lines + [
+                f'fit_result = {data}.fit(model, params, independent_var="{self.indep}", '
+                f'sequential_dim="{dim}", sequential_start={{"{dim}": {start}}}{m})'
             ]
         if self.data.ndim == 1:
             return [f"fit_result = {data}.fit(model, params{m})"]
@@ -2573,6 +2625,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             "indep": self.indep,
             "slice_index": self.slice_index,
             "nav_index": dict(self.nav_index),
+            "seq_dim": self.seq_combo.currentText(),
             "average": self.average_box.value(),
             "components": [[c["kind"], c["prefix"]] for c in self.components],
             "fermi": self.fermi_check.isChecked(),
@@ -2609,6 +2662,10 @@ class _FitPanel(QtWidgets.QMainWindow):
         steps = [
             ("independent variable", lambda: self._set_indep(state["indep"])),
             ("position", lambda: self._restore_position(state.get("nav_index"))),
+            (
+                "sequential along",
+                lambda: self.seq_combo.setCurrentText(state["seq_dim"]),
+            ),
             ("average", lambda: self.average_box.setValue(state["average"])),
             ("slice", lambda: self._restore_slice(state["slice_index"])),
             ("mode", lambda: self._set_mode(state["mode"])),
