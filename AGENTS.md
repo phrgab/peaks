@@ -187,7 +187,7 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
   - sequential: bool (optional, default=True) — update initial params from previous slice when fitting 2D data
   - reverse_sequential_fit_order: bool (optional, default=False) — start a sequential fit from the last slice
   - sequential_start: dict (optional, default=None) — start a sequential fit from the nearest slice to {dim: value}, fitting outwards in both directions; not with reverse_sequential_fit_order
-  - sequential_dim: str (optional, default=None) — for data with more than two dimensions, fit sequentially along this dimension, separately at every position of the others (e.g. across a spatial map)
+  - sequential_dim: str or list of str (optional, default=None) — for data with more than two dimensions, fit sequentially along this dimension, separately at every position of the others; several dimensions fit outwards across them all (e.g. ("x2", "x1") across a spatial map, each position starting from a fitted neighbour)
   - method: str (optional, default='leastsq') — lmfit fitting method, e.g. 'least_squares' (avoids leastsq freezing a parameter that lands on ~0, e.g. a band centre at normal emission)
   - fit_kws: dict (optional, default=None) — options for the fitting method
 - returns: xr.Dataset with best-fit parameter values, uncertainties, and lmfit ModelResult objects, in data order; slices whose fit fails are NaN (with a warning)

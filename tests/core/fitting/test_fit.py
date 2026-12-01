@@ -157,7 +157,7 @@ class TestFitStartAndPerSlice:
     def test_sequential_start_errors(self):
         da, centres = self._band()
         model, params = self._params(centres[0])
-        with pytest.raises(ValueError, match="single key"):
+        with pytest.raises(ValueError, match="keys among"):
             da.fit(model, params, independent_var="k", sequential_start={"k": 0})
         with pytest.raises(ValueError, match="not both"):
             da.fit(
@@ -298,6 +298,38 @@ class TestFitStartAndPerSlice:
             )
         assert np.isnan(result["center"].sel(x=1)).all()
         np.testing.assert_allclose(result["center"].sel(x=2), centres[2], atol=1e-4)
+
+    def test_sequential_outwards_across_a_map(self):
+        # A peak moving one width per position along both x1 and x2: nine widths across
+        x1, x2, k = np.arange(10.0), np.arange(10.0), np.linspace(0, 2, 201)
+        centres = 0.5 + 0.05 * x1[:, None] + 0.05 * x2[None, :]
+        values = np.exp(-((k - centres[..., None]) ** 2) / (2 * 0.05**2))
+        da = xr.DataArray(
+            values, coords={"x1": x1, "x2": x2, "k": k}, dims=("x1", "x2", "k")
+        )
+        model = GaussianModel()
+        params = model.make_params(center=centres[4, 5], sigma=0.05, amplitude=0.125)
+        start = {"x1": 4, "x2": 5}
+        result = da.fit(
+            model,
+            params,
+            independent_var="k",
+            sequential_dim=("x2", "x1"),
+            sequential_start=start,
+        )
+        np.testing.assert_allclose(
+            result["center"].transpose("x1", "x2"), centres, atol=1e-4
+        )
+        with pytest.raises(ValueError, match="different dimensions"):
+            da.fit(model, params, independent_var="k", sequential_dim=("x1", "x1"))
+        with pytest.raises(ValueError, match="keys among"):
+            da.fit(
+                model,
+                params,
+                independent_var="k",
+                sequential_dim="x1",
+                sequential_start={"x2": 0},
+            )
 
     def test_sequential_dim_errors(self):
         da, centres = self._band()
