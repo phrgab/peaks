@@ -213,6 +213,48 @@ class TestFitStartAndPerSlice:
         per_slice = keyframe_params(params, keyframes, da.eV)
         assert per_slice.values[-1]["sigma"].value == 0.025  # kept within bounds
 
+    def test_keyframes_across_a_map(self):
+        from peaks.core.fitting.fit import keyframe_params
+
+        x1, x2, k = np.arange(10.0), np.arange(0, 50.0, 5), np.linspace(0, 2, 201)
+        centres = 0.5 + 0.05 * x1[:, None] + 0.01 * x2[None, :]
+        values = np.exp(-((k - centres[..., None]) ** 2) / (2 * 0.05**2))
+        da = xr.DataArray(
+            values, coords={"x1": x1, "x2": x2, "k": k}, dims=("x1", "x2", "k")
+        )
+        model, params = self._params(0)
+        params["sigma"].set(value=0.05)
+
+        def centre(x1_, x2_):
+            return {"center": 0.5 + 0.05 * x1_ + 0.01 * x2_}
+
+        corners = {(a, b): centre(a, b) for a in (0, 9) for b in (0, 45)}
+        per_position = keyframe_params(params, corners, [da.x1, da.x2])
+        assert per_position.dims == ("x1", "x2")
+        start = np.vectorize(lambda p: p["center"].value)(per_position.values)
+        np.testing.assert_allclose(start, centres)  # linear: exact between keyframes
+        assert per_position.values[3, 4]["sigma"].value == 0.05  # not keyframed
+        result = da.fit(model, per_position, independent_var="k")
+        np.testing.assert_allclose(result["center"], centres, atol=1e-4)
+
+        # Inside three keyframes linear; outside them, the nearest keyframe's value
+        three = {(0, 0): centre(0, 0), (9, 0): centre(9, 0), (0, 45): centre(0, 45)}
+        start = np.vectorize(lambda p: p["center"].value)(
+            keyframe_params(params, three, [da.x1, da.x2]).values
+        )
+        np.testing.assert_allclose(start[2, 3], centres[2, 3])
+        assert start[9, 9] in [f["center"] for f in three.values()]
+        # Two keyframes: along the line through them only (extrapolated), within bounds
+        params["center"].set(max=1.0)
+        two = {(2, 10): centre(2, 10), (6, 10): centre(6, 10)}
+        start = np.vectorize(lambda p: p["center"].value)(
+            keyframe_params(params, two, [da.x1, da.x2]).values
+        )
+        np.testing.assert_allclose(start, np.minimum(centres[:, [2]] + 0 * x2, 1.0))
+        # One keyframe: the same everywhere
+        one = keyframe_params(params, {(2, 10): {"center": 0.7}}, [da.x1, da.x2])
+        assert {p["center"].value for p in one.values.flat} == {0.7}
+
     def test_failed_slices_are_nan(self):
         da, centres = self._band()
         da = da.where(da.eV > -0.355)  # last 5 slices all NaN: the fit raises for them

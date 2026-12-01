@@ -339,11 +339,44 @@ def interpolate_keyframes(x, positions, values, bounds=(-np.inf, np.inf)):
     return np.clip(out, *bounds)
 
 
+def interpolate_keyframes_nd(points, positions, values, bounds=(-np.inf, np.inf)):
+    """Values at ``points`` (one row per point), interpolated between keyframes in several dimensions.
+
+    Linear between the keyframes (by triangulation) and the nearest keyframe's value outside them; with
+    keyframes along a line (e.g. only two), linear along it (extrapolated as by `interpolate_keyframes`)
+    and constant across it. The result is kept within ``bounds``.
+    """
+    from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
+
+    points = np.asarray(points, dtype=float)
+    positions = np.asarray(positions, dtype=float)
+    values = np.asarray(values, dtype=float)
+    # Scale each dimension by its extent, so that "nearest" does not depend on the units
+    scale = np.ptp(points, axis=0)
+    scale[scale == 0] = 1
+    points, positions = points / scale, positions / scale
+    centred = positions - positions.mean(axis=0)
+    rank = np.linalg.matrix_rank(centred) if len(positions) > 1 else 0
+    if rank == 0:  # one keyframe (or all at the same place)
+        out = np.full(len(points), values.mean())
+    elif rank == 1:  # along a line
+        direction = np.linalg.svd(centred)[2][0]
+        out = interpolate_keyframes(points @ direction, positions @ direction, values)
+    elif rank == points.shape[1]:
+        out = LinearNDInterpolator(positions, values)(points)
+        outside = np.isnan(out)
+        out[outside] = NearestNDInterpolator(positions, values)(points[outside])
+    else:  # shortcut: e.g. coplanar keyframes in 3D; interpolate in their subspace if needed
+        out = NearestNDInterpolator(positions, values)(points)
+    return np.clip(out, *bounds)
+
+
 def keyframe_params(params, keyframes, coord):
     """Per-slice starting parameters, interpolated linearly between keyframes.
 
     Use with :func:`fit` to give each slice of 2D data its own starting values, e.g. to follow a dispersing band,
-    and fit all slices independently (in parallel for lazily loaded data).
+    and fit all slices independently (in parallel for lazily loaded data). Keyframes can also be set at
+    positions in several dimensions, e.g. across a spatial map.
 
     Parameters
     ----------
@@ -353,14 +386,18 @@ def keyframe_params(params, keyframes, coord):
     keyframes : dict
         ``{coord_value: {param_name: value}}``: the starting values at a few slices. Values are interpolated
         linearly between keyframes and extrapolated linearly beyond the first and last ones, within each
-        parameter's bounds. Constrained parameters are set by their expressions.
-    coord : xarray.DataArray
-        The 1D co-ordinate of the non-independent dimension, e.g. ``data["eV"]``.
+        parameter's bounds. Constrained parameters are set by their expressions. For several coordinates, the
+        keys are tuples of positions, in the order of ``coord``; values are then interpolated between the
+        keyframes (by triangulation), take the nearest keyframe's values outside them, and with keyframes along
+        a line (e.g. two), vary along it only (see :func:`interpolate_keyframes_nd`).
+    coord : xarray.DataArray or list of xarray.DataArray
+        The 1D co-ordinate of the non-independent dimension, e.g. ``data["eV"]``, or several, e.g.
+        ``[data["x1"], data["x2"]]`` for a spatial map.
 
     Returns
     -------
     xarray.DataArray
-        :class:`lmfit.Parameters` along ``coord``, to pass as ``params`` to :func:`fit`.
+        :class:`lmfit.Parameters` along ``coord`` (or over all of them), to pass as ``params`` to :func:`fit`.
 
     Examples
     --------
@@ -373,24 +410,51 @@ def keyframe_params(params, keyframes, coord):
         }
         params_per_slice = keyframe_params(params, keyframes, data["eV"])
         fit_result = data.fit(model, params_per_slice, independent_var="theta_par")
+
+        # Across a spatial map, from keyframes at three positions (x1, x2)
+        keyframes = {
+            (-650, 1855): {"p0_center": 75.2},
+            (-638, 1855): {"p0_center": 75.4},
+            (-644, 1868): {"p0_center": 75.3},
+        }
+        params_per_position = keyframe_params(params, keyframes, [data["x1"], data["x2"]])
+        fit_result = data.fit(model, params_per_position, independent_var="eV")
     """
-    x = np.asarray(coord.values, dtype=float)
+    coords = [coord] if isinstance(coord, xr.DataArray) else list(coord)
+    grids = np.meshgrid(
+        *(np.asarray(c.values, dtype=float) for c in coords), indexing="ij"
+    )
+    points = np.stack([g.ravel() for g in grids], axis=-1)
     names = {name for frame in keyframes.values() for name in frame}
     values = {}  # parameter -> its starting value at each slice
     for name in names:
         if params[name].expr:
             continue  # set by its expression
-        known = [(float(k), f[name]) for k, f in keyframes.items() if name in f]
+        known = [
+            (np.atleast_1d(k).astype(float), f[name])
+            for k, f in keyframes.items()
+            if name in f
+        ]
         positions, ys = zip(*known, strict=True)
         bounds = (params[name].min, params[name].max)
-        values[name] = interpolate_keyframes(x, positions, ys, bounds)
-    per_slice = np.empty(coord.size, dtype=object)
-    for i in range(coord.size):
+        if len(coords) == 1:
+            values[name] = interpolate_keyframes(
+                points[:, 0], [p[0] for p in positions], ys, bounds
+            )
+        else:
+            values[name] = interpolate_keyframes_nd(points, positions, ys, bounds)
+    per_slice = np.empty(len(points), dtype=object)
+    for i in range(len(points)):
         slice_params = params.copy()
         for name, v in values.items():
             slice_params[name].set(value=float(v[i]))
         per_slice[i] = slice_params
-    return xr.DataArray(per_slice, coords={coord.name: coord.values}, dims=coord.name)
+    shape = [c.size for c in coords]
+    return xr.DataArray(
+        per_slice.reshape(shape),
+        coords={c.name: c.values for c in coords},
+        dims=[c.name for c in coords],
+    )
 
 
 def fit_gold(data, EF_correction_type="poly4", **kwargs):

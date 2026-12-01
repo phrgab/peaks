@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - (Alpha) `fit_panel` interactive panel for setting up fits of 1D or 2D data: build the model, drag handles to set starting parameters, test fit, and copy the code for `.fit`; for 2D data, crop (box or polygon), choose sequential, independent or keyframed fitting and fit all slices in the panel. Constraint expressions are validated as they are typed; data of higher dimension (e.g. spatial maps) is navigated (`navigate`: a map of positions or sliders, as `disp`'s `primary_dim`), can be integrated over a dimension (`integrate`), and fitted at every position (sequentially, independently or from keyframes), with maps of the fitted parameters
 - `ActiveShirleyModel`: peaks plus their Shirley background, fitted together (e.g. for XPS core levels)
-- `.fit` options `sequential_start` (fit outwards from a chosen slice), `sequential_dim` (sequential fits of data with more dimensions, e.g. outwards across a spatial map), per-slice starting parameters (e.g. from the new `keyframe_params`), and `method`/`fit_kws` to choose the lmfit fitting method
+- `.fit` options `sequential_start` (fit outwards from a chosen slice), `sequential_dim` (sequential fits of data with more dimensions, e.g. outwards across a spatial map), per-slice starting parameters (e.g. from the new `keyframe_params`, interpolated between keyframe slices or across a map), and `method`/`fit_kws` to choose the lmfit fitting method
 
 ### Fixed
 
