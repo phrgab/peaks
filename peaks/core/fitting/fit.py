@@ -76,7 +76,7 @@ def fit(
     -------
     xarray.DataSet
         A DataSet containing the best-fit parameters, their uncertainties, and the :class:`lmfit.ModelResult` object,
-        in the order of the data. Slices whose fit fails (e.g. too few points after masking) are NaN, with a
+        in the order of the data (computed, for lazily loaded data). Slices whose fit fails (e.g. too few points after masking) are NaN, with a
         warning; if every slice fails, the error is raised.
     """
     per_slice = isinstance(params, xr.DataArray)
@@ -220,6 +220,9 @@ def fit(
         core_dims = [[independent_var], [independent_var]]
         kwargs = {}
         if per_slice:
+            if isinstance(data_array.data, da.array.core.Array):
+                # dask cannot choose chunks for an object array: match the data's
+                params = params.chunk({d: data_array.chunksizes[d] for d in params.dims})
             args.append(params)
             core_dims.append([])
         else:
@@ -239,6 +242,9 @@ def fit(
             },
             keep_attrs=False,
         )
+
+    if isinstance(results.data, da.array.core.Array):
+        results = results.compute()  # fits in parallel; failures are known only after
 
     if failures:
         n_slices = results.size // (2 * n_params + 1)

@@ -313,6 +313,34 @@ class TestFitStartAndPerSlice:
                 sequential_start={"eV": 0},
             )
 
+    def test_lazy_data_fits_in_parallel_with_keyframes_and_failures(self):
+        from peaks.core.fitting import fit as fit_module
+        from peaks.core.fitting.fit import keyframe_params
+
+        da, centres = self._band()
+        da = da.where(da.eV > -0.355)  # last 5 slices all NaN: the fit raises for them
+        model, params = self._params(0)
+        keyframes = {
+            float(da.eV[0]): {"center": centres[0]},
+            float(da.eV[-1]): {"center": centres[-1]},
+        }
+        per_slice = keyframe_params(params, keyframes, da.eV)
+        lazy = da.chunk({"eV": 10})
+        for start in (per_slice, params):  # keyframes, and the same params everywhere
+            if start is params:
+                params["center"].set(value=centres[20])
+                params["sigma"].set(value=0.1)  # wide enough to reach every slice
+            # Call the function directly: the accessor reloads the module, undoing the patch
+            with patch.object(fit_module, "analysis_warning") as warn:
+                result = fit_module.fit(
+                    lazy, model, start, independent_var="k", sequential=False
+                )
+            assert isinstance(result["center"].data, np.ndarray)  # computed
+            assert "failed for 5 of 41" in warn.call_args.args[0]
+            np.testing.assert_allclose(result["center"][:-5], centres[:-5], atol=1e-4)
+        with pytest.raises(ValueError):
+            (lazy * np.nan).fit(model, per_slice, independent_var="k")
+
     def test_all_failed_raises(self):
         da, centres = self._band()
         model, params = self._params(centres[0])
