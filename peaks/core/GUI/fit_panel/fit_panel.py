@@ -515,6 +515,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.data_name = data_name
         self.setWindowTitle("Fit Panel")
         self.setGeometry(100, 100, 1100, 860)
+        # The layout asked for: a re-run cell asking for another one gets it
+        self.call = repr((independent_var, navigate, list(integrate or [])))
         self._setup(independent_var, navigate, integrate)
 
     def _setup(self, independent_var, navigate, integrate):
@@ -2783,6 +2785,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             if n not in self.derived
         }
         return {
+            "call": self.call,
             "dims": list(self.data.dims),
             "indep": self.indep,
             "slice_index": self.slice_index,
@@ -2821,6 +2824,13 @@ class _FitPanel(QtWidgets.QMainWindow):
         }
 
     def set_state(self, state):
+        if state.get("call", self.call) != self.call:
+            # The call's layout changed: keep it, restoring only the model
+            steps = [
+                ("model", lambda: self._restore_model(state)),
+                ("method", lambda: self.method_combo.setCurrentText(state["method"])),
+            ]
+            return qt_runtime.apply_state_steps(steps)
         integrate, primary = state.get("integrate"), state.get("navigate")
         if integrate is not None and (
             integrate != self.integrate or primary != self.nav_dims

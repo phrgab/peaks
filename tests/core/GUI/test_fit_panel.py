@@ -1362,6 +1362,12 @@ def test_integrate_and_navigate_controls(make_panel):
     assert other.indep == "eV"
     assert other.code_text.toPlainText() == panel.code_text.toPlainText()
 
+    # A re-run asking for another layout gets it, keeping the model
+    changed = make_panel(data, integrate=["theta_par"])
+    changed.set_state(panel.get_state())
+    assert changed.integrate == ["theta_par"] and changed.nav_dims == ["x1", "x2"]
+    assert [c["kind"] for c in changed.components] == ["Constant", "Gaussian"]
+
 
 def test_views_cannot_pan_past_the_data(make_panel):
     data, _ = spatial_map()
