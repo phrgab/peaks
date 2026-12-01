@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import pint_xarray
 import pytest
@@ -21,6 +22,14 @@ ureg = pint_xarray.unit_registry
 
 TRUE_SIGMA = 0.003  # eV
 TRUE_T = 60  # K
+
+
+@pytest.fixture(autouse=True)
+def _no_plot_windows():
+    """fit_gold calls plt.show(), which warns under the non-interactive Agg backend."""
+    with patch("peaks.core.fitting.fit.plt.show"):
+        yield
+    plt.close("all")
 
 
 def _gold_edge(temperature=None, n_angles=None):
@@ -124,6 +133,7 @@ def test_fit_gold_explicit_T_bypasses_bad_metadata():
     assert float(result["T"]) == pytest.approx(TRUE_T)
 
 
+@pytest.mark.filterwarnings("ignore:EF_correction_type is deprecated:FutureWarning")
 def test_fit_gold_unknown_EF_correction_type():
     with pytest.raises(ValueError, match="EF_correction_type"):
         _gold_edge(n_angles=3).fit_gold(EF_correction_type="poly7")
@@ -136,6 +146,7 @@ def test_fit_gold_unknown_EF_correction_type():
         {"EF_correction_order": 2, "EF_correction_type": "linear"},
     ],
 )
+@pytest.mark.filterwarnings("ignore:EF_correction_type is deprecated:FutureWarning")
 def test_fit_gold_bad_EF_correction_order(kwargs):
     with pytest.raises(ValueError, match="EF_correction_order"):
         _gold_edge(n_angles=3).fit_gold(**kwargs)
@@ -159,3 +170,52 @@ def test_temperature_above_400K_is_not_clamped():
     da.attrs["_temperature"] = TemperatureMetadataModel(sample=450 * ureg.K)
     assert LinearDosFermiModel().guess(da)["T"].value == pytest.approx(450)
     assert LinearDosFermiModel().guess(da, T=500)["T"].value == pytest.approx(500)
+
+
+class TestFitGold:
+    @pytest.mark.parametrize(
+        "EF_correction_order, expected",
+        [
+            (
+                4,
+                {
+                    "c0": 16.803629590704013,
+                    "c1": 0.00022636528328194577,
+                    "c2": -0.0002222775835049918,
+                    "c3": -6.453745990279035e-07,
+                    "c4": -1.380527081025937e-06,
+                },
+            ),
+            (
+                3,
+                {
+                    "c0": 16.804822069260307,
+                    "c1": 0.00022636523093286966,
+                    "c2": -0.00034106675111900375,
+                    "c3": -6.453737296917145e-07,
+                },
+            ),
+            (
+                2,
+                {
+                    "c0": 16.804822069261,
+                    "c1": 0.00018749217574237317,
+                    "c2": -0.0003410667511398363,
+                },
+            ),
+            (
+                1,
+                {"c0": 16.79340882215599, "c1": 0.00018749217555738323},
+            ),
+        ],
+    )
+    def test_fit_gold(self, poly_gold, EF_correction_order, expected):
+        result = poly_gold.fit_gold(EF_correction_order=EF_correction_order)
+        for order, value in expected.items():
+            assert result.attrs["EF_correction"][order] == pytest.approx(value, rel=1e-5)
+
+    def test_fit_gold_average(self, poly_gold):
+        result = poly_gold.fit_gold(EF_correction_order=0)
+        assert result.attrs["EF_correction"] == pytest.approx(
+            16.79340882215599, rel=1e-5
+        )
