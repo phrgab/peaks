@@ -147,7 +147,6 @@ def fit_panel(
     integrate=None,
     models=None,
     backend=None,
-    primary_dim=None,
 ):
     """Interactive panel to set up a fit of an :class:`xarray.DataArray` of any dimension.
 
@@ -185,8 +184,6 @@ def fit_panel(
         Custom components, ``{name: model}``: an lmfit Model subclass or instance, or a
         function ``f(x, ...)``. Those defined in the notebook are found automatically
         (in the Custom menu); the generated code refers to them by name.
-    primary_dim : str or tuple of str, optional
-        Another name for ``navigate``, as in `disp`.
     backend : {"qt", "notebook"}, optional
         Where to show the panel; defaults to ``pks.opts.gui.backend``.
 
@@ -238,7 +235,7 @@ def fit_panel(
     ``nan_policy = "omit"``); the red line stays within the crop. **Average**
     averages neighbouring slices (shaded band) for the curve shown and the test fit,
     e.g. to set up keyframes on noisy data; the full fit still fits each slice.
-    **Fit along** chooses the direction of the fitted curves (with an ``eV`` axis:
+    **Independent variable** chooses the direction of the fitted curves (with an ``eV`` axis:
     MDCs or EDCs). When fitting along ``eV``, "− Shirley background" subtracts a
     Shirley background computed between the cursors (**Ends** sets the points
     averaged at each end). In the **Fit all**
@@ -262,12 +259,6 @@ def fit_panel(
         data = data.squeeze()
     if not isinstance(data, xr.DataArray):
         raise ValueError("`fit_panel` needs an xarray.DataArray.")
-    if primary_dim is not None:
-        if navigate is not None:
-            raise ValueError(
-                "Give `navigate` or its other name `primary_dim`, not both."
-            )
-        navigate = primary_dim
     integrated = [integrate] if isinstance(integrate, str) else list(integrate or [])
     for name, dims in (
         ("integrate", integrated),
@@ -824,7 +815,9 @@ class _FitPanel(QtWidgets.QMainWindow):
         primary = [d for d in self.nav_dims if d != dim] + ([dim] if on else [])
         primary = [d for d in self.full_given.dims if d in primary]
         if len(primary) >= self.full_given.ndim:
-            return self._refuse("Leave at least one dimension to fit along.")
+            return self._refuse(
+                "Leave at least one dimension for the independent variable."
+            )
         self._relayout(primary, self.integrate)
 
     def _relayout(self, navigate, integrate):
@@ -1012,7 +1005,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         box = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(box)
         row.setContentsMargins(4, 2, 4, 2)
-        row.addWidget(QtWidgets.QLabel("Fit along:"))
+        row.addWidget(QtWidgets.QLabel("Independent variable:"))
         self.indep_combo = QtWidgets.QComboBox()
         for dim in self.data.dims:  # with eV, fitting along it fits EDCs, else MDCs
             kind = (

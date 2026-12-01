@@ -197,10 +197,6 @@ def test_accessor_rejects_invalid_dims():
         data.fit_panel(independent_var="c", integrate="c")
     with pytest.raises(ValueError, match="`navigate` 'z'"):
         data.fit_panel(navigate=("a", "z"))
-    with pytest.raises(ValueError, match="`navigate` 'z'"):  # its other name
-        data.fit_panel(primary_dim=("a", "z"))
-    with pytest.raises(ValueError, match="not both"):
-        data.fit_panel(navigate="a", primary_dim="a")
 
 
 def test_constraints(make_panel):
