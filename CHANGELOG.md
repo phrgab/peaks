@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Inner potential sign in kz conversion: `V0` is now the usual positive sign; if you passed a negative `V0` to compensate before, now flip its sign ([PR#96](https://github.com/phrgab/peaks/pull/96))
+- `bgs("Shirley")` failed on data without units
 - `.fit` no longer aborts when the fit of one slice fails: that slice is NaN, with a warning
 - `.fit` with `reverse_sequential_fit_order=True` now returns the results in the order of the data
 - `mask_data` selected nothing on a descending axis, and kept or dropped points within 0.01 (in data units) of the ROI edges depending on the order of its vertices; it now keeps points on the edges and none outside

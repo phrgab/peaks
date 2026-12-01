@@ -248,7 +248,7 @@ def bgs(
                 )
 
             # Calculate the Shirley background using the function _Shirley
-            units = bgs_data.data.units
+            units = getattr(bgs_data.data, "units", None)  # None: data without units
             Shirley_bkg = _shirley_bg(
                 bgs_data.DOS().pint.dequantify(),  # Mean over all non-energy dimensions
                 num_avg=num_avg,
@@ -258,7 +258,9 @@ def bgs(
             )
             Shirley_bkg = xr.DataArray(
                 Shirley_bkg, dims="eV", coords={"eV": bgs_data.coords["eV"]}
-            ).pint.quantify(units)
+            )
+            if units is not None:
+                Shirley_bkg = Shirley_bkg.pint.quantify(units)
             # Subtract the Shirley background from the data
             bgs_data -= Shirley_bkg
 

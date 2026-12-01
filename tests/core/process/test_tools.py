@@ -143,6 +143,19 @@ class TestBgs:
         expected = disp - disp.mean("theta_par")
         xr.testing.assert_allclose(result, expected)
 
+    def test_shirley_with_and_without_units(self):
+        from peaks.core.fitting.models import _shirley_bg
+
+        x = np.linspace(160, 170, 201)
+        y = np.exp(-((x - 164) ** 2) / 0.1) + 0.3 * (x < 164) + 0.05
+        plain = xr.DataArray(y, coords={"eV": x}, dims="eV")
+        expected = y - _shirley_bg(y)
+        np.testing.assert_allclose(plain.bgs("Shirley").values, expected)
+        quantified = plain.pint.quantify("count")
+        result = quantified.bgs("Shirley")
+        assert str(result.data.units) == "count"
+        np.testing.assert_allclose(result.data.magnitude, expected)
+
 
 class TestBinData:
     def test_bin_all_dims(self, fake_disp):
