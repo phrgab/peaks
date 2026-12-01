@@ -185,9 +185,16 @@ def test_2d_sequential_code_from_chosen_slice(make_panel, index):
     assert 'independent_var="eV"' in panel.code_text.toPlainText()
 
 
-def test_accessor_rejects_3d():
-    with pytest.raises(ValueError):
-        xr.DataArray(np.zeros((2, 3, 4))).fit_panel()
+def test_accessor_rejects_invalid_dims():
+    data = xr.DataArray(np.zeros((2, 3, 4)), dims=("a", "b", "c"))
+    with pytest.raises(ValueError, match="`integrate` 'z'"):
+        data.fit_panel(integrate="z")
+    with pytest.raises(ValueError, match="Nothing left"):
+        data.fit_panel(integrate=["a", "b", "c"])
+    with pytest.raises(ValueError, match="cannot be integrated"):
+        data.fit_panel(independent_var="c", integrate="c")
+    with pytest.raises(ValueError, match="`primary_dim` 'z'"):
+        data.fit_panel(primary_dim=("a", "z"))
 
 
 def test_constraints(make_panel):
@@ -943,7 +950,7 @@ def test_subtract_shirley_from_the_data(make_panel):
     assert ".bgs(" not in panel.code_text.toPlainText()
 
     # If the subtraction fails, the box unticks and says why
-    panel.data_given = data.rename(eV="kinetic")
+    panel.full_given = data.rename(eV="kinetic")  # bgs needs an eV axis
     panel.shirley_check.setChecked(True)
     assert not panel.shirley_check.isChecked()
     toast = panel.findChild(QtWidgets.QLabel, "peaks_toast")
@@ -1090,3 +1097,113 @@ def test_switching_fit_direction_keeps_the_image(make_panel):
     code = panel.code_text.toPlainText()
     assert 'independent_var="eV"' in code and '"theta_par": slice(' in code
     run_code(panel, data)
+
+
+def spatial_map():
+    """(x1, x2, eV, theta_par): a peak whose centre moves across the map."""
+    x1, x2 = np.arange(6.0), np.arange(5.0)
+    eV, theta = np.linspace(0, 5, 201), np.linspace(-5, 5, 7)
+    centres = 2 + 0.1 * x1[:, None] + 0.05 * x2[None, :]
+    # Wide enough for one set of starting values to reach every position
+    peak = gaussian(eV[None, None, :], 1, centres[..., None], 0.25) + 0.1
+    values = np.broadcast_to(peak[..., None], (6, 5, 201, 7)).copy()
+    data = xr.DataArray(
+        values,
+        coords={"x1": x1, "x2": x2, "eV": eV, "theta_par": theta},
+        dims=("x1", "x2", "eV", "theta_par"),
+    )
+    return data, centres
+
+
+def test_split_dims():
+    split = fit_panel._split_dims
+    assert split(("eV", "k"), ("eV", "k")) == ([], ["eV", "k"])
+    assert split(("ky", "eV", "kx"), ("ky", "eV", "kx")) == (["eV"], ["ky", "kx"])
+    dims4 = ("x1", "x2", "eV", "theta_par")
+    assert split(dims4, dims4) == (["x1", "x2"], ["eV", "theta_par"])
+    assert split(dims4, ("x1", "x2", "eV")) == (["x1", "x2"], ["eV"])
+    assert split(dims4, dims4, primary_dim=("eV", "x1")) == (
+        ["eV", "x1"],
+        ["x2", "theta_par"],
+    )
+    # x2 leaves the map: the map is x1 x eV, the view x2 x theta_par
+    assert split(dims4, dims4, independent_var="x2") == (
+        ["x1", "eV"],
+        ["x2", "theta_par"],
+    )
+    dims5 = ("x1", "x2", "hv", "eV", "k")
+    assert split(dims5, dims5) == (["x1", "x2", "hv"], ["eV", "k"])
+
+
+def test_spatial_map_integrated(make_panel):
+    data, centres = spatial_map()
+    panel = _FitPanel(data, None, "data", None, None, ["theta_par"])
+    try:
+        assert panel.nav_dims == ["x1", "x2"] and panel.data.dims == ("eV",)
+        assert panel.map_plot is not None and not panel.sliders
+        assert panel.side_tabs.isTabVisible(panel.fit_tab)
+        assert panel._mode() == "Independent"
+        assert not panel.mode_buttons["Sequential"].isEnabled()
+        assert panel.side_tabs.tabText(panel.fit_tab) == "Fit all: Independent"
+
+        # Choose a position on the map: the curve is the angle-integrated EDC there
+        panel.map_marker.setPos(4.2, 1.9)  # x2 on x, x1 on y (as disp)
+        panel._map_marker_moved()
+        assert panel.nav_index == {"x1": 2, "x2": 4}
+        expected = data.isel(x1=2, x2=4).mean("theta_par").values
+        np.testing.assert_allclose(panel.y, expected)
+
+        panel._add_component("Constant")
+        panel._add_component("Gaussian")
+        panel._test_fit()
+        assert panel.params["p0_center"].value == pytest.approx(centres[2, 4], abs=1e-4)
+        code = panel.code_text.toPlainText()
+        assert (
+            'fit_result = data.mean("theta_par").fit(model, params, '
+            'independent_var="eV", sequential=False)'
+        ) in code
+
+        panel._fit_all()  # every position
+        assert set(panel.fit_all["p0_center"].dims) == {"x1", "x2"}
+        np.testing.assert_allclose(
+            panel.fit_all["p0_center"].transpose("x1", "x2"), centres, atol=1e-4
+        )
+        assert len(panel.fit_all_curve.getData()[0]) > 0  # the fit at this position
+        panel.map_combo.setCurrentText("p0_center")  # a parameter map
+        np.testing.assert_allclose(panel.map_image.image, centres, atol=1e-4)
+        panel._clear_fit_all()
+        assert panel.map_combo.count() == 1  # back to the intensity
+
+        other = _FitPanel(data, None, "data", None, None, ["theta_par"])
+        other.set_state(panel.get_state())
+        assert other.nav_index == {"x1": 2, "x2": 4}
+        assert other.code_text.toPlainText() == code
+        qt_runtime.flush_deletes(qt_runtime.destroy_widget(other))
+    finally:
+        qt_runtime.flush_deletes(qt_runtime.destroy_widget(panel))
+
+
+def test_3d_data_with_a_slider(make_panel):
+    # (ky, eV, kx): disp's default primary dimension (eV) is stepped through
+    ky, eV, kx = np.linspace(-1, 1, 5), np.linspace(0, -0.2, 4), np.linspace(-1, 1, 101)
+    centres = 0.5 + ky[:, None, None] * 0.2 + eV[None, :, None]
+    values = gaussian(kx[None, None, :], 1, centres, 0.3) + 0.1  # wide: see above
+    data = xr.DataArray(
+        values, coords={"ky": ky, "eV": eV, "kx": kx}, dims=("ky", "eV", "kx")
+    )
+    panel = make_panel(data)
+    assert panel.nav_dims == ["eV"] and panel.data.dims == ("ky", "kx")
+    slider, label = panel.sliders["eV"]
+    assert panel.indep == "kx" and panel.map_plot is None
+    slider.setValue(3)
+    assert "eV = -0.2" in label.text()
+    np.testing.assert_allclose(panel.image_item.image, data.isel(eV=3).values)
+    panel._add_component("Constant")
+    panel._add_component("Gaussian")
+    panel._test_fit()
+    assert 'independent_var="kx", sequential=False' in panel.code_text.toPlainText()
+    panel._fit_all()
+    np.testing.assert_allclose(
+        panel.fit_all["p0_center"].transpose("ky", "eV"), centres[..., 0], atol=1e-3
+    )
+    assert len(panel.overlay) == 1  # the fitted centres at this eV, on the image

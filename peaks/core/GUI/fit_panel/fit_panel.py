@@ -140,8 +140,15 @@ CROP_HINTS = {
 }
 
 
-def fit_panel(data, independent_var=None, models=None, backend=None):
-    """Interactive panel to set up a fit of a 1D or 2D :class:`xarray.DataArray`.
+def fit_panel(
+    data,
+    independent_var=None,
+    primary_dim=None,
+    integrate=None,
+    models=None,
+    backend=None,
+):
+    """Interactive panel to set up a fit of an :class:`xarray.DataArray` of any dimension.
 
     Build a model from peak and background components, set the starting parameters by
     dragging handles on the plot or editing the parameter table, check them with a
@@ -154,10 +161,21 @@ def fit_panel(data, independent_var=None, models=None, backend=None):
         1D data (e.g. an EDC or MDC), or 2D data to fit slice by slice along the
         independent variable (e.g. MDCs of a dispersion). For 2D data, pick the slice
         used to set the starting parameters by dragging the red line on the image.
+        Data with more dimensions is navigated by its primary dimension(s), see
+        ``primary_dim``, and shown (and fitted) as 1D or 2D data at each position.
     independent_var : str, optional
         Dimension of the independent variable for 2D data. Defaults to the last
         dimension (fit MDCs of a conventional ``(eV, theta_par)`` dispersion); can be
         changed in the panel.
+    primary_dim : str or tuple of str, optional
+        As for `disp`: for 2D data, the dimension on the image's y axis; for 3D data,
+        the dimension stepped through (a slider); for 4D data and above, the two
+        dimensions of the map of positions (e.g. ``("x1", "x2")``). Defaults to the
+        conventional peaks layout (3D: the second dimension; 4D: the first two).
+        Further dimensions get sliders.
+    integrate : str or list of str, optional
+        Dimension(s) to average over before fitting (as `tot` and `DOS` do), e.g.
+        ``"theta_par"`` to fit angle-integrated spectra of a spatial map.
     models : dict, optional
         Custom components, ``{name: model}``: an lmfit Model subclass or instance, or a
         function ``f(x, ...)``. Those defined in the notebook are found automatically
@@ -175,6 +193,10 @@ def fit_panel(data, independent_var=None, models=None, backend=None):
     Example usage is as follows::
 
         import peaks as pks
+
+        # Angle-integrated spectra of a spatial map (x1, x2, eV, theta_par): a map of
+        # the positions, the EDC at the chosen one, and all positions fitted
+        spatial_map.fit_panel(integrate="theta_par")
 
         disp = pks.load("disp.ibw")
         disp.MDC(E=-0.2, dE=0.01).fit_panel()  # Set up a fit of a single MDC
@@ -229,20 +251,58 @@ def fit_panel(data, independent_var=None, models=None, backend=None):
     """
     if isinstance(data, xr.DataArray) and 1 in data.shape:
         data = data.squeeze()
-    if not isinstance(data, xr.DataArray) or data.ndim not in (1, 2):
-        raise ValueError("`fit_panel` supports only 1D or 2D xarray.DataArrays.")
-    if independent_var is not None and independent_var not in data.dims:
-        raise ValueError(
-            f"`independent_var` {independent_var!r} is not one of {data.dims}."
-        )
+    if not isinstance(data, xr.DataArray):
+        raise ValueError("`fit_panel` needs an xarray.DataArray.")
+    integrated = [integrate] if isinstance(integrate, str) else list(integrate or [])
+    for name, dims in (
+        ("integrate", integrated),
+        ("independent_var", [independent_var] if independent_var else []),
+        ("primary_dim", [primary_dim] if isinstance(primary_dim, str) else primary_dim),
+    ):
+        for dim in dims or []:
+            if dim not in data.dims:
+                raise ValueError(f"`{name}` {dim!r} is not one of {data.dims}.")
+    if data.ndim - len(integrated) < 1:
+        raise ValueError("Nothing left to fit after integrating.")
+    if independent_var in integrated:
+        raise ValueError("`independent_var` cannot be integrated over.")
     return qt_runtime.show_viewer(
         _FitPanel,
         data,
         independent_var,
         _variable_name(data),
         models,
+        primary_dim,
+        integrated,
         backend=backend,
     )
+
+
+def _split_dims(original_dims, dims, primary_dim=None, independent_var=None):
+    """``(navigation, view)`` dimensions, following `disp`'s ``primary_dim``.
+
+    ``dims`` are those left after integration. Data with up to 2 dimensions is all
+    view. Otherwise the primary dimension(s) (default: the second of 3D data, the
+    first two of 4D data and above) are navigated, the view is the last two other
+    dimensions (including ``independent_var``), and any further ones are navigated.
+    """
+    dims = list(dims)
+    if len(dims) <= 2:
+        return [], dims
+    if primary_dim is None:
+        n = len(original_dims)
+        primary = [original_dims[1]] if n == 3 else list(original_dims[:2])
+    else:
+        primary = [primary_dim] if isinstance(primary_dim, str) else list(primary_dim)
+    primary = [d for d in primary if d in dims and d != independent_var]
+    rest = [d for d in dims if d not in primary]
+    if independent_var in rest:
+        others = [d for d in rest if d != independent_var]
+        view = {independent_var, *others[-1:]}
+    else:
+        view = set(rest[-2:])
+    view = [d for d in dims if d in view]
+    return primary + [d for d in rest if d not in view], view
 
 
 def _notebook_namespace():
@@ -411,14 +471,39 @@ class _Saved:
 
 
 class _FitPanel(QtWidgets.QMainWindow):
-    def __init__(self, data, independent_var, data_name, custom_models=None):
+    def __init__(
+        self,
+        data,
+        independent_var,
+        data_name,
+        custom_models=None,
+        primary_dim=None,
+        integrate=None,
+    ):
         super().__init__()
         self.explicit_models = custom_models or {}
         self.custom = {}  # label -> (constructor, names it needs)
         self.kind = "Gaussian"  # what Add and a double-click add
-        self.data_given = data.compute()  # as given (e.g. with units)
+        self.data_original = data.compute()  # as given (e.g. with units)
+        self.integrate = list(integrate or [])
+        full = self.data_original
+        if self.integrate:  # averaged, as `tot` and `DOS` do
+            full = full.mean(self.integrate, keep_attrs=True)
+        self.full_given = full  # all positions, integrated
+        self.nav_dims, self.view_dims = _split_dims(
+            data.dims, full.dims, primary_dim, independent_var
+        )
+        self.nav_index = {d: full.sizes[d] // 2 for d in self.nav_dims}
+        self.shirley_bg = None  # a Shirley background subtracted from the data
+        self.data_given = self._view_given()  # the data at this position
         self.data = self.data_given.pint.dequantify()  # what is shown and fitted
         self.data_name = data_name
+        if (
+            independent_var is None
+            and isinstance(primary_dim, str)
+            and (self.data.ndim == 2 and primary_dim in self.data.dims)
+        ):  # 2D: the primary dimension is on the image's y axis
+            independent_var = next(d for d in self.data.dims if d != primary_dim)
         self.indep = independent_var or self.data.dims[-1]
         self.components = []  # dicts: kind, prefix, model, items
         self.model = None
@@ -438,6 +523,8 @@ class _FitPanel(QtWidgets.QMainWindow):
 
         self._init_UI()
         self._set_indep(self.indep)
+        self._update_map()
+        self._update_position_display()
 
     # ##############################
     # GUI layout
@@ -463,12 +550,18 @@ class _FitPanel(QtWidgets.QMainWindow):
         image_layout.setSpacing(2)
         image_layout.addWidget(self.image_view, stretch=1)
         image_layout.addWidget(self._build_slice_controls())
-        for widget in (image_pane, self.curve_view, self.resid_view):
+        nav_pane = self._build_navigator()
+        for widget in (nav_pane, image_pane, self.curve_view, self.resid_view):
             self.plot_splitter.addWidget(widget)
+        nav_pane.setVisible(bool(self.nav_dims))
         image_pane.setVisible(self.data.ndim == 2)
-        self.plot_splitter.setSizes(
-            [330, 400, 130] if self.data.ndim == 2 else [0, 600, 180]
-        )
+        if len(self.nav_dims) >= 2:  # a map: as much room as the curve
+            sizes = [280, 300, 260, 100] if self.data.ndim == 2 else [380, 0, 360, 120]
+        elif self.nav_dims:  # sliders only
+            sizes = [70, 330, 360, 120] if self.data.ndim == 2 else [70, 0, 600, 180]
+        else:
+            sizes = [0, 330, 400, 130] if self.data.ndim == 2 else [0, 0, 600, 180]
+        self.plot_splitter.setSizes(sizes)
         layout.addWidget(self.plot_splitter, stretch=3)
 
         controls = QtWidgets.QVBoxLayout()
@@ -573,7 +666,16 @@ class _FitPanel(QtWidgets.QMainWindow):
         model_layout.addWidget(params_page, stretch=1)
         tabs.addTab(model_page, "Model")
         self.fit_tab = tabs.addTab(self._build_fit_all_page(), "Fit all: Sequential")
-        tabs.setTabVisible(self.fit_tab, self.data.ndim == 2)
+        tabs.setTabVisible(self.fit_tab, self.data.ndim == 2 or bool(self.nav_dims))
+        if self.nav_dims:  # stage A: positions are fitted independently
+            self._set_mode("Independent")  # (signals are not connected yet)
+            self.mode_hint.setText(MODES["Independent"])
+            tabs.setTabText(self.fit_tab, "Fit all: Independent")
+            for name in ("Sequential", "Keyframes"):
+                self.mode_buttons[name].setEnabled(False)
+                self.mode_buttons[name].setToolTip(
+                    "Not yet for data with navigated dimensions: fitted independently"
+                )
         self.code_text = QtWidgets.QPlainTextEdit(readOnly=True)
         self.code_text.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
         tabs.addTab(self.code_text, "Code")
@@ -641,6 +743,159 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.copy_button.clicked.connect(
             lambda: qt_runtime.copy_text(self, self.code_text.toPlainText())
         )
+
+    def _build_navigator(self):
+        """Positions in the navigated dimensions: a map of two, sliders for the rest."""
+        pane = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(pane)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.map_dims = self.nav_dims[:2] if len(self.nav_dims) >= 2 else []
+        self.map_plot = None
+        if self.map_dims:
+            header = QtWidgets.QHBoxLayout()
+            header.addWidget(QtWidgets.QLabel("Map:"))
+            self.map_combo = QtWidgets.QComboBox()
+            self.map_combo.addItem("Intensity")
+            self.map_combo.setToolTip(
+                "The map shows the intensity, or a fitted parameter after Fit all. "
+                "Click it (or drag the marker) to choose the position."
+            )
+            self.map_combo.currentIndexChanged.connect(lambda _: self._update_map())
+            header.addWidget(self.map_combo)
+            self.map_label = QtWidgets.QLabel()
+            header.addWidget(self.map_label, stretch=1)
+            layout.addLayout(header)
+            self.map_view = pg.GraphicsLayoutWidget()
+            self.map_plot = self.map_view.addPlot(row=1, col=0)
+            y_dim, x_dim = self.map_dims  # as disp: the first on y, the second on x
+            self.map_plot.setLabels(bottom=x_dim, left=y_dim)
+            self.map_image = pg.ImageItem(axisOrder="row-major")
+            x, y = (self.full_given[d].values for d in (x_dim, y_dim))
+            dx = (x[-1] - x[0]) / max(len(x) - 1, 1) or 1
+            dy = (y[-1] - y[0]) / max(len(y) - 1, 1) or 1
+            self.map_image.setTransform(
+                pg.QtGui.QTransform(dx, 0, 0, 0, dy, 0, x[0] - dx / 2, y[0] - dy / 2, 1)
+            )
+            self.map_plot.addItem(self.map_image)
+            self.map_bar = pg.ColorBarItem(
+                colorMap=pg.colormap.get("Greys", source="matplotlib"),
+                colorMapMenu=True,
+                interactive=True,
+                orientation="h",
+            )
+            self.map_bar.setImageItem(self.map_image)
+            self.map_view.addItem(self.map_bar, row=0, col=0)
+            self.map_marker = pg.TargetItem(
+                pen=pg.mkPen("r", width=2), brush=pg.mkBrush(255, 0, 0, 60)
+            )
+            self.map_plot.addItem(self.map_marker)
+            self.map_marker.sigPositionChangeFinished.connect(self._map_marker_moved)
+            self.map_view.scene().sigMouseClicked.connect(self._map_clicked)
+            layout.addWidget(self.map_view, stretch=1)
+        self.sliders = {}
+        for dim in self.nav_dims[len(self.map_dims) :]:
+            row = QtWidgets.QHBoxLayout()
+            row.addWidget(QtWidgets.QLabel(f"{dim}:"))
+            slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+            slider.setRange(0, self.full_given.sizes[dim] - 1)
+            slider.setValue(self.nav_index[dim])
+            label = QtWidgets.QLabel()
+            slider.valueChanged.connect(lambda i, d=dim: self._set_position({d: i}))
+            row.addWidget(slider, stretch=1)
+            row.addWidget(label)
+            layout.addLayout(row)
+            self.sliders[dim] = (slider, label)
+        return pane
+
+    def _view_given(self):
+        """The data (as given, integrated) at the current navigated position."""
+        if not self.nav_dims:
+            return self.full_given
+        return self.full_given.isel(self.nav_index).transpose(*self.view_dims)
+
+    def _set_position(self, changes):
+        """Move to another navigated position."""
+        changes = {d: int(i) for d, i in changes.items() if self.nav_index[d] != i}
+        if not changes:
+            return
+        self.nav_index.update(changes)
+        self.data_given = self._view_given()
+        self._apply_data()
+        if set(changes) - set(self.map_dims):  # a slider: the map changes too
+            self._update_map()
+        self._update_position_display()
+
+    def _update_position_display(self):
+        for dim, (slider, label) in self.sliders.items():
+            slider.blockSignals(True)
+            slider.setValue(self.nav_index[dim])
+            slider.blockSignals(False)
+            label.setText(self._coord_text(dim))
+        if self.map_plot is not None:
+            y_dim, x_dim = self.map_dims
+            x, y = (self.full_given[d].values[self.nav_index[d]] for d in (x_dim, y_dim))
+            self.map_marker.blockSignals(True)
+            self.map_marker.setPos(x, y)
+            self.map_marker.blockSignals(False)
+            self.map_label.setText(
+                f"{self._coord_text(y_dim)}, {self._coord_text(x_dim)}"
+            )
+
+    def _coord_text(self, dim):
+        coord = self.full_given[dim].values
+        step = abs(coord[1] - coord[0]) if len(coord) > 1 else 1
+        return f"{dim} = {_fmt_close(coord[self.nav_index[dim]], step / 4)}"
+
+    def _nearest(self, dim, value):
+        return int(np.argmin(np.abs(self.full_given[dim].values - value)))
+
+    def _map_marker_moved(self, *_):
+        pos = self.map_marker.pos()
+        y_dim, x_dim = self.map_dims
+        self._set_position(
+            {x_dim: self._nearest(x_dim, pos.x()), y_dim: self._nearest(y_dim, pos.y())}
+        )
+        self._update_position_display()  # snap the marker to the position
+
+    def _map_clicked(self, event):
+        if not self.map_plot.sceneBoundingRect().contains(event.scenePos()):
+            return
+        pos = self.map_plot.vb.mapSceneToView(event.scenePos())
+        y_dim, x_dim = self.map_dims
+        self._set_position(
+            {x_dim: self._nearest(x_dim, pos.x()), y_dim: self._nearest(y_dim, pos.y())}
+        )
+
+    def _update_map(self):
+        """The map: the intensity, or the chosen fitted parameter."""
+        if self.map_plot is None:
+            return
+        y_dim, x_dim = self.map_dims
+        others = {d: i for d, i in self.nav_index.items() if d not in self.map_dims}
+        name = self.map_combo.currentText()
+        if name == "Intensity" or self.fit_all is None or name not in self.fit_all:
+            values = (
+                self.full_given.pint.dequantify()
+                .isel(others)
+                .mean(self.view_dims, skipna=True)
+            )
+        else:
+            values = self.fit_all[name]
+            here = {
+                d: self.full_given[d].values[i]
+                for d, i in others.items()
+                if d in values.dims
+            }
+            values = values.sel(here, method="nearest")
+            if self.data.ndim == 2 and self.other in values.dims:  # at this slice
+                coord = self.data[self.other].values[self.slice_index]
+                values = values.sel({self.other: coord}, method="nearest")
+        values = values.transpose(y_dim, x_dim).values
+        self.map_image.setImage(values, autoLevels=False)
+        finite = values[np.isfinite(values)]
+        if finite.size:
+            lo, hi = float(finite.min()), float(finite.max())
+            self.map_bar.setLevels(values=(lo, hi if hi > lo else lo + 1))
 
     def _build_slice_controls(self):
         """One row under the image (2D data): fit direction, slice and crop."""
@@ -950,6 +1205,8 @@ class _FitPanel(QtWidgets.QMainWindow):
             self.y = self.data.values
         self.data_curve.setData(self.x, self.y)
         self._show_fit_all_slice()
+        if self.data.ndim == 2 and self.fit_all is not None:
+            self._update_map()  # a parameter map is at this slice
         self._refresh()
 
     def _averaged_slices(self):
@@ -2038,9 +2295,19 @@ class _FitPanel(QtWidgets.QMainWindow):
         elif self.data.ndim == 2:
             y0, y1 = self._crop_bounds()[1]
             rows = np.flatnonzero((coord >= y0) & (coord <= y1))
-        data = self.data_name + self._crop()[0] + self._shirley_code()
+        data = (
+            self.data_name
+            + self._integrate_code()
+            + self._crop()[0]
+            + self._shirley_code()
+        )
         method = self.method_combo.currentText()
         m = "" if method == METHODS[0] else f', method="{method}"'
+        if self.nav_dims:  # every curve at every position, independently
+            return lines + [
+                f'fit_result = {data}.fit(model, params, independent_var="{self.indep}", '
+                f"sequential=False{m})"
+            ]
         if self.data.ndim == 1:
             return [f"fit_result = {data}.fit(model, params{m})"]
         call = f'fit_result = {data}.fit(model, params, independent_var="{self.indep}"'
@@ -2082,7 +2349,18 @@ class _FitPanel(QtWidgets.QMainWindow):
             self.shirley_check.blockSignals(True)
             self.shirley_check.setChecked(False)
             self.shirley_check.blockSignals(False)
+            self.shirley_bg = None
             self.data = self.data_given.pint.dequantify()  # as given again
+
+    def _integrate_code(self):
+        if not self.integrate:
+            return ""
+        dims = self.integrate
+        return (
+            f'.mean("{dims[0]}")'
+            if len(dims) == 1
+            else f".mean({dims!r})".replace("'", '"')
+        )
 
     def _shirley_code(self):
         if not self.shirley_check.isChecked():
@@ -2119,13 +2397,14 @@ class _FitPanel(QtWidgets.QMainWindow):
     def _subtract_shirley(self, checked=None):
         """Show (and fit) the data less a Shirley background between the cursors.
 
-        The background is that of the crop, as in the generated code; outside the
-        crop (not fitted) it continues at its end values.
+        The background is that of the crop of all the (integrated) data, as `bgs`
+        computes it in the generated code; outside the crop (not fitted) it continues
+        at its end values.
         """
-        data = self.data_given.pint.dequantify()
+        self.shirley_bg = None
         if self.shirley_check.isChecked():
             try:
-                cropped = self._crop()[1](self.data_given)
+                cropped = self._crop()[1](self.full_given)
                 subtracted = cropped.bgs("Shirley", num_avg=self.shirley_ends.value())
                 background = (cropped - subtracted).pint.dequantify()
             except Exception as e:  # e.g. the background does not converge
@@ -2136,11 +2415,22 @@ class _FitPanel(QtWidgets.QMainWindow):
             else:
                 others = [d for d in background.dims if d != "eV"]
                 background = background.mean(others) if others else background
-                background = background.dropna("eV").sortby("eV")
-                data = data - background.reindex(eV=data["eV"], method="nearest")
+                self.shirley_bg = background.dropna("eV").sortby("eV")
+        self._apply_data(clear_fit=True)
+
+    def _apply_data(self, clear_fit=False):
+        """The data shown and fitted: at this position, less any Shirley background."""
+        data = self.data_given.pint.dequantify()
+        if self.shirley_bg is not None:
+            data = data - self.shirley_bg.reindex(eV=data["eV"], method="nearest")
         self.data = data.transpose(*self.data_given.dims)
         if self.data.ndim == 2:
             self.image_item.setImage(self._image_values(), autoLevels=False)
+            if clear_fit:
+                self._clear_fit_all()
+            else:
+                self._draw_fit_all_overlay()
+        elif clear_fit:
             self._clear_fit_all()
         self._update_slice()
 
@@ -2173,7 +2463,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         """Run the generated code, so the result matches what the user will paste."""
         if self.model is None:
             return
-        namespace = {self.data_name: self.data_given}  # the code subtracts any Shirley
+        namespace = {self.data_name: self.data_original}  # the code does the rest
         try:
             exec(self._code(), namespace)
         except Exception as e:
@@ -2183,14 +2473,47 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.fit_all = namespace["fit_result"]
         model_results = self.fit_all["fit_model"].values
         failed = sum(m is None for m in model_results.flat)
+        where = []
+        if self.data.ndim == 2:
+            where.append("fitted centres are on the image")
+        if self.map_plot is not None:
+            where.append("choose a parameter to map above")
+            self.map_combo.blockSignals(True)
+            self.map_combo.addItems(self._visible_params())
+            self.map_combo.blockSignals(False)
         self.status.setText(
-            f"Fitted {model_results.size} slices ({self._mode().lower()}), {failed} "
-            "failed. Fitted centres are on the image; the green curve is this slice's fit."
+            f"Fitted {model_results.size} curves ({self._mode().lower()}), {failed} "
+            f"failed. {'; '.join(where + ['the green curve is this fit']).capitalize()}."
         )
+        self._draw_fit_all_overlay()
+        self._show_fit_all_slice()
+
+    def _fit_all_here(self):
+        """The Fit all result at the current navigated position (or None)."""
+        if self.fit_all is None:
+            return None
+        here = {
+            d: self.full_given[d].values[i]
+            for d, i in self.nav_index.items()
+            if d in self.fit_all.dims
+        }
+        try:
+            return self.fit_all.sel(here)
+        except KeyError:  # not fitted there (e.g. outside a polygon)
+            return None
+
+    def _draw_fit_all_overlay(self):
+        """Fitted peak centres at this position, on the image (2D data)."""
+        for item in self.overlay:
+            self.image_plot.removeItem(item)
+        self.overlay = []
+        here = self._fit_all_here()
+        if here is None or self.data.ndim != 2:
+            return
         for i, comp in enumerate(self.components):
             name = f"{comp['prefix']}center"
-            if name in self.fit_all:
-                x, y = self.fit_all[name].values, self.fit_all[self.other].values
+            if name in here:
+                x, y = here[name].values, here[self.other].values
                 ok = np.isfinite(x)
                 item = pg.ScatterPlotItem(
                     *self._on_image(x[ok], y[ok]),
@@ -2200,7 +2523,6 @@ class _FitPanel(QtWidgets.QMainWindow):
                 )
                 self.image_plot.addItem(item, ignoreBounds=True)  # keep the zoom
                 self.overlay.append(item)
-        self._show_fit_all_slice()
 
     def _clear_fit_all(self):
         for item in self.overlay:
@@ -2209,6 +2531,12 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.fit_all = None
         self.fit_all_curve.setData([], [])
         self.clear_fit_button.setEnabled(False)
+        if self.map_plot is not None and self.map_combo.count() > 1:
+            self.map_combo.blockSignals(True)
+            while self.map_combo.count() > 1:
+                self.map_combo.removeItem(1)
+            self.map_combo.blockSignals(False)
+            self._update_map()
 
     def _clear_fit_button_clicked(self):
         self._clear_fit_all()
@@ -2218,11 +2546,14 @@ class _FitPanel(QtWidgets.QMainWindow):
         """Show the Fit all result for the current slice, if it was fitted."""
         self.clear_fit_button.setEnabled(self.fit_all is not None)
         model_result = None
-        if self.fit_all is not None:
+        here = self._fit_all_here()
+        if here is not None and self.data.ndim == 1:
+            model_result = here["fit_model"].item()
+        elif here is not None:
             value = self.data[self.other].values[self.slice_index]
-            match = np.flatnonzero(self.fit_all[self.other].values == value)
+            match = np.flatnonzero(here[self.other].values == value)
             if len(match):
-                model_result = self.fit_all["fit_model"].values[match[0]]
+                model_result = here["fit_model"].values[match[0]]
         if model_result is None:
             self.fit_all_curve.setData([], [])
         else:
@@ -2241,6 +2572,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             "dims": list(self.data.dims),
             "indep": self.indep,
             "slice_index": self.slice_index,
+            "nav_index": dict(self.nav_index),
             "average": self.average_box.value(),
             "components": [[c["kind"], c["prefix"]] for c in self.components],
             "fermi": self.fermi_check.isChecked(),
@@ -2276,6 +2608,7 @@ class _FitPanel(QtWidgets.QMainWindow):
             return
         steps = [
             ("independent variable", lambda: self._set_indep(state["indep"])),
+            ("position", lambda: self._restore_position(state.get("nav_index"))),
             ("average", lambda: self.average_box.setValue(state["average"])),
             ("slice", lambda: self._restore_slice(state["slice_index"])),
             ("mode", lambda: self._set_mode(state["mode"])),
@@ -2296,6 +2629,11 @@ class _FitPanel(QtWidgets.QMainWindow):
             ),
         ]
         qt_runtime.apply_state_steps(steps)
+
+    def _restore_position(self, nav_index):
+        if nav_index and set(nav_index) == set(self.nav_dims):
+            self._set_position(nav_index)
+            self._update_position_display()
 
     def _restore_colour(self, colour):
         if colour is not None and self.colorbar is not None:
