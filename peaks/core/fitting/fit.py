@@ -1,3 +1,5 @@
+import warnings
+
 import dask as da
 import dill
 import matplotlib.pyplot as plt
@@ -171,7 +173,11 @@ def fit(
     return results_ds
 
 
-def fit_gold(data, EF_correction_type="poly4", **kwargs):
+# FWHM of a Gaussian in units of its standard deviation
+_FWHM = 2 * np.sqrt(2 * np.log(2))
+
+
+def fit_gold(data, EF_correction_order=4, EF_correction_type=None, **kwargs):
     """
     Helper function for fitting a gold reference scan to a standard LinearDosFermiModel with parameters:
     - Fermi level (EF)
@@ -187,22 +193,27 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
     data_array : xarray.DataArray
         The gold reference data to fit.
 
+    EF_correction_order : int, optional
+        Order (0 to 7) of the polynomial fitted to the Fermi level extracted from all slices along the
+        non-independent dimension of 2D data. 0 gives the average Fermi level. Defaults to 4.
+
     EF_correction_type : str, optional
-        The type of Fermi level correction to determine for 2D data. Options are:
-        - 'poly4' (default): Fit a 4th order polynomial to the extracted Fermi level from all slices along the
-        non-independent dimension.
-        - 'poly3': Fit a 3rd order polynomial to the extracted Fermi level values.
-        - 'quadratic': Fit a quadratic to the extracted Fermi level values.
-        - 'linear': Fit a linear function to the extracted Fermi level values.
-        - 'average': Average the extracted Fermi level values from all slices
+        Legacy alternative to ``EF_correction_order``; cannot be combined with it. Options are
+        'poly4', 'poly3', 'quadratic', 'linear' and 'average', equivalent to orders 4, 3, 2, 1 and 0.
+
+        .. deprecated:: 0.6.1
+            Will be removed in a future release; use ``EF_correction_order`` instead.
 
     **kwargs : optional
-        Additional keyword arguments to initialise paramaeter values
+        Additional keyword arguments to initialise paramaeter values. The (fixed) temperature ``T`` defaults
+        to the sample temperature in the metadata, or 10 K with a warning if none is recorded.
 
     Returns
     -------
     xarray.DataSet
         A DataSet containing the best-fit parameters, their uncertainties, and the :class:`lmfit.ModelResult` object.
+        ``sigma_conv`` is the standard deviation of the Gaussian broadening; the reported
+        resolution is its FWHM, ``2*sqrt(2*ln 2)*sigma_conv`` (≈ 2.355 σ).
 
     Examples
     --------
@@ -222,6 +233,39 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
         raise ValueError("Expected 1D or 2D DataArray to be supplied.")
     if "eV" not in data.dims:
         raise ValueError("Supplied data must include a dimension of 'eV'")
+    EF_correction_orders = {
+        "poly4": 4,
+        "poly3": 3,
+        "quadratic": 2,
+        "linear": 1,
+        "average": 0,
+    }
+    if isinstance(EF_correction_order, str):  # legacy positional fit_gold(data, "poly3")
+        EF_correction_order, EF_correction_type = 4, EF_correction_order
+    if EF_correction_type is not None:
+        # FutureWarning, as DeprecationWarning is hidden when called via the accessor
+        warnings.warn(
+            "EF_correction_type is deprecated and will be removed in a future release; "
+            "use EF_correction_order instead.",
+            FutureWarning,
+            stacklevel=2,
+        )
+        # shortcut: an explicit EF_correction_order=4 is indistinguishable from the default
+        if EF_correction_order != 4:
+            raise ValueError(
+                "Specify only one of EF_correction_order and EF_correction_type."
+            )
+        if EF_correction_type not in EF_correction_orders:
+            raise ValueError(
+                f"Unknown EF_correction_type {EF_correction_type!r}. "
+                f"Expected one of {list(EF_correction_orders)}."
+            )
+        EF_correction_order = EF_correction_orders[EF_correction_type]
+    # Checked up front as lmfit only fails after all the per-slice fits (max degree 7)
+    if EF_correction_order not in range(8):
+        raise ValueError(
+            f"EF_correction_order must be an integer from 0 to 7, got {EF_correction_order!r}."
+        )
 
     gold_model = LinearDosFermiModel()
     if data.ndim == 1:
@@ -231,8 +275,8 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
         results_text = (
             f"Fermi energy: {str(np.round(fit_result['EF'].data, 3))} ± "
             f"{str(np.round(fit_result['EF_stderr'].data, 3))} eV,  "
-            f"Resolution: {str(np.round(fit_result['sigma_conv'].data, 3))} ± "
-            f"{str(np.round(fit_result['sigma_conv_stderr'].data, 3))} eV"
+            f"Resolution (FWHM): {str(np.round(_FWHM * fit_result['sigma_conv'].data, 3))} ± "
+            f"{str(np.round(_FWHM * fit_result['sigma_conv_stderr'].data, 3))} eV"
         )
         fit_result.attrs["EF_correction"] = float(fit_result["EF"])
 
@@ -243,19 +287,10 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
         fit_result = data.fit(gold_model, params, independent_var="eV")
 
         # Fit the Fermi level correction
-        if EF_correction_type == "poly4":
-            _order = 4
-        elif EF_correction_type == "poly3":
-            _order = 3
-        elif EF_correction_type == "quadratic":
-            _order = 2
-        elif EF_correction_type == "linear":
-            _order = 1
-        elif EF_correction_type == "average":
-            _order = 0
+        _order = int(EF_correction_order)
         EF_correction_fit = fit_result["EF"].quick_fit.poly(_order)
 
-        if EF_correction_type == "average":
+        if _order == 0:
             EF_correction = float(EF_correction_fit["c0"])
             results_text = (
                 f"Average Fermi level correction: {np.round(EF_correction, 3)}"
@@ -272,8 +307,8 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
             )
 
         fit_result.attrs["EF_correction"] = EF_correction
-        res_av = np.round(fit_result["sigma_conv"].mean().data, 3)
-        results_text += f";   Average resolution: {res_av} eV"
+        res_av = np.round(_FWHM * fit_result["sigma_conv"].mean().data, 3)
+        results_text += f";   Average resolution (FWHM): {res_av} eV"
 
         # Make some plots
         fig = plt.figure(figsize=(8, 5))
@@ -292,8 +327,8 @@ def fit_gold(data, EF_correction_type="poly4", **kwargs):
         ax3.set_title("")
         ax3.set_ylabel("Fermi level (eV)")
         ax4 = fig.add_subplot(gs[2, 1], sharex=ax2)
-        fit_result["sigma_conv"].plot(ax=ax4)
-        ax4.set_title("Resolution")
+        (_FWHM * fit_result["sigma_conv"]).plot(ax=ax4)
+        ax4.set_title("Resolution (FWHM)")
         ax4.axhline(res_av, color="r", ls="--")
 
         plt.tight_layout()

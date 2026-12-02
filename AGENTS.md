@@ -162,12 +162,13 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
 
 ### fit_gold
 
-- description: Fit a gold reference spectrum to a LinearDosFermiModel (Fermi-Dirac × linear DOS + background, convolved with a Gaussian) to extract EF, temperature, and instrumental energy resolution. For 2D data (gold angle map), also fits and returns a polynomial EF correction as a function of angle.
+- description: Fit a gold reference spectrum to a LinearDosFermiModel (Fermi-Dirac × linear DOS + background, convolved with a Gaussian) to extract EF, temperature, and instrumental energy resolution. For 2D data (gold angle map), also fits and returns a polynomial EF correction as a function of angle. T is fixed at the sample temperature from the metadata (10 K with a warning if none is recorded; override with T=...). The printed/plotted resolution is the FWHM, 2*sqrt(2*ln 2)*sigma_conv; `sigma_conv` itself is the Gaussian standard deviation.
 - function: peaks.core.fitting.fit:fit_gold
 - parameters:
   - data: xr.DataArray (required) — 1D or 2D gold reference spectrum
-  - EF_correction_type: str (optional, default='poly4') — type of EF correction for 2D data: 'poly4', 'poly3', 'quadratic', 'linear', or 'average'
-  - \*\*kwargs — initial parameter overrides (e.g. bg_slope=0)
+  - EF_correction_order: int (optional, default=4) — order (0–7) of the polynomial EF correction for 2D data; 0 gives the average
+  - EF_correction_type: str (optional, default=None) — deprecated alternative to EF_correction_order ('poly4', 'poly3', 'quadratic', 'linear', or 'average'); cannot be combined with it
+  - \*\*kwargs — initial parameter overrides (e.g. bg_slope=0, T=30)
 - returns: xr.Dataset with fit parameters (EF, T, sigma_conv, DOS coefficients, background coefficients), uncertainties, lmfit ModelResult objects, and EF_correction attribute
 - when_to_use: Determining instrumental energy resolution; obtaining a precise EF correction before applying to sample data
 - addresses: energy_calibration, resolution
