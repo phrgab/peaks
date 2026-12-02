@@ -217,14 +217,14 @@ def fit_panel(
 
     Notes
     -----
-    Add components with the **Add** button: its menu holds peaks, asymmetric peaks,
+    Add components from the **Models ▾** menu: it holds peaks, asymmetric peaks,
     backgrounds (including an active Shirley background, which is made by the peaks
     and fitted with them; see `ActiveShirleyModel`), steps and edges, and custom
     models (lmfit Models and functions ``f(x, ...)`` defined in the notebook, or
     passed as ``models``). Alternatively, tick "− Shirley background" to subtract a
     Shirley background computed from the data (`bgs`) before fitting, which needs no
-    peaks but is biased where peak tails reach the ends of the range. Clicking the
-    button adds the current component again, and
+    peaks but is biased where peak tails reach the ends of the range. The **Add**
+    button next to it adds the current component again, and
     double-clicking the plot adds it at the cursor. Drag a peak's round handle to set its centre and
     height and its bar handle to set its width; drag the lines of constant and Fermi
     components and the end handles of linear ones. Drag the edges of the shaded
@@ -626,18 +626,21 @@ class _FitPanel(QtWidgets.QMainWindow):
         # Components
         comp_box = QtWidgets.QGroupBox("Model")
         comp_layout = QtWidgets.QGridLayout(comp_box)
-        # Add: click to add the current component, or choose one from the menu
-        self.add_button = QtWidgets.QToolButton()
-        self.add_button.setPopupMode(
-            QtWidgets.QToolButton.ToolButtonPopupMode.MenuButtonPopup
+        # Models ▾ chooses a component (and adds it); Add adds the current one again.
+        # Separate buttons: a menu arrow on the Add button was too small to hit
+        self.models_button = QtWidgets.QToolButton()
+        self.models_button.setText("Models ▾")
+        self.models_button.setPopupMode(
+            QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup
         )
-        self.add_button.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Expanding,
-            QtWidgets.QSizePolicy.Policy.Fixed,
-        )
-        self.add_menu = QtWidgets.QMenu(self.add_button)
+        self.models_button.setToolTip("Choose a component to add")
+        self.add_menu = QtWidgets.QMenu(self.models_button)
         self.add_menu.aboutToShow.connect(self._fill_add_menu)
-        self.add_button.setMenu(self.add_menu)
+        self.models_button.setMenu(self.add_menu)
+        self.add_button = QtWidgets.QPushButton()
+        self.add_button.setToolTip(
+            "Add the current component again (or double-click the plot to add it there)"
+        )
         self._fill_add_menu()
         self._set_kind(self.kind)
         self.remove_button = QtWidgets.QPushButton("Remove")
@@ -645,7 +648,8 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.comp_list.setFixedHeight(70)
         self.fermi_check = QtWidgets.QCheckBox("× Fermi function")
         self.conv_check = QtWidgets.QCheckBox("⊗ Gaussian resolution")
-        comp_layout.addWidget(self.add_button, 0, 0, 1, 2)
+        comp_layout.addWidget(self.models_button, 0, 0)
+        comp_layout.addWidget(self.add_button, 0, 1)
         comp_layout.addWidget(self.remove_button, 0, 2)
         comp_layout.addWidget(self.comp_list, 1, 0, 1, 3)
         comp_layout.addWidget(self.fermi_check, 2, 0)
@@ -1926,7 +1930,7 @@ class _FitPanel(QtWidgets.QMainWindow):
     # Model building
     # ##############################
     def _fill_add_menu(self):
-        """(Re)build the Add menu, rescanning the notebook for custom models."""
+        """(Re)build the Models menu, rescanning the notebook for custom models."""
         self.custom = _custom_models(_notebook_namespace())
         self.custom.update(_custom_models(self.explicit_models, explicit=True))
         self.add_menu.clear()

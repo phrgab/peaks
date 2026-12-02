@@ -702,7 +702,15 @@ def test_custom_models(make_panel, monkeypatch):
 
 
 def test_add_menu(make_panel):
+    from PyQt6 import QtWidgets
+
     panel = make_panel(edc())
+    # Its own button, opened anywhere on it (not a small arrow beside Add)
+    assert panel.models_button.menu() is panel.add_menu
+    assert (
+        panel.models_button.popupMode()
+        == QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup
+    )
     menus = {a.text(): a.menu() for a in panel.add_menu.actions() if a.menu()}
     assert list(menus) == [*fit_panel.CATALOGUE, "Custom"]
     steps = {a.text(): a.menu() for a in menus["Steps and edges"].actions()}
