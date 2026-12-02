@@ -61,3 +61,38 @@ def test_tab_completes_without_leaving_the_viewer(notebook):
     page.keyboard.press("Shift+Tab")
     time.sleep(1)
     assert nb.probe()["text"] == "2 * p0_sigma + 1 + p1_amplitude"
+
+
+MENU_SETUP = """\
+def state():
+    v = viewer()
+    w = v.widget
+    b = w.models_button
+    corner = b.mapTo(w, b.rect().bottomLeft())
+    menus = [v._local(o).topLeft() for o in v._live_overlays()]
+    return dict(
+        button=widget_at(v, b),
+        corner=[corner.x(), corner.y()],
+        on_screen=b.mapToGlobal(b.rect().bottomLeft()).x(),
+        menus=[[p.x(), p.y()] for p in menus],
+    )
+"""
+
+WIDE_PANEL = """\
+v = make_data(dims=("eV", "theta_par"), shape=(60, 200)).fit_panel()
+v
+"""
+
+
+def test_models_menu_opens_under_its_button(notebook):
+    # The button is far right on a wide panel: off Qt's default 800 px offscreen
+    # screen, whose edge pushed the menu well to the left of the button
+    nb = notebook("jupyter", MENU_SETUP, [WIDE_PANEL])
+    nb.run(1)
+    s = nb.probe()
+    assert s["on_screen"] > 800
+    nb.click(1, s["button"])
+    s = nb.probe()
+    assert len(s["menus"]) == 1
+    (x, y), (cx, cy) = s["menus"][0], s["corner"]
+    assert abs(x - cx) <= 2 and abs(y - cy) <= 2

@@ -249,7 +249,10 @@ def notebook(chromium, tmp_path):
                 "app.py",
             ]
             url = f"http://127.0.0.1:{port}/"
-        env = dict(os.environ, QT_QPA_PLATFORM=qt_platform or "offscreen")
+        # Offscreen as peaks itself falls back to it (with a large screen)
+        from peaks.core.GUI.GUI_utils.qt_runtime import _offscreen_platform
+
+        env = dict(os.environ, QT_QPA_PLATFORM=qt_platform or _offscreen_platform())
         if qt_platform == "xcb":
             env.pop("QT_QPA_PLATFORM")
         log = open(tmp_path / "server.log", "w")  # noqa: SIM115 (closed with the server)

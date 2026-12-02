@@ -74,6 +74,27 @@ def _enable_ipython_qt():
     return True
 
 
+def _offscreen_platform():
+    """Qt's offscreen platform, with a screen larger than any panel.
+
+    Qt keeps popups (menus, dropdowns) on the screen: on the default 800 x 800 px
+    screen, those of a wide inline panel's right-hand side opened well off to the
+    side of where they were clicked.
+    """
+    import json
+    import tempfile
+
+    screen = {"name": "peaks", "x": 0, "y": 0, "width": 8192, "height": 8192}
+    screen |= {"logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}  # as the default
+    path = os.path.join(tempfile.gettempdir(), "peaks_offscreen_screen.json")
+    try:
+        with open(path, "w") as f:
+            json.dump({"screens": [screen]}, f)
+    except OSError:  # e.g. a read-only temporary directory: the default screen
+        return "offscreen"
+    return f"offscreen:configfile={path}"
+
+
 def _get_runtime(headless_fallback=False):
     """Return the QApplication and persistent `peaks` runtime state.
 
@@ -87,7 +108,7 @@ def _get_runtime(headless_fallback=False):
         and "QT_QPA_PLATFORM" not in os.environ
         and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
     ):
-        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        os.environ["QT_QPA_PLATFORM"] = _offscreen_platform()
 
     app = pg.mkQApp("PEAKS")
 
