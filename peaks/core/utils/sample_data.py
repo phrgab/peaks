@@ -475,8 +475,12 @@ class ExampleData:
         cls._cache.clear()
 
 
-def plot_tutorial_example_figure(fname, max_width="100%"):
-    """Plot an example figure/video in the tutorial notebooks."""
+def plot_tutorial_example_figure(fname, max_width="100%", call=".disp()"):
+    """Plot an example figure/video in the tutorial notebooks.
+
+    ``call`` is the method named in the note shown when the figure is not available,
+    e.g. ``".fit_panel()"``.
+    """
     tutorial_dir = os.path.join(
         Path(__file__).resolve().parent.parent.parent.parent, "tutorials", "figs"
     )
@@ -485,7 +489,7 @@ def plot_tutorial_example_figure(fname, max_width="100%"):
         analysis_warning(
             f"See <code>{fname}</code> in <code>tutorials/figs/</code> in the <a href='https://github.com/phrgab/peaks'>peaks repo</a>. "
             "This cell only plots the figure inline during the docs build. "
-            "To run this interactively, call <code>.disp()</code> on the loaded data.",
+            f"To run this interactively, call <code>{call}</code> on the loaded data.",
             title="Tutorial figure not shown inline",
             warn_type="info",
         )
