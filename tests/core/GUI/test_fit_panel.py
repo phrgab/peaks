@@ -1542,3 +1542,19 @@ def test_red_line_after_switching_and_at_the_crop_edge(make_panel):
     assert panel.slice_line.value() == pytest.approx(left)
     assert "stays inside the crop" in panel.status.text()
     view.close()
+
+
+def test_image_keeps_its_orientation(make_panel):
+    data, _ = dispersion()  # (eV, theta_par): eV down, theta_par across, as disp
+    panel = make_panel(data, independent_var="eV")
+    assert (panel.img_y, panel.img_x) == ("eV", "theta_par")
+    np.testing.assert_allclose(panel.image_item.image, data.values)
+    # Integrating eV and back lays the panel out again, fitting along eV
+    panel._integrate_toggled("eV", True)
+    qt_runtime.run_qt_events()
+    assert panel.data.dims == ("theta_par",)
+    panel._integrate_toggled("eV", False)
+    qt_runtime.run_qt_events()
+    panel._set_indep("eV")
+    assert panel.indep == "eV" and (panel.img_y, panel.img_x) == ("eV", "theta_par")
+    np.testing.assert_allclose(panel.image_item.image, data.values)

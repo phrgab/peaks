@@ -1223,8 +1223,12 @@ class _FitPanel(QtWidgets.QMainWindow):
         return page
 
     def _build_image(self):
-        """The image with its colour bar, crop box and polygon, in fixed axes."""
-        self.img_x, self.img_y = self.indep, self.other
+        """The image with its colour bar, crop box and polygon, in fixed axes.
+
+        As `disp` shows it (rows along the first dimension), whichever is fitted
+        along: the image keeps its orientation when the panel is laid out again.
+        """
+        self.img_y, self.img_x = self.data.dims
         x, y = self.data[self.img_x].values, self.data[self.img_y].values
         self.image_plot = image_plot = self.image_view.addPlot(row=1, col=0)
         image_plot.setLabels(bottom=self.img_x, left=self.img_y)
