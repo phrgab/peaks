@@ -168,6 +168,15 @@ class ActiveShirleyModel(CompositeModel):
         """Evaluate only the Shirley background."""
         return self.eval(params, **kwargs) - self.left.eval(params, **kwargs)
 
+    def eval_components(self, params=None, **kwargs):
+        """The peaks' components and, under the background's prefix, the background.
+
+        (The background's own model only returns the scale it is applied with.)
+        """
+        out = self.left.eval_components(params=params, **kwargs)
+        out[self.right.prefix] = self.background(params, **kwargs)
+        return out
+
 
 class FermiFunctionModel(create_xarray_compatible_lmfit_model(Model)):
     """lmfit compatible model for the Fermi function."""

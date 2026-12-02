@@ -209,6 +209,43 @@ class TestActiveShirleyModel:
             low, high = background[np.argmin(x)], background[np.argmax(x)]
             assert low == pytest.approx(0.5, rel=0.02) and high < 1e-6
 
+    @pytest.mark.parametrize("convolved", [False, True])
+    @pytest.mark.parametrize("show_components", [False, True])
+    def test_plot_fit(self, convolved, show_components):
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from peaks.core.fitting.models import (
+            ActiveShirleyModel,
+            GaussianConvolvedFitModel,
+        )
+
+        x = np.linspace(0, 5, 750)
+        data = xr.DataArray(self._spectrum(x) - 0.05, coords={"eV": x}, dims="eV")
+        peaks = GaussianModel(prefix="p0_") + GaussianModel(prefix="p1_")
+        model = ActiveShirleyModel(peaks, prefix="shirley0_")
+        if convolved:
+            model = GaussianConvolvedFitModel(model)
+        params = model.make_params(
+            p0_amplitude=0.8,
+            p0_center=2.1,
+            p0_sigma=0.15,
+            p1_amplitude=0.4,
+            p1_center=2.9,
+            p1_sigma=0.15,
+            shirley0_k=0.2,
+        )
+        result = data.fit(model, params)
+        components = result["fit_model"].item().eval_components()
+        assert components["shirley0_"].shape == x.shape  # the background
+        np.testing.assert_allclose(
+            components["shirley0_"] + components["p0_"] + components["p1_"],
+            ActiveShirleyModel(peaks, prefix="shirley0_").eval(
+                result["fit_model"].item().params, x=x
+            ),
+        )
+        result.plot_fit(show_components=show_components)
+
 
 class TestFermiFunctionModel:
     def test_has_expected_param_names(self):

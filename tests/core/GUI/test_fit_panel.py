@@ -643,6 +643,14 @@ def test_shirley_background(make_panel):
     assert "ActiveShirleyModel(GaussianModel(" in code
     result = run_code(panel, data)
     assert float(result["shirley0_k"]) == pytest.approx(0.3, rel=1e-3)
+    # The copied code's components (as plot_fit shows them) are the panel's
+    components = result["fit_model"].item().eval_components(params=panel.params)
+    for comp in panel.components:
+        np.testing.assert_allclose(
+            components[comp["prefix"]] * np.ones_like(x),
+            panel._comp_eval(comp, x),
+            atol=1e-12,
+        )
 
     # Removing the peaks leaves no Shirley background
     for _ in range(2):
