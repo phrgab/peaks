@@ -244,7 +244,11 @@ class TestActiveShirleyModel:
                 result["fit_model"].item().params, x=x
             ),
         )
+        import matplotlib.pyplot as plt
+
+        figures = plt.get_fignums()
         result.plot_fit(show_components=show_components)
+        assert plt.get_fignums() == figures  # not left open in pyplot
 
 
 class TestFermiFunctionModel:

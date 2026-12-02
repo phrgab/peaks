@@ -11,7 +11,6 @@ import xarray as xr
 from cycler import cycler
 from IPython.display import display
 from matplotlib import cm, colors
-from matplotlib.figure import Figure
 from numpy.fft import fft
 
 from peaks.core.utils.misc import _in_marimo, analysis_warning
@@ -553,7 +552,10 @@ def plot_fit(
     """
 
     def _plot_single_fit(fit_results, show_components, figsize, **kwargs):
-        fig = Figure(figsize=figsize)
+        # Made with pyplot, which sets up the notebook's display of figures (a bare
+        # Figure shows as text in a kernel that has not used pyplot), then closed
+        fig = plt.figure(figsize=figsize)
+        plt.close(fig)
         for dim in fit_results.dims:
             if dim in kwargs:
                 fit_results = fit_results.isel({dim: kwargs.pop(dim)})
