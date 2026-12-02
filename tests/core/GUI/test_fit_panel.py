@@ -8,6 +8,11 @@ import xarray as xr
 
 if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Without Qt's system libraries (e.g. libEGL in the main CI), these run in the GUI
+# tests workflow instead
+pytest.importorskip(
+    "PyQt6.QtGui", reason="Qt cannot be loaded here", exc_type=ImportError
+)
 
 import peaks as pks  # noqa: E402, F401
 from peaks.core.GUI.fit_panel import fit_panel  # noqa: E402
