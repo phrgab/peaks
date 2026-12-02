@@ -354,6 +354,8 @@ def _fmt(value):
 
 def _fmt_close(value, tol):
     """Shortest text for ``value`` that is within ``tol`` of it (e.g. 1860, not 1.86e+03)."""
+    if abs(value) <= tol:  # e.g. 3.55e-15 from floating-point steps
+        return "0"
     for digits in range(3, 18):
         text = f"{value:.{digits}g}"
         if abs(float(text) - value) <= tol:
