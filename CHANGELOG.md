@@ -9,17 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- (Alpha) `fit_panel` interactive panel for setting up fits of 1D or 2D data: build the model, drag handles to set starting parameters, test fit, and copy the code for `.fit`; for 2D data, crop (box or polygon), choose sequential, independent or keyframed fitting and fit all slices in the panel. Constraint expressions are validated as they are typed; data of higher dimension (e.g. spatial maps) is navigated (`navigate`: a map of positions or sliders, as `disp`'s `primary_dim`), can be integrated over a dimension (`integrate`), and fitted at every position (sequentially, independently or from keyframes), with maps of the fitted parameters
-- `ActiveShirleyModel`: peaks plus their Shirley background, fitted together (e.g. for XPS core levels)
-- `.fit` options `sequential_start` (fit outwards from a chosen slice), `sequential_dim` (sequential fits of data with more dimensions, e.g. outwards across a spatial map), per-slice starting parameters (e.g. from the new `keyframe_params`, interpolated between keyframe slices or across a map), and `method`/`fit_kws` to choose the lmfit fitting method
+- `fit_panel` interactive panel for setting up fits of 1D, 2D or higher-dimensional data, and associated updates to the fitting tutorial ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `ActiveShirleyModel`: peaks plus their Shirley background, fitted together (e.g. for XPS core levels) ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `.fit` options `sequential_start` (fit outwards from a chosen slice), `sequential_dim` (sequential fits of data with more dimensions, e.g. outwards across a spatial map), per-slice starting parameters (e.g. from the new `keyframe_params`, interpolated between keyframe slices or across a map), and `method`/`fit_kws` to choose the lmfit fitting method ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Fixed
 
 - Inner potential sign in kz conversion: `V0` is now the usual positive sign; if you passed a negative `V0` to compensate before, now flip its sign ([PR#96](https://github.com/phrgab/peaks/pull/96))
-- `bgs("Shirley")` failed on data without units
-- `.fit` no longer aborts when the fit of one slice fails: that slice is NaN, with a warning
-- `.fit` with `reverse_sequential_fit_order=True` now returns the results in the order of the data
-- `mask_data` selected nothing on a descending axis, and kept or dropped points within 0.01 (in data units) of the ROI edges depending on the order of its vertices; it now keeps points on the edges and none outside
+- `bgs("Shirley")` failed on data without units ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `.fit` no longer aborts when the fit of one slice fails: that slice is NaN, with a warning ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `.fit` with `reverse_sequential_fit_order=True` now returns the results in the order of the data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `mask_data` selected nothing on a descending axis, and kept or dropped points within 0.01 (in data units) of the ROI edges depending on the order of its vertices; it now keeps points on the edges and none outside ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `GaussianConvolvedFitModel` could run out of memory when a fit tried a very wide convolution ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Inline display panels: the frame could freeze after a lost frame confirmation; menus on the right of wide panels opened away from their button with no display (offscreen); and clicks missed their target after a panel resized itself ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Changed
 
