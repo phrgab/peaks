@@ -1073,3 +1073,25 @@ def test_zoom_buttons_and_rerun(monkeypatch):
         view.handle_event(ev("peaks_zoom", step=1))
     assert view.zoom == 1.5
     assert fitted < 1
+
+
+def test_draws_resume_when_the_browser_never_confirms():
+    """A lost frame confirmation must not freeze the viewer (seen after fast drags)."""
+    from peaks.core.GUI.GUI_utils import notebook_rfb
+
+    async def main():
+        view = inline()
+        view.handle_event(ev("resize", width=650, height=770, pixel_ratio=1.0))
+        view._has_visible_views = True
+        sent = []
+        view._rfb_send_frame = lambda array, lossless=False: sent.append(array)
+        # Two frames sent, none confirmed: jupyter_rfb waits for the browser
+        view._rfb_frame_index = view._frame_feedback.get("index", 0) + 2
+        view.request_draw()
+        await asyncio.sleep(0.3)
+        assert sent == []  # still within the timeout: waiting, as before
+        await asyncio.sleep(notebook_rfb._FRAME_CONFIRM_TIMEOUT)
+        assert len(sent) == 1  # drawn anyway
+        view.close()
+
+    asyncio.run(main())

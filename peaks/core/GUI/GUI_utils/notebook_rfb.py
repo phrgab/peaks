@@ -60,6 +60,8 @@ _STATIC_MAX_SIDE = 1600
 _DIALOG_TITLE = 22
 # Redraw this often while a popup is open: submenus open and switch on Qt timers (s)
 _OVERLAY_REDRAW_DELAY = 0.15
+# Draw anyway after waiting this long for the browser to confirm earlier frames (s)
+_FRAME_CONFIRM_TIMEOUT = 1.0
 # The text input that has the keyboard gets an outline and a caret drawn over it: Qt
 # draws no caret in an inline viewer, as its hidden window never becomes active
 _TEXT_INPUTS = (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox)
@@ -142,6 +144,17 @@ def _wrapped_esm():
             "Unsupported jupyter_rfb version: cannot wrap its frontend module."
         )
     rfb = JS.replace("export default", "const rfbWidget =")
+    # A frame whose image fails to load must not stop the frames after it
+    onload = "view.viewElement.onload = this._request_animation_frame.bind(this)"
+    if rfb.count(onload) != 1:
+        raise RuntimeError(
+            "Unsupported jupyter_rfb version: cannot wrap its frontend module."
+        )
+    rfb = rfb.replace(
+        onload,
+        onload
+        + "\n      view.viewElement.onerror = this._request_animation_frame.bind(this)",
+    )
     return (
         rfb
         + r"""
@@ -790,6 +803,51 @@ class QWidgetRFB(RemoteFrameBuffer):
             mark.raise_()
 
     # ----- jupyter_rfb interface
+
+    def _rfb_maybe_draw(self):
+        """As jupyter_rfb's, but never waiting for the browser for ever.
+
+        A draw waits while frames are unconfirmed by the browser, and the browser
+        moves to its next frame when an image has loaded: if a confirmation is lost
+        or an image never loads, both wait for ever and the viewer freezes (seen
+        after long fast drags). After `_FRAME_CONFIRM_TIMEOUT`, draw anyway: the
+        new frame also restarts the browser's frame loop.
+        """
+        in_flight = self._rfb_frame_index - self._frame_feedback.get("index", 0)
+        waiting = (
+            self._rfb_draw_requested
+            and self._has_visible_views
+            and in_flight >= self.max_buffered_frames
+        )
+        if not waiting:
+            self._draw_waiting_since = None
+            return super()._rfb_maybe_draw()
+        now = time.monotonic()
+        if getattr(self, "_draw_waiting_since", None) is None:
+            self._draw_waiting_since = now
+        if now - self._draw_waiting_since < _FRAME_CONFIRM_TIMEOUT:
+            if getattr(self, "_draw_check", None) is None:  # check again then
+                try:
+                    loop = asyncio.get_running_loop()
+                except RuntimeError:
+                    return super()._rfb_maybe_draw()
+                self._draw_check = loop.call_later(
+                    _FRAME_CONFIRM_TIMEOUT, self._draw_check_due
+                )
+            return super()._rfb_maybe_draw()  # (updates the stats; does not draw)
+        self._draw_waiting_since = None
+        self._rfb_draw_requested = False
+        with self._output_context:
+            array = self.get_frame()
+            if array is None:  # unchanged: send it again, to restart the browser
+                array = self._rfb_last_frame
+            if array is not None:
+                self._rfb_send_frame(array)
+
+    def _draw_check_due(self):
+        self._draw_check = None
+        if self.widget is not None:
+            self._rfb_maybe_draw()
 
     def get_frame(self):
         """Render the whole widget (controls included) into an RGBX array."""
