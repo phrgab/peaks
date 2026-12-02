@@ -521,6 +521,8 @@ class QWidgetRFB(RemoteFrameBuffer):
         self.zoom = scale  # browser css px per widget px
         self.zoom_chosen = zoom is not None  # by the user, rather than fitted
         self._stale_size = None  # a browser size to ignore after a zoom change
+        self._browser_size = None  # the frame's size in the browser (css px)
+        self._sized = None  # the widget's size when that was set
         self._overlays = []  # popups and dialogs drawn over the frame, bottom first
         self._focus_marks = {}  # QFrames drawn over the focused text input
         self._overlay_redraw = None  # pending timer handle while overlays are open
@@ -857,6 +859,7 @@ class QWidgetRFB(RemoteFrameBuffer):
             run_qt_events()  # pending layout/update requests, timers, deferred deletes
             if self.widget is None:  # released while processing events
                 return None
+            self._follow_widget_size()
             self._place_overlays()
             self._mark_focus()
             frame = self._render()[1]
@@ -933,6 +936,8 @@ class QWidgetRFB(RemoteFrameBuffer):
                 self.widget.width() / max(event["width"], 1),
                 self.widget.height() / max(event["height"], 1),
             )
+            self._browser_size = (event["width"], event["height"])
+            self._sized = (self.widget.width(), self.widget.height())
             return  # base class already requested a draw
         target = self._window
         if typ in _TYPES:
@@ -1060,6 +1065,25 @@ class QWidgetRFB(RemoteFrameBuffer):
         fit = (available - _VIEW_BORDER) / self.widget.width()
         zoom = max(_MIN_FIT, min(1.0, int(fit * 100) / 100))
         self._set_zoom(zoom, chosen=False)
+
+    def _follow_widget_size(self):
+        """Resize the frame in the browser when the widget resizes itself.
+
+        E.g. a panel laid out again can grow to fit its new contents. The browser
+        kept the old size and stretched the frame into it, so pointer positions
+        (scaled by the old size) missed what they were on, by more and more
+        towards the right.
+        """
+        size = (self.widget.width(), self.widget.height())
+        if self._sized is None or size == self._sized:
+            return
+        self._sized = size
+        self._stale_size = self._browser_size  # may still arrive once
+        shown = tuple(round(n * self.zoom) for n in size)
+        self._browser_size = shown
+        self._scale = (size[0] / max(shown[0], 1), size[1] / max(shown[1], 1))
+        self.css_width = f"{shown[0] + _VIEW_BORDER}px"
+        self.css_height = f"{shown[1] + _VIEW_BORDER}px"
 
     def _pos(self, event):
         """Window-local and global position; QGraphicsScene hit-tests wheel via global.

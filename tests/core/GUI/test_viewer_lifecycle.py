@@ -1095,3 +1095,22 @@ def test_draws_resume_when_the_browser_never_confirms():
         view.close()
 
     asyncio.run(main())
+
+
+def test_frame_follows_a_widget_that_resizes_itself():
+    """A panel laid out again can grow: the browser's frame, and pointers, follow."""
+    view = inline()
+    view.handle_event(ev("resize", width=650, height=770, pixel_ratio=1.0))
+    w = view.widget
+    w.setMinimumWidth(w.width() + 150)  # e.g. a wider label after a relayout
+    view._app.processEvents()
+    grown = w.width()
+    view.get_frame()
+    assert view.css_width == f"{round(grown * view.zoom) + 2}px"
+    # A pointer at the right-hand edge of the frame is at the widget's edge
+    pos, _ = view._pos(ev("pointer_move", x=round(grown * view.zoom), y=10))
+    assert pos.x() == pytest.approx(grown, abs=1)
+    # The browser's size from before, arriving late, does not shrink it back
+    view.handle_event(ev("resize", width=650, height=770, pixel_ratio=1.0))
+    assert w.width() == grown
+    view.close()
