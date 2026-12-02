@@ -1518,3 +1518,27 @@ def test_map_crosshair_drags(make_panel):
     assert panel.nav_index == {"x1": 1, "x2": 2}
     assert (lines["x2"].value(), lines["x1"].value()) == (2, 1)
     view.close()
+
+
+def test_red_line_after_switching_and_at_the_crop_edge(make_panel):
+    data, _ = dispersion()  # (eV: 40, theta_par: 201 over -10 to 10)
+    panel = make_panel(data)
+    panel._set_crop((-8.0, 6.0), (-0.4, 0.0))
+    panel._set_indep("eV")  # the red line turns: to the middle of the crop
+    assert panel.other == "theta_par"
+    assert panel.slice_line.value() == pytest.approx(-1.0, abs=0.06)
+    # Where the line and the crop box meet, a drag moves the line, not the box
+    view, drag = inline_drags(panel)
+    gv, plot = panel.image_view, panel.image_plot
+    plot.vb.setRange(xRange=(-10, 10), yRange=(-0.4, 0), padding=0)  # theta_par on x
+    qt_runtime.run_qt_events()
+    left = panel._crop_bounds()[1][0]
+    panel.slice_line.setValue(left)
+    drag(gv, plot, (left, -0.2), (left + 3, -0.2))  # on the crop's edge (and handle)
+    assert panel._crop_bounds()[1][0] == pytest.approx(left)  # the box stays
+    assert panel.slice_line.value() == pytest.approx(left + 3, abs=0.1)
+    # Held at the crop's edge: the status says why
+    drag(gv, plot, (left + 3, -0.2), (left - 1.5, -0.2))
+    assert panel.slice_line.value() == pytest.approx(left)
+    assert "stays inside the crop" in panel.status.text()
+    view.close()

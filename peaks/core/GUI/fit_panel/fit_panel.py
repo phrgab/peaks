@@ -1274,6 +1274,7 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.crop.sigRegionChanged.connect(self._crop_changed)
         self.crop.sigRegionChangeFinished.connect(self._crop_finished)
         self.polygon = _EdgePolygonROI(self._box_corners())
+        self.polygon.setZValue(30)  # above the red line (see _set_indep)
         image_plot.addItem(self.polygon)
         self.polygon.sigRegionChangeFinished.connect(self._polygon_changed)
         self.poly_mask = None
@@ -1306,10 +1307,14 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.x = self.data[indep].values
         if self.data.ndim == 2:
             self.other = next(d for d in self.data.dims if d != indep)
-            if self.image_item is None:
+            switched = self.image_item is not None  # the red line turns
+            if not switched:
                 self._build_image()  # once: the image keeps its axes
             y = self.data[self.other].values
             self.slice_index = min(self.slice_index, len(y) - 1)
+            if switched:  # mid-crop: the old index means nothing along this axis
+                lo, hi = self._crop_bounds()[1]
+                self.slice_index = int(np.argmin(np.abs(y - (lo + hi) / 2)))
             # The red line runs across the fitted curves: along the image's x or y
             along_x = self._along_x()
             self.slice_line = pg.InfiniteLine(
@@ -1321,6 +1326,11 @@ class _FitPanel(QtWidgets.QMainWindow):
                 labelOpts=dict(position=0.05, color="r", anchors=[(0, 1), (0, 1)]),
             )
             self.slice_line.setBounds((min(y), max(y)))
+            # pyqtgraph gives a drag to the highest z, adding parents': above the
+            # crop box's handles (10 + 11), which can share its position, and below
+            # the polygon (30; its edges are dragged through it), which wins where
+            # an edge crosses the line
+            self.slice_line.setZValue(25)
             self.image_plot.addItem(self.slice_line)
             self.slice_line.sigPositionChanged.connect(self._slice_moved)
             # The slices averaged for the curve shown (see the Average box)
@@ -1381,6 +1391,14 @@ class _FitPanel(QtWidgets.QMainWindow):
         y = self.data[self.other].values
         self.slice_index = int(np.argmin(np.abs(y - self.slice_line.value())))
         self._update_slice()
+        lo, hi = self.slice_line.maxRange
+        step = abs(y[1] - y[0]) if len(y) > 1 else 0
+        cropped = lo > y.min() + step / 2 or hi < y.max() - step / 2
+        if cropped and np.isclose(self.slice_line.value(), (lo, hi)).any():
+            self.status.setText(  # else it looks stuck
+                "The red line stays inside the crop (dashed): drag the crop's "
+                "edges, or Reset crop, to take it further."
+            )
 
     def _update_slice(self):
         if self.data.ndim == 2:
