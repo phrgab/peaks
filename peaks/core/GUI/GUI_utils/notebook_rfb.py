@@ -997,7 +997,12 @@ class QWidgetRFB(RemoteFrameBuffer):
         elif qev is not None and typ == "pointer_up" and not qev.buttons():
             self._send_final_release(target, qev)
         elif qev is not None:
+            top = self._live_overlays()[-1] if target is not self._window else None
             QtWidgets.QApplication.sendEvent(target, qev)
+            if typ == "pointer_down" and top and _is_popup(top) and not top.isVisible():
+                # A popup closed by a press outside it: pass the press on, as Qt
+                # does natively, so e.g. a clicked table cell gets the keyboard
+                return self._dispatch_input(typ, event)
         if typ == "double_click":
             # The browser sends it after the second release, so Qt would see a press
             # (a double-click) that is never released: e.g. a spin box arrow would

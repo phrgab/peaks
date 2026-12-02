@@ -657,6 +657,32 @@ def test_typing_punctuation_inline():
     assert box.value() == pytest.approx(-1.2)
 
 
+def test_click_closing_a_menu_reaches_the_widget_under_it():
+    """As natively: the press that closes a menu also selects, e.g., a table cell."""
+    x = np.linspace(-1, 1, 201)
+    data = xr.DataArray(np.exp(-(x**2) / 0.02), coords={"eV": x}, dims="eV")
+    data.fit_panel(backend="notebook")
+    view = live()[-1]
+    view.handle_event(ev("resize", width=1400, height=900, pixel_ratio=1.0))
+    view.get_frame()
+    panel = view.widget
+    panel._add_component("Gaussian", x=0, y=1)
+    view.get_frame()
+    p = widget_centre(view, panel.models_button)
+    click(view, p.x(), p.y())
+    assert view._live_overlays()  # the menu is open
+    table = panel.table
+    rect = table.visualItemRect(table.item(1, 1))
+    p = table.viewport().mapTo(view.widget, rect.center())
+    click(view, p.x(), p.y())
+    assert not view._live_overlays()
+    for key in "0.5":
+        view.handle_event(ev("key_down", key=key))
+        view.handle_event(ev("key_up", key=key))
+    view.handle_event(ev("key_down", key="Enter"))
+    assert table.item(1, 1).text() == "0.5"
+
+
 def test_marimo_internals_changed_falls_back_to_no_replacement(monkeypatch):
     """If marimo's private lifecycle API breaks, viewers still open, unreplaced."""
     import types

@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.fit` with `reverse_sequential_fit_order=True` now returns the results in the order of the data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `mask_data` selected nothing on a descending axis, and kept or dropped points within 0.01 (in data units) of the ROI edges depending on the order of its vertices; it now keeps points on the edges and none outside ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `GaussianConvolvedFitModel` could run out of memory when a fit tried a very wide convolution ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- Inline display panels: the frame could freeze after a lost frame confirmation; menus on the right of wide panels opened away from their button with no display (offscreen); and clicks missed their target after a panel resized itself ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Inline display panels: the frame could freeze after a lost frame confirmation; menus on the right of wide panels opened away from their button with no display (offscreen); clicks missed their target after a panel resized itself; and the click that closed a menu did not reach what was under it (e.g. a table cell to type in) ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Changed
 
