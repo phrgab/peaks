@@ -1311,14 +1311,13 @@ class _FitPanel(QtWidgets.QMainWindow):
         self.x = self.data[indep].values
         if self.data.ndim == 2:
             self.other = next(d for d in self.data.dims if d != indep)
-            switched = self.image_item is not None  # the red line turns
-            if not switched:
+            if self.image_item is None:
                 self._build_image()  # once: the image keeps its axes
+            # The red line starts mid-crop, easy to find and grab (at an end, it
+            # hugged the axis); after a switch, the old index means nothing anyway
             y = self.data[self.other].values
-            self.slice_index = min(self.slice_index, len(y) - 1)
-            if switched:  # mid-crop: the old index means nothing along this axis
-                lo, hi = self._crop_bounds()[1]
-                self.slice_index = int(np.argmin(np.abs(y - (lo + hi) / 2)))
+            lo, hi = self._crop_bounds()[1]
+            self.slice_index = int(np.argmin(np.abs(y - (lo + hi) / 2)))
             # The red line runs across the fitted curves: along the image's x or y
             along_x = self._along_x()
             self.slice_line = pg.InfiniteLine(

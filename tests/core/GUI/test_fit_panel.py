@@ -391,6 +391,7 @@ def test_keyframes(make_panel):
         y, coords={"eV": eV, "theta_par": theta}, dims=("eV", "theta_par")
     )
     panel = make_panel(data)
+    panel._restore_slice(0)  # from the first slice (the red line starts mid-crop)
     panel._add_component("Constant")
     panel._add_component("Gaussian")
     panel._test_fit()
@@ -874,6 +875,7 @@ def test_keyframe_grid(make_panel):
         y, coords={"eV": eV, "theta_par": theta}, dims=("eV", "theta_par")
     )
     panel = make_panel(data)
+    panel._restore_slice(0)  # from the first slice (the red line starts mid-crop)
     panel._add_component("Constant")
     panel._add_component("Gaussian")
     panel._test_fit()
@@ -1226,6 +1228,7 @@ def test_3d_data_with_a_slider(make_panel):
         values, coords={"ky": ky, "eV": eV, "kx": kx}, dims=("ky", "eV", "kx")
     )
     panel = make_panel(data)
+    panel._restore_slice(0)  # from the first slice (the red line starts mid-crop)
     assert panel.nav_dims == ["eV"] and panel.data.dims == ("ky", "kx")
     slider, label = panel.sliders["eV"]
     assert panel.indep == "kx" and panel.map_plot is None
@@ -1292,6 +1295,7 @@ def test_keyframes_at_every_position(make_panel):
     values = gaussian(k, 1, centres[..., None], 0.2) + 0.1
     data = xr.DataArray(values, coords={"x": x, "eV": eV, "k": k}, dims=("x", "eV", "k"))
     panel = make_panel(data, navigate="x")
+    panel._restore_slice(0)  # from the first slice (the red line starts mid-crop)
     assert panel.nav_dims == ["x"] and panel.data.dims == ("eV", "k")
     panel._add_component("Constant")
     panel._add_component("Gaussian")
@@ -1558,3 +1562,13 @@ def test_image_keeps_its_orientation(make_panel):
     panel._set_indep("eV")
     assert panel.indep == "eV" and (panel.img_y, panel.img_x) == ("eV", "theta_par")
     np.testing.assert_allclose(panel.image_item.image, data.values)
+
+
+def test_red_line_mid_image_after_integrating_back(make_panel):
+    data, _ = dispersion()  # theta_par: -10 to 10
+    panel = make_panel(data, integrate=["theta_par"])
+    panel._integrate_toggled("theta_par", False)
+    qt_runtime.run_qt_events()
+    assert panel.other == "theta_par"
+    # Not at an end, where it hugs the axis and is hard to grab
+    assert panel.slice_line.value() == pytest.approx(0, abs=0.06)
