@@ -126,7 +126,8 @@ class TestFitStartAndPerSlice:
         # A Gaussian MDC peak dispersing strongly with energy
         eV = np.linspace(0, -0.4, 41)
         k = np.linspace(-1, 1, 201)
-        centres = 0.6 + 2 * eV
+        # Not through 0 at a slice: leastsq can freeze a centre that lands on ~1e-13 there
+        centres = 0.61 + 2 * eV
         values = np.exp(-((k[None] - centres[:, None]) ** 2) / (2 * 0.03**2))
         da = xr.DataArray(values, coords={"eV": eV, "k": k}, dims=("eV", "k"))
         return da, centres
@@ -196,12 +197,12 @@ class TestFitStartAndPerSlice:
     def test_keyframes_extrapolate_within_bounds(self):
         from peaks.core.fitting.fit import keyframe_params
 
-        da, centres = self._band()  # centres = 0.6 + 2 * eV: linear
+        da, centres = self._band()  # centres = 0.61 + 2 * eV: linear
         model, params = self._params(0)
         params["sigma"].set(min=0.01)
         keyframes = {  # inner slices only; sigma falls with eV
-            -0.1: {"center": 0.4, "sigma": 0.05},
-            -0.3: {"center": 0.0, "sigma": 0.03},
+            -0.1: {"center": 0.41, "sigma": 0.05},
+            -0.3: {"center": 0.01, "sigma": 0.03},
         }
         per_slice = keyframe_params(params, keyframes, da.eV)
         centre = [p["center"].value for p in per_slice.values]
