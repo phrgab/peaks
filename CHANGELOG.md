@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Small updates to tutorials ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - `smooth` and `degrid` return float32 for float32 data rather than promoting to float64 ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `k_convert` of Fermi maps and hv scans works out the new grid in slabs, greatly reducing memory use ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `k_convert`, `DOS`, `tot`, `estimate_EF`, `MDC`/`EDC`/`DC`, `radial_cuts`, `extract_cut`, `mask_data`, `smooth`, `sym`, `sym_nfold`, `rotate`, `degrid`, `deriv`, `curvature`, `sum_data`, `merge_data`, `fit`, `save`, `disp` and `iplot` make fewer or no full-size copies of the input data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `k_convert`, `DOS`, `tot`, `estimate_EF`, `norm`, `bgs`, `MDC`/`EDC`/`DC`, `radial_cuts`, `extract_cut`, `mask_data`, `smooth`, `sym`, `sym_nfold`, `rotate`, `degrid`, `deriv`, `curvature`, `sum_data`, `merge_data`, `fit`, `save`, `disp` and `iplot` make fewer or no full-size copies of the input data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - Recording analysis history no longer inspects the whole call stack, making quick operations such as `MDC` ~4x faster in notebooks ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `import peaks` is ~0.25 s faster, as `panel` is only imported when `plot_fit` needs it ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `k_convert` of lazily loaded data with no Fermi level set remembers the estimated Fermi level (without writing it to the metadata), so repeat calls do not re-read the whole file ([PR#XX](https://github.com/phrgab/peaks/pull/XX))

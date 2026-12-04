@@ -78,8 +78,8 @@ def norm(data, dim=None, **kwargs):
         disp_norm = disp.norm(eV=slice(105, 105.1), theta_par=slice(-12, -8))
 
     """
-    # Copy the input data to prevent overwriting issues
-    norm_data = data.copy(deep=True)
+    # Each operation below returns a new array, so the input is never changed (and no full copy is needed)
+    norm_data = data
 
     # If a dim has been provided, either normalise by the mean value of the data, or by an integrated DC
     if dim:
@@ -87,7 +87,7 @@ def norm(data, dim=None, **kwargs):
         if dim == "all":
             # Normalise by the mean value of the data
             norm_mean = norm_data.mean()
-            norm_data /= norm_mean
+            norm_data = norm_data / norm_mean
 
             # Update analysis history
             norm_data.history.add(f"Data normalised by its mean value of {norm_mean}")
@@ -104,7 +104,7 @@ def norm(data, dim=None, **kwargs):
 
             # Normalise data by integrated DC along dim
             int_data = norm_data.mean(dim)
-            norm_data /= int_data
+            norm_data = norm_data / int_data
 
             # Update analysis history
             norm_data.history.add(
@@ -114,7 +114,7 @@ def norm(data, dim=None, **kwargs):
     # If no dim and no *kwargs have been provided, normalise to unity
     elif not dim and not kwargs:
         # Normalise data to unity
-        norm_data /= norm_data.max()
+        norm_data = norm_data / norm_data.max()
 
         # Update analysis history
         norm_data.history.add("Data normalised to unity")
@@ -122,7 +122,7 @@ def norm(data, dim=None, **kwargs):
     # If kwargs have been provided, normalise by the slice defined in kwargs
     else:
         norm_slice = norm_data.sel(kwargs).mean(list(kwargs))
-        norm_data /= norm_slice
+        norm_data = norm_data / norm_slice
 
         # Update analysis history
         norm_data.history.add(
@@ -225,17 +225,22 @@ def bgs(
             "No background subtraction argument has been inputted. Please specify either via the subtraction"
             " argument or by defining at least one slice in the kwargs with a dimension keyword."
         )
-    # Copy the input data to prevent overwriting issues
-    bgs_data = data.copy(deep=True)
+    # Each operation below returns a new array, so the input is never changed (and no full copy is needed)
+    bgs_data = data
 
     # If subtraction is an int or float, perform a constant background subtraction by a user-defined amount
     if isinstance(subtraction, (int, float, pint.Quantity)):
         if not isinstance(subtraction, pint.Quantity):
             # Parse the units from the data
             subtraction = subtraction * data.data.units
+        if np.issubdtype(data.dtype, np.floating):  # keep e.g. float32 data as float32
+            subtraction = subtraction.to(data.data.units)
+            subtraction = ureg.Quantity(
+                np.asarray(subtraction.magnitude, dtype=data.dtype), subtraction.units
+            )
 
         # Subtract a constant background from the data
-        bgs_data -= subtraction
+        bgs_data = bgs_data - subtraction
 
         # Update analysis history
         bgs_data.history.add(
@@ -262,11 +267,15 @@ def bgs(
                 offset_end=offset_end,
                 max_iterations=max_iterations,
             )
+            if np.issubdtype(
+                bgs_data.dtype, np.floating
+            ):  # keep e.g. float32 data as float32
+                Shirley_bkg = np.asarray(Shirley_bkg, dtype=bgs_data.dtype)
             Shirley_bkg = xr.DataArray(
                 Shirley_bkg, dims="eV", coords={"eV": bgs_data.coords["eV"]}
             ).pint.quantify(units)
             # Subtract the Shirley background from the data
-            bgs_data -= Shirley_bkg
+            bgs_data = bgs_data - Shirley_bkg
 
             # Update analysis history
             bgs_data.history.add(
@@ -276,7 +285,7 @@ def bgs(
         # If subtraction is 'all'
         elif subtraction == "all":
             # Subtract a constant background equal to the mean value of the data from the data
-            bgs_data -= bgs_data.data.mean()
+            bgs_data = bgs_data - bgs_data.data.mean()
 
             # Update analysis history
             bgs_data.history.add(
@@ -289,7 +298,7 @@ def bgs(
             int_data = bgs_data.mean(subtraction)
 
             # Subtract data by integrated DC
-            bgs_data.data = (bgs_data - int_data).data
+            bgs_data = bgs_data - int_data
 
             # Update analysis history
             bgs_data.history.add(
@@ -308,7 +317,7 @@ def bgs(
     elif subtraction is None and kwargs:
         # If kwargs have been provided, subtract data dedined by the slice defined in kwargs
         bg_slice = bgs_data.sel(kwargs).mean(list(kwargs))
-        bgs_data -= bg_slice
+        bgs_data = bgs_data - bg_slice
 
         # Update analysis history
         bgs_data.history.add(

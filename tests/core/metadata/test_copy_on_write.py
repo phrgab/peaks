@@ -132,3 +132,33 @@ def test_assign_normal_emission_like(disp):
     assert "set to match the reference values" in out.history.get(-1)["record"]
     assert ref.history.get(-1)["record"] == ref_record
     assert disp.metadata.manipulator.tilt.reference_value is None
+
+
+@pytest.mark.parametrize(
+    "op, expected",
+    [
+        (lambda d: d.norm(), lambda d: d / d.max()),
+        (lambda d: d.norm("all"), lambda d: d / d.mean()),
+        (lambda d: d.norm("eV"), lambda d: d / d.mean("eV")),
+        (
+            lambda d: d.norm(eV=slice(None, 16.6)),
+            lambda d: d / d.sel(eV=slice(None, 16.6)).mean("eV"),
+        ),
+        (lambda d: d.bgs(0.5), lambda d: d - 0.5 * d.data.units),
+        (lambda d: d.bgs("all"), lambda d: d - d.data.mean()),
+        (lambda d: d.bgs("theta_par"), lambda d: d - d.mean("theta_par")),
+        (
+            lambda d: d.bgs(eV=slice(None, 16.6)),
+            lambda d: d - d.sel(eV=slice(None, 16.6)).mean("eV"),
+        ),
+        (lambda d: d.bgs("Shirley"), None),
+    ],
+)
+def test_norm_and_bgs_leave_input_unchanged(disp, op, expected):
+    values, n = disp.values.copy(), _n_hist(disp)
+    result = op(disp)
+    np.testing.assert_array_equal(disp.values, values)
+    assert _n_hist(disp) == n and _n_hist(result) == n + 1
+    assert result.dtype == disp.dtype and result.dims == disp.dims
+    if expected is not None:
+        np.testing.assert_allclose(result.values, expected(disp).values, rtol=1e-6)
