@@ -1,5 +1,6 @@
 """Functions used to apply Fermi level corrections to data."""
 
+import dask.array
 import numexpr as ne
 import numpy as np
 import pint_xarray
@@ -224,6 +225,37 @@ def _get_BE_scale(da):
     return BE_min, BE_max + eV_step, eV_step
 
 
+# Fermi level estimates of lazily loaded data, so that repeat calls (e.g. several k_convert of the same data) do not
+# re-read the whole file. Keyed by the dask array name, which is unique to the data and how it was loaded.
+_estimated_EF_cache = {}
+_ESTIMATED_EF_CACHE_SIZE = 32
+
+
+def _estimate_EF_cached(da):
+    """`da.estimate_EF()`, remembered for dask-backed `da` (only in this cache, not in the metadata)."""
+    data = getattr(da.data, "magnitude", da.data)
+    if not isinstance(data, dask.array.Array):
+        return da.estimate_EF()
+    key = (
+        data.name,
+        str(da.metadata.analyser.scan.eV_type),
+        *(
+            np.asarray(da[dim].pint.magnitude).tobytes()
+            for dim in ("eV", "hv")
+            if dim in da.dims
+        ),
+    )
+    if key not in _estimated_EF_cache:
+        if len(_estimated_EF_cache) >= _ESTIMATED_EF_CACHE_SIZE:
+            _estimated_EF_cache.pop(next(iter(_estimated_EF_cache)))  # drop the oldest
+        _estimated_EF_cache[key] = da.estimate_EF()
+    return (
+        np.copy(_estimated_EF_cache[key])
+        if "hv" in da.dims
+        else _estimated_EF_cache[key]
+    )
+
+
 def _add_estimated_EF(da):
     """Adds estimated Fermi level to :class:`xarray.DataArray` attributes if existing EF correction is not present.
 
@@ -249,7 +281,7 @@ def _add_estimated_EF(da):
         return da
 
     # Estimate EF and add to data attributes
-    estimated_EF = da.estimate_EF()
+    estimated_EF = _estimate_EF_cached(da)
     da = da.copy(deep=False)
     if "hv" not in da.dims:
         da.metadata.set_EF_correction(estimated_EF)

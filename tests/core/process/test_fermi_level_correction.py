@@ -106,3 +106,34 @@ def test_estimated_hv_leaves_single_history_record():
     assert len(hv_records) == 1
     assert hv_records[0].startswith("hv set from automatic estimation")
     assert ".." not in hv_records[0]
+
+
+def test_estimated_EF_cached_for_lazy_data_only():
+    import dask
+
+    from peaks.core.process import fermi_level_correction as flc
+
+    flc._estimated_EF_cache.clear()
+    computes = []
+
+    def counting_scheduler(*args, **kwargs):
+        computes.append(1)
+        return dask.get(*args, **kwargs)
+
+    disp = ExampleData.dispersion()
+    disp.attrs["_calibration"] = ARPESCalibrationModel()  # no EF correction set
+    lazy = disp.chunk()
+    with dask.config.set(scheduler=counting_scheduler):
+        first = flc._add_estimated_EF(lazy)
+        n_first = len(computes)
+        second = flc._add_estimated_EF(lazy)
+    assert n_first > 0 and len(computes) == n_first  # the file is only read once
+    assert first.metadata.calibration.EF_correction == pytest.approx(
+        flc._add_estimated_EF(disp).metadata.calibration.EF_correction
+    )
+    assert (
+        second.metadata.calibration.EF_correction
+        == first.metadata.calibration.EF_correction
+    )
+    assert lazy.metadata.calibration.EF_correction is None  # cached, not written back
+    assert len(flc._estimated_EF_cache) == 1  # in-memory data are not cached
