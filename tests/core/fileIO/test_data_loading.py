@@ -62,3 +62,18 @@ class TestLoadErrorHandling:
     def test_missing_file_raises(self):
         with pytest.raises(Exception, match="No valid file paths could be found"):
             load("/whatever/path.ext")
+
+
+def test_parallel_load_matches_sequential():
+    names = ["i05-59819.nxs", "i05-59853.nxs"]
+    with ZenodoDownloader(names) as downloader:
+        downloader.download()
+        files = [downloader.downloaded_files[n] for n in names]
+        seq = load(files, quiet=True)
+        par = load(files, parallel=True, lazy=True, quiet=True)
+        for name in seq.children:
+            par_da = par[name].get_DataArray()
+            assert not isinstance(par_da.data, dask.array.Array)  # documented: computed
+            np.testing.assert_array_equal(
+                seq[name].get_DataArray().values, par_da.values
+            )

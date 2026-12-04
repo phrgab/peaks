@@ -278,11 +278,11 @@ def _load_data(fpath, lazy, loc, metadata, parallel, names, quiet, **kwargs):
         # Loop through and set up the dask delayed function which will facilitate data loading in parallel
         for single_fpath in fpath:
             loaded_data.append(
-                dask.delayed(BaseDataLoader.load(fpath=single_fpath, **load_opts))
+                dask.delayed(BaseDataLoader.load)(fpath=single_fpath, **load_opts)
             )
 
-        # Perform the data loading in parallel
-        loaded_data = dask.compute(*loaded_data)
+        # Perform the data loading in parallel, then compute any lazily loaded data (also in parallel)
+        loaded_data = list(dask.compute(*dask.compute(*loaded_data)))
 
         # If Lazy is not False, display message informing the user that setting parallel to True means all data is
         # loaded into memory and cannot be lazily evaluated
