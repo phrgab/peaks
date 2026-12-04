@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `smooth` and `degrid` return float32 for float32 data rather than promoting to float64 ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `k_convert` of Fermi maps and hv scans works out the new grid in slabs, greatly reducing memory use ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `k_convert`, `DOS`, `tot`, `estimate_EF`, `MDC`/`EDC`/`DC`, `radial_cuts`, `extract_cut`, `mask_data`, `smooth`, `sym`, `sym_nfold`, `rotate`, `degrid`, `deriv`, `curvature`, `sum_data`, `merge_data`, `fit`, `save`, `disp` and `iplot` make fewer or no full-size copies of the input data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- The numba interpolation kernels are cached on disk, so the first `k_convert`, `rotate` etc. in a new session no longer waits ~0.3 s per kernel to compile ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - Lazily loaded spatial maps (and those saved in a DataTree) are chunked only along the spatial dimensions (~64 MiB chunks of whole spectra), making `tot`, `DOS` and `MDC` faster and lazy `k_convert` use less memory ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Removed
