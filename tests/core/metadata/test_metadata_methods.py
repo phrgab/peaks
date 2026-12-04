@@ -1,4 +1,6 @@
+import numpy as np
 import pytest
+import xarray as xr
 
 from peaks.core.metadata.metadata_methods import (
     DARK_BG_PALETTE,
@@ -134,3 +136,15 @@ class TestMetadataItem:
         assert "EF_correction" in result
         assert "width" not in result
         assert "lens_mode" not in result
+
+
+def test_history_records_caller_name():
+    da = xr.DataArray(np.zeros(3), dims="eV")
+
+    def my_step(d):
+        d.history.add("in place")
+        return d.history.assign("copy")
+
+    out = my_step(da)
+    assert da.history.get()[-1]["function name"] == "my_step"
+    assert out.history.get()[-1]["function name"] == "my_step"

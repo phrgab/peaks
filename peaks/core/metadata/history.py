@@ -1,6 +1,6 @@
 """Helper functions for acting on metadata."""
 
-import inspect
+import sys
 from datetime import datetime
 from pprint import pprint
 from typing import List, Union
@@ -107,8 +107,8 @@ def _update_hist(data, record_text, fn_name=None, update_in_place=True):
     # If not provided, try to automatically parse the function name of the caller
     if fn_name is None:
         try:
-            fn_name = inspect.stack()[1].function
-        except IndexError:
+            fn_name = sys._getframe(1).f_code.co_name
+        except ValueError:  # no calling frame
             fn_name = ""
 
     # Format the new history entry as a JSON-style payload with additional metadata and add to the existing history
@@ -248,8 +248,8 @@ class History:
         # If not provided, try to automatically parse the function name of the caller
         if fn_name is None:
             try:
-                fn_name = inspect.stack()[1].function
-            except IndexError:
+                fn_name = sys._getframe(1).f_code.co_name
+            except ValueError:  # no calling frame
                 fn_name = ""
         return _update_hist(self._obj, record_text, fn_name, True)
 
@@ -266,8 +266,8 @@ class History:
         # If not provided, try to automatically parse the function name of the caller
         if fn_name is None:
             try:
-                fn_name = inspect.stack()[1].function
-            except IndexError:
+                fn_name = sys._getframe(1).f_code.co_name
+            except ValueError:  # no calling frame
                 fn_name = ""
         return _update_hist(self._obj, record_text, fn_name, False)
 
