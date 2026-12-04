@@ -1,3 +1,4 @@
+import dask.array
 import numpy as np
 import pint_xarray
 import pytest
@@ -44,3 +45,35 @@ def test_min_gradient_uses_fractional_fwhm():
     a = da.min_gradient(eV=0.015, theta_par=0.2).data.magnitude
     b = da.min_gradient(eV=0.02, theta_par=0.2).data.magnitude
     assert not np.allclose(a, b)
+
+
+@pytest.mark.parametrize(
+    "chunks",
+    [
+        {"x1": 3},  # chunked only along an axis that is not smoothed
+        {
+            "eV": 7,
+            "theta_par": 11,
+        },  # chunked along smoothed axes, smaller than the filter reach
+        {"x1": 2, "eV": 25},
+    ],
+)
+def test_smooth_lazy_matches_in_memory(chunks):
+    rng = np.random.default_rng(0)
+    da = xr.DataArray(
+        rng.random((8, 60, 50), dtype=np.float32),
+        dims=("x1", "eV", "theta_par"),
+        coords={
+            "x1": np.arange(8.0),
+            "eV": 0.01 * np.arange(60),
+            "theta_par": 0.2 * np.arange(50),
+        },
+    ).pint.quantify("count", eV="eV", theta_par="deg", x1="um")
+    expected = da.smooth(eV=0.05, theta_par=1.0)
+    lazy = da.pint.chunk(chunks).smooth(eV=0.05, theta_par=1.0)  # as lazily loaded data
+    assert isinstance(lazy.data.magnitude, dask.array.Array)  # still lazy
+    result = lazy.compute()
+    assert result.dtype == np.float32
+    np.testing.assert_allclose(
+        result.data.magnitude, expected.data.magnitude, rtol=1e-6, atol=1e-7
+    )

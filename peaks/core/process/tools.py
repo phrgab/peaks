@@ -1,5 +1,6 @@
 """Functions that apply general operations on data."""
 
+import dask.array
 import matplotlib.pyplot as plt
 import numpy as np
 import pint
@@ -550,7 +551,20 @@ def smooth(data, **smoothing_kwargs):
             )  # Remove this axis from smoothing_kwargs for consistency check later
 
     # Apply gaussian convolution to raw DataArray data
-    array_sm = gaussian_filter(data.data.magnitude, sigma)
+    array = data.data.magnitude
+    if isinstance(array, dask.array.Array):
+        # Smooth chunk by chunk, keeping the data lazy. Along a smoothed axis split into chunks, each chunk is
+        # extended by the filter's reach (scipy truncates the Gaussian at 4 sigma) into its neighbours, so the result
+        # matches smoothing the whole array; the array's own edges are left to gaussian_filter as usual.
+        depth = {
+            axis: int(4 * s + 0.5) if s and len(array.chunks[axis]) > 1 else 0
+            for axis, s in enumerate(sigma)
+        }
+        array_sm = array.map_overlap(
+            gaussian_filter, depth=depth, boundary="none", sigma=sigma, dtype=array.dtype
+        )
+    else:
+        array_sm = gaussian_filter(array, sigma)
 
     # New DataArray with the smoothed data, re-applying the units (`array * units` would cast float32 to float64)
     smoothed_data = data.copy(data=ureg.Quantity(array_sm, data.data.units))
