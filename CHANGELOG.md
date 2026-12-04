@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `k_convert` of Fermi maps and hv scans works out the new grid in slabs, greatly reducing memory use ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `k_convert`, `DOS`, `tot`, `estimate_EF`, `MDC`/`EDC`/`DC`, `radial_cuts`, `extract_cut`, `mask_data`, `smooth`, `sym`, `sym_nfold`, `rotate`, `degrid`, `deriv`, `curvature`, `sum_data`, `merge_data`, `fit`, `save`, `disp` and `iplot` make fewer or no full-size copies of the input data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - Recording analysis history no longer inspects the whole call stack, making quick operations such as `MDC` ~4x faster in notebooks ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `import peaks` is ~0.25 s faster, as `panel` is only imported when `plot_fit` needs it ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - The numba interpolation kernels are cached on disk, so the first `k_convert`, `rotate` etc. in a new session no longer waits ~0.3 s per kernel to compile ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - Lazily loaded spatial maps (and those saved in a DataTree) are chunked only along the spatial dimensions (~64 MiB chunks of whole spectra), making `tot`, `DOS` and `MDC` faster and lazy `k_convert` use less memory ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 

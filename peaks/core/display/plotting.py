@@ -5,7 +5,6 @@ import textwrap
 
 import matplotlib.pyplot as plt
 import numpy as np
-import panel as pn
 import pint_xarray  # noqa: F401
 import xarray as xr
 from cycler import cycler
@@ -600,6 +599,8 @@ def plot_fit(
         fig = _plot_single_fit(fit_results_ds, show_components, figsize, **kwargs)
         display(fig)
     else:
+        import panel as pn  # deferred: panel adds ~0.25 s to `import peaks`
+
         # Initialize Panel extension
         pn.extension()
 
