@@ -1,0 +1,74 @@
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pytest
+import xarray as xr
+from matplotlib.collections import QuadMesh
+
+import peaks  # noqa: F401  (registers the accessors)
+
+
+def fermi_stack():
+    kx, ky = np.linspace(-1, 1, 41), np.linspace(-0.8, 0.8, 33)
+    E = np.array([0.0, -0.1, -0.2])  # descending, as data may be
+    values = np.ones((3, 33, 41)) * np.arange(3)[:, None, None]
+    return xr.DataArray(
+        values, dims=("eV", "ky", "kx"), coords={"eV": E, "ky": ky, "kx": kx}
+    )
+
+
+def test_old_arguments_still_work():
+    meshes = fermi_stack().plot_3d_stack(
+        downsample=2, vmax=2, cmap="Purples", figsize=(4, 6), aspect=(1, 1, 5),
+        elev=10.0, azim=-60.0, title="stack",
+    )  # fmt: skip
+    assert len(meshes) == 3 and all(isinstance(m, QuadMesh) for m in meshes)
+    assert meshes[0].get_rasterized()
+    assert meshes[0].axes.get_title() == "stack"
+    plt.close("all")
+
+
+@pytest.mark.parametrize("plot", ["plot_3d_stack", "plot_cube"])
+def test_draws_into_given_axes(plot, monkeypatch):
+    fig, ax = plt.subplots()
+    pos = ax.get_position().bounds
+    monkeypatch.setattr(plt, "figure", lambda *a, **k: pytest.fail("new figure"))
+    monkeypatch.setattr(plt, "subplots", lambda *a, **k: pytest.fail("new figure"))
+    monkeypatch.setattr(plt, "tight_layout", lambda *a, **k: pytest.fail("tight_layout"))
+    meshes = getattr(fermi_stack(), plot)(ax=ax)
+    assert all(m.axes is ax for m in meshes)
+    assert len(fig.axes) == 1  # no colour bar
+    assert ax.get_position().bounds == pos
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("plot", ["plot_3d_stack", "plot_cube"])
+def test_pint_input(plot):
+    da = fermi_stack().pint.quantify(
+        {"kx": "1/angstrom", "ky": "1/angstrom", "eV": "eV"}
+    ) * peaks.ureg("count/s")
+    fig, ax = plt.subplots()
+    getattr(da, plot)(ax=ax)
+    texts = [t.get_text() for t in ax.texts]
+    assert "kx (1/Å)" in texts and "eV (eV)" in texts
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("elev", [30, -30])
+def test_stack_upper_slice_in_front(elev):
+    da = fermi_stack()
+    fig, ax = plt.subplots(dpi=100)
+    # slices drawn on top of each other, seen from above (below): the top (bottom)
+    # slice, value 0 (2), covers the centre
+    da.plot_3d_stack(
+        ax=ax, aspect=(1, 1, 0.5), elev=elev, cmap="viridis", vmin=0, vmax=2
+    )
+    fig.canvas.draw()
+    img = np.asarray(fig.canvas.buffer_rgba())[..., :3]
+    px, py = ax.transData.transform(np.array([0, 0.0]))
+    rgb = img[img.shape[0] - 1 - int(py), int(px)] / 255
+    want = plt.get_cmap("viridis")(0.0 if elev > 0 else 1.0)[:3]
+    np.testing.assert_allclose(rgb, want, atol=0.02)
+    plt.close(fig)

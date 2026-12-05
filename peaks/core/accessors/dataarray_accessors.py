@@ -7,6 +7,7 @@ functions_to_register = {
     "display.plotting": [
         "plot_DCs",
         "plot_3d_stack",
+        "plot_cube",
         "plot_fit_test",
         "plot_nanofocus",
     ],

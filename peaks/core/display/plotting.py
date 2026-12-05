@@ -12,8 +12,10 @@ from cycler import cycler
 from IPython.display import display
 from matplotlib import cm, colors
 from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator
 from numpy.fft import fft
 
+from peaks.core.display import _projection
 from peaks.core.utils.misc import _in_marimo, analysis_warning
 
 
@@ -397,9 +399,23 @@ def plot_DCs(
     plt.tight_layout()
 
 
+def _colour_limits(arrays, vmin, vmax):
+    if vmin is None or vmax is None:
+        values = np.concatenate([np.ravel(a) for a in arrays])
+        vmin = np.nanpercentile(values, 0.5) if vmin is None else vmin
+        vmax = np.nanpercentile(values, 99.5) if vmax is None else vmax
+    return vmin, vmax
+
+
+def _new_axes(ax, figsize):
+    if ax is not None:
+        return ax, False
+    return plt.subplots(figsize=figsize)[1], True
+
+
 def plot_3d_stack(
     da,
-    downsample=2,
+    downsample=1,
     stack_dim="eV",
     vmax=None,
     cmap="Purples",
@@ -407,129 +423,306 @@ def plot_3d_stack(
     aspect=None,
     elev=10.0,
     azim=-60.0,
+    vmin=None,
+    ax=None,
     **kwargs,
 ):
-    """Plot a stack of surface plots from a data cube.
+    """Plot the slices of a data cube stacked along a vertical axis.
+
+    Each slice is drawn as a rasterised image in an orthographic projection on an
+    ordinary 2D axes, lowest first, so the slices occlude each other correctly and
+    the momentum (or angle) axes share one scale.
 
     Parameters
     ----------
     da : xarray.DataArray
-        The data to plot.
+        3D data: the stack dimension plus two other dimensions (e.g. a stack of
+        constant-energy maps with dimensions ``(eV, ky, kx)``). Every value of
+        ``stack_dim`` is drawn: select the slices before plotting.
     downsample : int, optional
-        The downsample factor for the plot. Defaults to 2.
+        Keep every ``downsample``-th point along the two in-plane dimensions.
+        Defaults to 1 (full resolution).
     stack_dim : str, optional
         The dimension to stack the data along. Defaults to 'eV'.
-    vmax : float, optional
-        The maximum value for the color scale. Defaults to None (i.e. the maximum value
-        of the data).
+    vmax, vmin : float, optional
+        Limits of the shared colour scale. Default to the 99.5 and 0.5 percentiles
+        of the data.
     cmap : str, optional
         The colormap to use. Defaults to 'Purples'.
     figsize : tuple, optional
-        The size of the figure. Defaults to (8, 12).
+        The size of the figure, if ``ax`` is not given. Defaults to (8, 12).
     aspect : tuple, optional
-        The aspect ratio for the plot (x, y, z), in units of the data, e.g. (1,1,200)
-        Defaults to None.
+        Length per unit of data along (x, y, stack_dim), e.g. (1, 1, 200): only the
+        ratio ``aspect[2] / aspect[0]`` is used, as x and y share one scale.
+        Defaults to None: the stack is drawn 0.75 times as tall as the larger
+        in-plane range.
     elev : float, optional
-        The elevation angle for the 3D plot. Defaults to 10.0.
+        Elevation of the view above the slices, in degrees. Defaults to 10.0.
     azim : float, optional
-        The azimuthal angle for the 3D plot. Defaults to -60.0.
+        Azimuth of the view, in degrees, as in matplotlib's ``view_init``.
+        Defaults to -60.0.
+    ax : matplotlib.axes.Axes, optional
+        2D axes to draw into. If not given, a new figure with a colour bar is made.
     **kwargs : optional
-        Additional standard matplotlib calls arguments to pass to the plot.
-        Must be suitable for passing in ax.set(**kwargs) format.
+        Passed to ``ax.set``, e.g. ``title``.
+
+    Returns
+    -------
+    list of matplotlib.collections.QuadMesh
+        One per slice, sharing a colour scale (e.g. for ``plt.colorbar``).
 
     Notes
     -----
-    `xlim` and `ylim` don't clip the range for this type of plot. Pass data over the
-    range you want to plot. Similarly, apply any normalisation to the data before
-    passing it to this function.
+    The x and y axes of each slice are the last and the first non-stack dimension
+    of ``da``. The view is orthographic: parallel lines stay parallel and sizes do
+    not depend on depth.
     """
-    # Parse the dimensions
     if stack_dim not in da.dims:
         raise ValueError(
             f"stack_dim '{stack_dim}' is not a dimension of the data array."
         )
-    non_stack_dims = [d for d in da.dims if d != stack_dim]
+    ydim, xdim = [d for d in da.dims if d != stack_dim]
+    da = _projection.prepare(da, (xdim, ydim, stack_dim)).isel(
+        {xdim: slice(None, None, downsample), ydim: slice(None, None, downsample)}
+    )
+    E = da[stack_dim].values
+    e_x, e_y = _projection.edges(da[xdim].values), _projection.edges(da[ydim].values)
+    lims = [(e_x[0], e_x[-1]), (e_y[0], e_y[-1]), (E[0], E[-1])]
+    if aspect is not None:
+        if aspect[0] != aspect[1]:
+            analysis_warning(
+                "The two in-plane axes are drawn with one scale: aspect[1] is ignored.",
+                title="Plotting info",
+                warn_type="warning",
+            )
+        zscale = aspect[2] / aspect[0]
+    else:
+        span = max(np.ptp(e_x), np.ptp(e_y))
+        zscale = 0.75 * span / np.ptp(E) if np.ptp(E) else 1.0
+    P, eye = _projection.view(azim, elev)
+    Q = P * [1, 1, zscale]
 
-    # Normalise the data
-    if not vmax:  # no max colour limit specified
-        vmax = da.max().pint.dequantify().data
-    C = (da / vmax).copy().pint.dequantify()
-    C = np.clip(C, 0, 1)
-
-    # Set up the plot
-    plt.interactive(True)
-    fig = plt.figure(figsize=figsize)
-    ax = fig.add_subplot(111, projection="3d")
-    cmap_sel = plt.get_cmap(cmap)
-
-    # Define the grid
-    X = da[non_stack_dims[1]].data
-    Y = da[non_stack_dims[0]].data
-    XX, YY = np.meshgrid(X, Y)
-    Z = np.zeros_like(XX)
-
-    # Set the aspect ratio
-    if aspect:
-        stack_dim_range = np.ptp(da[stack_dim].data)
-        ax.set_box_aspect(
-            (np.ptp(X) * aspect[0], np.ptp(Y) * aspect[1], stack_dim_range * aspect[2])
-        )
-
-    # Make the plot surfaces (downsample 2x2)
-    for i in da["eV"].data:
-        ax.plot_surface(
-            XX,
-            YY,
-            Z + i,
-            rstride=downsample,
-            cstride=downsample,
-            facecolors=cmap_sel(C.sel(eV=i).data),
-            shade=False,
-        )
-
-    # Colour scale
-    m = cm.ScalarMappable(cmap=cmap)
-    m.set_array(np.linspace(0, vmax, 100))
-    cbar = plt.colorbar(m, ax=ax, shrink=0.2, aspect=8, pad=0.15, location="right")
-    cbar.ax.yaxis.set_ticks_position("right")
-    cbar.ax.yaxis.set_label_position("right")
-
-    # Some plot display settings
-    # Label the axes
-    ax.set_xlabel(non_stack_dims[1])
-    ax.set_ylabel(non_stack_dims[0])
-    ax.set_zlabel(stack_dim)
-
-    # Set overall view (no grids etc.)
-    ax.grid(False)
-    ax.xaxis.pane.set_edgecolor("black")
-    ax.yaxis.pane.set_edgecolor("black")
-    ax.xaxis.pane.fill = False
-    ax.yaxis.pane.fill = False
-    ax.zaxis.pane.fill = False
-
-    # Sort out axis label locations
-    [t.set_va("center") for t in ax.get_yticklabels()]
-    [t.set_ha("left") for t in ax.get_yticklabels()]
-    [t.set_va("center") for t in ax.get_xticklabels()]
-    [t.set_ha("right") for t in ax.get_xticklabels()]
-    [t.set_va("center") for t in ax.get_zticklabels()]
-    [t.set_ha("left") for t in ax.get_zticklabels()]
-    ax.xaxis.set_rotate_label(False)
-    ax.yaxis.set_rotate_label(False)
-    ax.zaxis.set_rotate_label(False)
-    ax.zaxis.labelpad = 20
-
-    # Set z-axis ticks to match the slices
-    ax.zaxis.set_major_locator(plt.FixedLocator(np.round(C["eV"].data, 3)))
-
-    # Set default elevation view
-    ax.view_init(elev=elev, azim=azim)
-
+    ax, new = _new_axes(ax, figsize)
+    vmin, vmax = _colour_limits([da.values], vmin, vmax)
+    lw = plt.rcParams["axes.linewidth"]
+    meshes = []
+    # horizontal slices seen from above: lowest first (reversed when seen from below)
+    for n, i in enumerate(range(len(E)) if eye[2] >= 0 else range(len(E))[::-1]):
+        mesh, tr = _projection.face(
+            ax, Q, 2, E[i], e_x, e_y, da.values[:, :, i], 1 + 0.001 * n,
+            cmap=cmap, vmin=vmin, vmax=vmax,
+        )  # fmt: skip
+        meshes.append(mesh)
+        ax.plot(
+            e_x[[0, -1, -1, 0, 0]], e_y[[0, 0, -1, -1, 0]],
+            color="k", lw=lw, transform=tr, zorder=1 + 0.001 * n + 0.0005,
+        )  # fmt: skip
+    _projection.finish_axes(ax, Q, lims, "box" if new else "datalim")
+    labels = [_projection.axis_label(da, d) for d in (xdim, ydim)]
+    _projection.momentum_axes(ax, Q, eye, lims, labels, lw)
+    _projection.energy_axis(ax, Q, lims, E, _projection.axis_label(da, stack_dim), lw)
     ax.set(**kwargs)
+    if new:
+        plt.colorbar(meshes[0], ax=ax, shrink=0.3, aspect=10)
+    _projection.fit_inside(ax)
+    return meshes
 
-    # Show the plot
-    plt.show()
+
+def plot_cube(
+    da,
+    notch=None,
+    height=0.75,
+    elev=30.0,
+    azim=-60.0,
+    cmap="binary",
+    vmin=None,
+    vmax=None,
+    bz=None,
+    points=None,
+    ax=None,
+    figsize=(6, 6),
+):
+    """Plot a 3D data cube as a box, with the data on its visible faces.
+
+    The top face is the constant-energy map at the highest energy and the side
+    faces are cuts at the box boundaries. An optional cut-out (``notch``) removes
+    a block of the box, exposing the data on its floor and walls. The view is an
+    orthographic projection on an ordinary 2D axes, with exact occlusion.
+
+    Parameters
+    ----------
+    da : xarray.DataArray
+        3D data with an ``eV`` dimension and two others (e.g. ``kx`` and ``ky``, or
+        angles), drawn as x (the last) and y (the first) of the box.
+    notch : dict, optional
+        The block to remove, as ``{dim: (lo, hi)}`` for any of the three dimensions,
+        with None for the edge of the data; omitted dimensions span the whole
+        range. E.g. ``{"kx": (0, None), "ky": (None, 0), "eV": (-0.3, None)}``
+        cuts out the corner kx > 0, ky < 0 down to -0.3 eV. Limits are rounded to
+        the nearest pixel edge.
+    height : float, optional
+        Height of the energy range as a fraction of the larger of the two other
+        ranges (energy has no common length scale with momentum). Default 0.75.
+    elev, azim : float, optional
+        View angles in degrees, as in matplotlib's ``view_init``: elevation above
+        the horizontal and azimuth from +x towards +y. Defaults 30 and -60 (the
+        corner at large x and small y faces the viewer).
+    cmap : str, optional
+        Colour map. Defaults to 'binary'.
+    vmin, vmax : float, optional
+        Limits of the colour scale shared by all faces. Default to the 0.5 and
+        99.5 percentiles of the data on the drawn faces.
+    bz : array (N, 2) or list of arrays, optional
+        Polygon(s), e.g. a Brillouin zone, in the units of x and y, drawn on the
+        upward faces (the top and the notch floor).
+    points : dict, optional
+        ``{label: (x, y)}`` points marked and labelled on the upward face below
+        them, e.g. ``{"Γ": (0, 0)}``.
+    ax : matplotlib.axes.Axes, optional
+        2D axes to draw into. If not given, a new figure with a colour bar is made.
+    figsize : tuple, optional
+        The size of the figure, if ``ax`` is not given. Defaults to (6, 6).
+
+    Returns
+    -------
+    list of matplotlib.collections.QuadMesh
+        The face images, sharing a colour scale (e.g. for ``plt.colorbar``).
+
+    Notes
+    -----
+    The box is split into blocks at the notch limits; blocks are drawn from the
+    back to the front of the view, each with its faces towards the viewer, so the
+    occlusion is exact for any view direction. Faces show the data in the outer
+    pixel layer of the box.
+    """
+    if "eV" not in da.dims or da.ndim != 3:
+        raise ValueError("plot_cube needs 3D data with an 'eV' dimension.")
+    ydim, xdim = [d for d in da.dims if d != "eV"]
+    dims = (xdim, ydim, "eV")
+    da = _projection.prepare(da, dims)
+    V = da.values
+    e = [_projection.edges(da[d].values) for d in dims]
+    lims = [(ei[0], ei[-1]) for ei in e]
+
+    # block boundaries (pixel-edge indices) along each axis, and the notch blocks
+    bounds, cut = [], []
+    notch = dict(notch or {})
+    if unknown := set(notch) - set(dims):
+        raise ValueError(f"notch dimensions {unknown} are not in the data {dims}.")
+    for d, ei in zip(dims, e, strict=True):
+        lo, hi = notch.get(d, (None, None))
+        i0 = 0 if lo is None else int(np.argmin(abs(ei - lo)))
+        i1 = len(ei) - 1 if hi is None else int(np.argmin(abs(ei - hi)))
+        if notch and i1 <= i0:
+            raise ValueError(f"The notch is empty along '{d}'.")
+        bounds.append(np.unique([0, i0, i1, len(ei) - 1]))
+        cut.append((i0, i1))
+    shape = [len(b) - 1 for b in bounds]
+    solid = np.ones(shape, bool)
+    if notch:
+        for idx in np.ndindex(*shape):
+            solid[idx] = not all(
+                c0 <= b[i] and b[i + 1] <= c1
+                for b, i, (c0, c1) in zip(bounds, idx, cut, strict=True)
+            )
+
+    P, eye = _projection.view(azim, elev)
+    span = max(np.ptp(lims[0]), np.ptp(lims[1]))
+    Q = P * [1, 1, height * span / np.ptp(lims[2])]
+
+    def is_solid(idx):
+        return all(0 <= i < n for i, n in zip(idx, shape, strict=True)) and solid[idx]
+
+    # Blocks of a grid never interpenetrate, and of two blocks in different slabs
+    # along an axis, the far one (as seen from the viewer) cannot hide the near one.
+    # So sorting by slab index, far to near, lexicographically over (x, y, E) is a
+    # valid painter's order. Each block's faces towards the viewer are drawn unless
+    # another block covers them.
+    order = sorted(
+        np.ndindex(*shape),
+        key=lambda idx: [i * np.sign(eye[a]) for a, i in enumerate(idx)],
+    )
+    faces = []
+    unit = np.eye(3, dtype=int)
+    for idx in order:
+        if not solid[idx]:
+            continue
+        for a in range(3):
+            s = int(np.sign(eye[a])) if abs(eye[a]) > 1e-9 else 0
+            if not s or is_solid(tuple(idx + s * unit[a])):
+                continue
+            k = bounds[a][idx[a] + (s > 0)]  # edge index of the face's plane
+            b, c = [i for i in range(3) if i != a]
+            rb = slice(bounds[b][idx[b]], bounds[b][idx[b] + 1])
+            rc = slice(bounds[c][idx[c]], bounds[c][idx[c] + 1])
+            sel = [rb, rc]
+            sel.insert(a, k - 1 if s > 0 else k)  # outer pixel layer of the block
+            # outline only where the surface bends, not across block seams
+            sides = []
+            for q, t in [(b, -1), (b, 1), (c, -1), (c, 1)]:
+                n = idx + t * unit[q]
+                if not (is_solid(tuple(n)) and not is_solid(tuple(n + s * unit[a]))):
+                    sides.append((q, t))
+            faces.append(
+                (
+                    a,
+                    s,
+                    e[a][k],
+                    V[tuple(sel)],
+                    e[b][rb.start : rb.stop + 1],
+                    e[c][rc.start : rc.stop + 1],
+                    sides,
+                )
+            )
+
+    ax, new = _new_axes(ax, figsize)
+    vmin, vmax = _colour_limits([f[3] for f in faces], vmin, vmax)
+    lw = plt.rcParams["axes.linewidth"]
+    polys = [] if bz is None else (bz if np.ndim(bz[0]) == 2 else [bz])
+    meshes = []
+    for n, (a, s, w, A, e_b, e_c, sides) in enumerate(faces):
+        z = 1 + 0.001 * n
+        mesh, tr = _projection.face(
+            ax, Q, a, w, e_b, e_c, A, z, cmap=cmap, vmin=vmin, vmax=vmax
+        )
+        meshes.append(mesh)
+        b = min(i for i in range(3) if i != a)
+        for q, t in sides:
+            end = -1 if t > 0 else 0
+            sb, sc = e_b[[0, -1]], e_c[[0, -1]]
+            if q == b:
+                sb = e_b[[end, end]]
+            else:
+                sc = e_c[[end, end]]
+            ax.plot(sb, sc, color="k", lw=lw, transform=tr, zorder=z + 0.0005)
+        if a == 2 and s > 0:  # upward face: zone outlines and points
+            for p in polys:
+                p = np.asarray(p)
+                (line,) = ax.plot(
+                    np.r_[p[:, 0], p[0, 0]], np.r_[p[:, 1], p[0, 1]],
+                    color="k", lw=0.8 * lw, transform=tr, zorder=z + 0.0004,
+                )  # fmt: skip
+                _projection.clip_rectangle(line, tr, e_b, e_c)
+            for label, (x, y) in (points or {}).items():
+                if e_b[0] <= x < e_b[-1] and e_c[0] <= y < e_c[-1]:
+                    ax.plot(
+                        x, y, "o", ms=2.5, color="k", transform=tr, zorder=z + 0.0006
+                    )
+                    ax.annotate(
+                        label, (x, y), xycoords=tr, xytext=(2, 2),
+                        textcoords="offset points", zorder=z + 0.0006,
+                    )  # fmt: skip
+
+    _projection.finish_axes(ax, Q, lims, "box" if new else "datalim")
+    labels = [_projection.axis_label(da, d) for d in dims]
+    _projection.momentum_axes(ax, Q, eye, lims, labels, lw)
+    ticks = MaxNLocator(5).tick_values(*lims[2])
+    ticks = ticks[(ticks >= lims[2][0]) & (ticks <= lims[2][1])]
+    _projection.energy_axis(ax, Q, lims, ticks, labels[2], lw)
+    if new:
+        plt.colorbar(meshes[0], ax=ax, shrink=0.4, aspect=12)
+    _projection.fit_inside(ax)
+    return meshes
 
 
 def plot_fit(
