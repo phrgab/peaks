@@ -120,3 +120,12 @@ def test_cube_occlusion(azim, elev, notch, removed):
         checked += 1
     plt.close(fig)
     assert checked > 150
+
+
+@pytest.mark.parametrize(
+    "notch", [{"theta_par": (0, None)}, {"kx": (0.5, 0.5)}, {"kx": (None, None)}]
+)
+def test_bad_notch(notch):
+    with pytest.raises(ValueError):
+        voxel_cube().plot_cube(notch=notch)
+    plt.close("all")

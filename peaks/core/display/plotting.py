@@ -625,6 +625,8 @@ def plot_cube(
                 c0 <= b[i] and b[i + 1] <= c1
                 for b, i, (c0, c1) in zip(bounds, idx, cut, strict=True)
             )
+        if not solid.any():
+            raise ValueError("The notch removes the whole cube.")
 
     P, eye = _projection.view(azim, elev)
     span = max(np.ptp(lims[0]), np.ptp(lims[1]))
