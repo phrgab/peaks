@@ -13,6 +13,7 @@ from cycler import cycler
 from IPython.display import display
 from matplotlib import cm, colors
 from matplotlib.figure import Figure
+from matplotlib.path import Path
 from matplotlib.ticker import MaxNLocator
 from numpy.fft import fft
 
@@ -565,6 +566,13 @@ def plot_cube(
         range. E.g. ``{"kx": (0, None), "ky": (None, 0), "eV": (-0.3, None)}``
         cuts out the corner kx > 0, ky < 0 down to -0.3 eV. Limits are rounded to
         the nearest pixel edge.
+
+        Alternatively, ``{"polygon": [(x, y), ...], "eV": (lo, hi)}`` removes a
+        prism over a convex polygon in the x-y plane (in data units; it may extend
+        beyond the data), e.g. ``{"polygon": [(0, 0), (9, 0), (9, 9)]}`` cuts a
+        wedge from (0, 0) to the corner at large x and y, exposing cuts along x and
+        along the diagonal. Walls not along x or y show the data interpolated
+        linearly onto the wall.
     height : float, optional
         Height of the energy range as a fraction of the larger of the two other
         ranges (energy has no common length scale with momentum). Default 0.75.
@@ -599,7 +607,10 @@ def plot_cube(
     The box is split into blocks at the notch limits; blocks are drawn from the
     back to the front of the view, each with its faces towards the viewer, so the
     occlusion is exact for any view direction. Faces show the data in the outer
-    pixel layer of the box.
+    pixel layer of the box. A polygon notch is a convex prism inside the convex
+    box: its visible walls and floor cannot hide each other, and the visible outer
+    faces (with the notch cut out of them) cannot be hidden, so drawing the inner
+    surfaces first is exact.
     """
     if "eV" not in da.dims or da.ndim != 3:
         raise ValueError("plot_cube needs 3D data with an 'eV' dimension.")
@@ -609,10 +620,77 @@ def plot_cube(
     V = da.values
     e = [_projection.edges(da[d].values) for d in dims]
     lims = [(ei[0], ei[-1]) for ei in e]
+    P, eye = _projection.view(azim, elev)
+    span = max(np.ptp(lims[0]), np.ptp(lims[1]))
+    Q = P * [1, 1, height * span / np.ptp(lims[2])]
+    notch = dict(notch or {})
+    if "polygon" in notch:
+        faces = _polygon_notch_faces(da, dims, e, notch, eye)
+    else:
+        faces = _box_notch_faces(V, dims, e, notch, eye)
+
+    ax, new = _new_axes(ax, figsize)
+    vmin, vmax = _colour_limits([f["A"] for f in faces], vmin, vmax)
+    lw = plt.rcParams["axes.linewidth"]
+    polys = [] if bz is None else (bz if np.ndim(bz[0]) == 2 else [bz])
+    meshes = []
+    for n, f in enumerate(faces):
+        z = 1 + 0.001 * n
+        tr = _projection.plane_transform(Q, f["o"], f["du"], f["dv"]) + ax.transData
+        mesh = ax.pcolormesh(
+            f["eu"], f["ev"], np.asarray(f["A"]).T, shading="flat", transform=tr,
+            rasterized=True, zorder=z, cmap=cmap, vmin=vmin, vmax=vmax,
+        )  # fmt: skip
+        meshes.append(mesh)
+        clip = f.get("clip") or _ring_path(_rectangle(f["eu"], f["ev"]))
+        if f.get("clip"):
+            mesh.set_clip_path(clip, tr)
+        for us, vs in f["outline"]:
+            ax.plot(us, vs, color="k", lw=lw, transform=tr, zorder=z + 0.0005)
+        if f["kind"] == "up":  # zone outlines and points
+            for p in polys:
+                p = np.asarray(p)
+                (line,) = ax.plot(
+                    np.r_[p[:, 0], p[0, 0]], np.r_[p[:, 1], p[0, 1]],
+                    color="k", lw=0.8 * lw, transform=tr, zorder=z + 0.0004,
+                )  # fmt: skip
+                line.set_clip_path(clip, tr)
+            for label, (x, y) in (points or {}).items():
+                if f["inside"](x, y):
+                    ax.plot(
+                        x, y, "o", ms=2.5, color="k", transform=tr, zorder=z + 0.0006
+                    )
+                    ax.annotate(
+                        label, (x, y), xycoords=tr, xytext=(2, 2),
+                        textcoords="offset points", zorder=z + 0.0006,
+                    )  # fmt: skip
+        elif f["kind"] == "side":  # vertical face: where the zone outlines cross it
+            for p in polys:
+                for t in _crossings(p, f["o"][:2], f["du"][:2]):
+                    if f["eu"][0] <= t <= f["eu"][-1]:
+                        (line,) = ax.plot(
+                            [t, t], f["ev"][[0, -1]], color="k", lw=0.8 * lw,
+                            transform=tr, zorder=z + 0.0004,
+                        )  # fmt: skip
+                        line.set_clip_path(clip, tr)
+
+    _projection.finish_axes(ax, Q, lims, "box" if new else "datalim")
+    labels = [_projection.axis_label(da, d) for d in dims]
+    _projection.momentum_axes(ax, Q, eye, lims, labels, lw)
+    ticks = MaxNLocator(5).tick_values(*lims[2])
+    ticks = ticks[(ticks >= lims[2][0]) & (ticks <= lims[2][1])]
+    _projection.energy_axis(ax, Q, lims, ticks, labels[2], lw)
+    if new:
+        plt.colorbar(meshes[0], ax=ax, shrink=0.4, aspect=12)
+    _projection.fit_inside(ax)
+    return meshes
+
+
+def _box_notch_faces(V, dims, e, notch, eye):
+    """Visible faces of the box minus an axis-aligned block, in drawing order."""
 
     # block boundaries (pixel-edge indices) along each axis, and the notch blocks
     bounds, cut = [], []
-    notch = dict(notch or {})
     if unknown := set(notch) - set(dims):
         raise ValueError(f"notch dimensions {unknown} are not in the data {dims}.")
     for d, ei in zip(dims, e, strict=True):
@@ -633,10 +711,6 @@ def plot_cube(
             )
         if not solid.any():
             raise ValueError("The notch removes the whole cube.")
-
-    P, eye = _projection.view(azim, elev)
-    span = max(np.ptp(lims[0]), np.ptp(lims[1]))
-    Q = P * [1, 1, height * span / np.ptp(lims[2])]
 
     def is_solid(idx):
         return all(0 <= i < n for i, n in zip(idx, shape, strict=True)) and solid[idx]
@@ -683,65 +757,263 @@ def plot_cube(
                 )
             )
 
-    ax, new = _new_axes(ax, figsize)
-    vmin, vmax = _colour_limits([f[3] for f in faces], vmin, vmax)
-    lw = plt.rcParams["axes.linewidth"]
-    polys = [] if bz is None else (bz if np.ndim(bz[0]) == 2 else [bz])
-    meshes = []
-    for n, (a, s, w, A, e_b, e_c, sides) in enumerate(faces):
-        z = 1 + 0.001 * n
-        mesh, tr = _projection.face(
-            ax, Q, a, w, e_b, e_c, A, z, cmap=cmap, vmin=vmin, vmax=vmax
-        )
-        meshes.append(mesh)
-        b = min(i for i in range(3) if i != a)
+    out, unit = [], np.eye(3)
+    for a, s, w, A, e_b, e_c, sides in faces:
+        b, c = [i for i in range(3) if i != a]
+        outline = []
         for q, t in sides:
             end = -1 if t > 0 else 0
-            sb, sc = e_b[[0, -1]], e_c[[0, -1]]
             if q == b:
-                sb = e_b[[end, end]]
+                outline.append((e_b[[end, end]], e_c[[0, -1]]))
             else:
-                sc = e_c[[end, end]]
-            ax.plot(sb, sc, color="k", lw=lw, transform=tr, zorder=z + 0.0005)
-        if a == 2 and s > 0:  # upward face: zone outlines and points
-            for p in polys:
-                p = np.asarray(p)
-                (line,) = ax.plot(
-                    np.r_[p[:, 0], p[0, 0]], np.r_[p[:, 1], p[0, 1]],
-                    color="k", lw=0.8 * lw, transform=tr, zorder=z + 0.0004,
-                )  # fmt: skip
-                _projection.clip_rectangle(line, tr, e_b, e_c)
-            for label, (x, y) in (points or {}).items():
-                if e_b[0] <= x < e_b[-1] and e_c[0] <= y < e_c[-1]:
-                    ax.plot(
-                        x, y, "o", ms=2.5, color="k", transform=tr, zorder=z + 0.0006
-                    )
-                    ax.annotate(
-                        label, (x, y), xycoords=tr, xytext=(2, 2),
-                        textcoords="offset points", zorder=z + 0.0006,
-                    )  # fmt: skip
-        elif a != 2:  # side face or notch wall in the plane x (a=0) or y (a=1) = w
-            for p in polys:
-                u, v = np.asarray(p)[:, a], np.asarray(p)[:, b]
-                u2, v2 = np.roll(u, -1), np.roll(v, -1)
-                hit = (u <= w) != (u2 <= w)  # polygon edges crossing the plane
-                for t in v[hit] + (w - u[hit]) * (v2 - v)[hit] / (u2 - u)[hit]:
-                    if e_b[0] <= t <= e_b[-1]:
-                        ax.plot(
-                            [t, t], e_c[[0, -1]], color="k", lw=0.8 * lw,
-                            transform=tr, zorder=z + 0.0004,
-                        )  # fmt: skip
+                outline.append((e_b[[0, -1]], e_c[[end, end]]))
+        out.append(
+            {
+                "o": w * unit[a], "du": unit[b], "dv": unit[c], "eu": e_b, "ev": e_c,
+                "A": A, "outline": outline,
+                "kind": "side" if a != 2 else "up" if s > 0 else "down",
+                "inside": lambda x, y, e_b=e_b, e_c=e_c: (
+                    e_b[0] <= x < e_b[-1] and e_c[0] <= y < e_c[-1]
+                ),
+            }
+        )  # fmt: skip
+    return out
 
-    _projection.finish_axes(ax, Q, lims, "box" if new else "datalim")
-    labels = [_projection.axis_label(da, d) for d in dims]
-    _projection.momentum_axes(ax, Q, eye, lims, labels, lw)
-    ticks = MaxNLocator(5).tick_values(*lims[2])
-    ticks = ticks[(ticks >= lims[2][0]) & (ticks <= lims[2][1])]
-    _projection.energy_axis(ax, Q, lims, ticks, labels[2], lw)
-    if new:
-        plt.colorbar(meshes[0], ax=ax, shrink=0.4, aspect=12)
-    _projection.fit_inside(ax)
-    return meshes
+
+def _rectangle(eu, ev):
+    return np.array([(eu[0], ev[0]), (eu[-1], ev[0]), (eu[-1], ev[-1]), (eu[0], ev[-1])])
+
+
+def _cross2(a, b):
+    """z component of the cross product of 2D vectors."""
+    return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+
+
+def _area(ring):
+    x, y = np.asarray(ring, float).T
+    return 0.5 * (x @ np.roll(y, -1) - y @ np.roll(x, -1))
+
+
+def _ring_path(*rings):
+    """Closed path of the first ring minus the others (holes, wound oppositely)."""
+    verts, codes = [], []
+    for n, r in enumerate(rings):
+        r = np.asarray(r, float)
+        if (_area(r) > 0) == (n > 0):
+            r = r[::-1]
+        verts += [*r, r[0]]
+        codes += [Path.MOVETO] + [Path.LINETO] * (len(r) - 1) + [Path.CLOSEPOLY]
+    return Path(verts, codes)
+
+
+def _closed(ring):
+    r = np.asarray(ring, float)
+    return r[[*range(len(r)), 0]].T
+
+
+def _minus_hole(eu, ev, hole=None):
+    """A face rectangle minus a convex hole inside it, as rings.
+
+    Returns ``[rectangle, hole]`` (a ring with a hole, for ``_ring_path``) if the
+    hole does not run along the border, else the disjoint pieces left, each a
+    simple ring. Edges of a clip path that lie inside another of its rings show a
+    faint line once antialiased, so the pieces share no edges with the hole.
+    """
+    rect = _rectangle(eu, ev)
+    if hole is None:
+        return [rect]
+    (u0, u1), (v0, v1) = (eu[0], eu[-1]), (ev[0], ev[-1])
+    tol = 1e-9 * max(u1 - u0, v1 - v0)
+    h = np.asarray(hole, float)
+    if _area(h) < 0:
+        h = h[::-1]
+    n = len(h)
+
+    def sides(p):  # the border sides (0-3, anticlockwise from v = v0) through p
+        on = [abs(p[1] - v0), abs(p[0] - u1), abs(p[1] - v1), abs(p[0] - u0)]
+        return {k for k, d in enumerate(on) if d <= tol}
+
+    def perimeter(p):  # anticlockwise position on the border, 0 to 4
+        k = min(sides(p))
+        f = [(p[0] - u0) / (u1 - u0), (p[1] - v0) / (v1 - v0)]
+        return k + [f[0], f[1], 1 - f[0], 1 - f[1]][k]
+
+    border = [bool(sides(h[i]) & sides(h[(i + 1) % n])) for i in range(n)]
+    if not any(border):
+        return [rect, h]
+    if all(border):
+        return []
+    first = next(i for i in range(n) if border[i - 1] and not border[i])
+    pieces, i, done = [], first, 0
+    while done < n:  # each chain of inner edges, end to end, bounds one piece
+        if border[i]:
+            i, done = (i + 1) % n, done + 1
+            continue
+        chain = [h[i]]
+        while not border[i] and done < n:
+            i, done = (i + 1) % n, done + 1
+            chain.append(h[i])
+        # the chain leaves the border at its first vertex and meets it again at its
+        # last: the piece runs from the first anticlockwise round the border to the
+        # last, then back along the chain
+        ta, tb = perimeter(chain[0]), perimeter(chain[-1])
+        tb += 4 if tb <= ta + tol else 0
+        corners = [rect[c % 4] for c in range(8) if ta + tol < c < tb - tol]
+        ring = np.array([chain[0], *corners, *chain[:0:-1]])
+        if abs(_area(ring)) > tol**2:
+            pieces.append(ring)
+    return pieces
+
+
+def _crossings(poly, o, d):
+    """Positions s at which the closed polygon crosses the line o + s d (in x-y)."""
+    a = np.asarray(poly, float)
+    b = np.roll(a, -1, axis=0)
+    ga = d[0] * (a[:, 1] - o[1]) - d[1] * (a[:, 0] - o[0])
+    gb = np.roll(ga, -1)
+    hit = (ga <= 0) != (gb <= 0)
+    pts = a[hit] + (b - a)[hit] * (ga[hit] / (ga[hit] - gb[hit]))[:, None]
+    return (pts - o) @ d
+
+
+def _polygon_notch_faces(da, dims, e, notch, eye):
+    """Visible faces of the box minus a prism over a convex polygon, in drawing order.
+
+    Inner surfaces (floor or ceiling, walls) come first, then the outer faces with
+    the notch cut out of them (see the Notes of plot_cube).
+    """
+    from matplotlib.transforms import Bbox
+    from scipy.interpolate import RegularGridInterpolator
+
+    if unknown := set(notch) - {"polygon", "eV"}:
+        raise ValueError(
+            f"A polygon notch takes only 'polygon' and 'eV', not {unknown}."
+        )
+    poly = np.asarray(notch["polygon"], float)
+    if poly.ndim != 2 or poly.shape[1] != 2 or len(poly) < 3:
+        raise ValueError("The notch polygon needs three or more (x, y) vertices.")
+    if np.allclose(poly[0], poly[-1]):
+        poly = poly[:-1]
+    if _area(poly) < 0:
+        poly = poly[::-1]
+    turns = _cross2(np.roll(poly, -1, 0) - poly, np.roll(poly, -2, 0) - poly)
+    if _area(poly) <= 0 or (turns < -1e-12 * abs(turns).max()).any():
+        raise ValueError("The notch polygon must be convex and not degenerate.")
+    (x0, x1), (y0, y1), eE = (e[0][0], e[0][-1]), (e[1][0], e[1][-1]), e[2]
+    tol = 1e-9 * max(x1 - x0, y1 - y0)
+
+    def clip_to(xa, xb, ya, yb):  # the polygon clipped to a rectangle, as a ring
+        clipped = Path(_closed(poly).T).clip_to_bbox(Bbox([[xa, ya], [xb, yb]]))
+        out = []
+        for v in clipped.vertices:
+            if not out or np.hypot(*(v - out[-1])) > tol:
+                out.append(v)
+        while len(out) > 1 and np.hypot(*(out[0] - out[-1])) <= tol:
+            out.pop()
+        return np.array(out)
+
+    ring = clip_to(x0, x1, y0, y1)
+    if len(ring) < 3 or abs(_area(ring)) <= tol**2:
+        raise ValueError("The notch polygon does not overlap the data.")
+    if _area(ring) < 0:
+        ring = ring[::-1]
+    lo, hi = notch.get("eV", (None, None))
+    i0 = 0 if lo is None else int(np.argmin(abs(eE - lo)))
+    i1 = len(eE) - 1 if hi is None else int(np.argmin(abs(eE - hi)))
+    if i1 <= i0:
+        raise ValueError("The notch is empty along 'eV'.")
+    nE = len(eE) - 1
+    if i0 == 0 and i1 == nE and _area(ring) >= (x1 - x0) * (y1 - y0) - tol:
+        raise ValueError("The notch removes the whole cube.")
+
+    def strictly_inside(x, y):  # inside the (anticlockwise, convex) notch ring
+        b = np.roll(ring, -1, 0)
+        return bool((_cross2(b - ring, np.array([x, y]) - ring) > tol).all())
+
+    V = da.values
+    xc, yc = da[dims[0]].values, da[dims[1]].values
+    unit = np.eye(3)
+    ex, ey, ez = unit
+    faces = []
+    E_notch = eE[[i0, i1]]
+    # floor (seen from above) or ceiling (seen from below) of the notch
+    for k, layer, kind, ok in [
+        (i0, i0 - 1, "up", i0 > 0 and eye[2] > 0),
+        (i1, i1, "down", i1 < nE and eye[2] < 0),
+    ]:
+        if ok:
+            faces.append(
+                {
+                    "o": eE[k] * ez, "du": ex, "dv": ey, "eu": e[0], "ev": e[1],
+                    "A": V[:, :, layer], "clip": _ring_path(ring),
+                    "outline": [_closed(ring)], "kind": kind,
+                    "inside": strictly_inside,
+                }
+            )  # fmt: skip
+    # walls: ring edges inside the box, seen from inside the notch
+    interp = RegularGridInterpolator((xc, yc), V[:, :, i0:i1])
+    step = min(np.diff(xc).min(), np.diff(yc).min())
+    for p, q in zip(ring, np.roll(ring, -1, 0), strict=True):
+        on_box = [
+            abs(p[i] - lim) <= tol and abs(q[i] - lim) <= tol
+            for i, lims_i in ((0, (x0, x1)), (1, (y0, y1)))
+            for lim in lims_i
+        ]
+        if any(on_box):
+            continue
+        L = np.hypot(*(q - p))
+        d = (q - p) / L
+        if -d[1] * eye[0] + d[0] * eye[1] <= 0:  # inward normal (-dy, dx) faces away
+            continue
+        s_edges = np.linspace(0, L, max(2, int(np.ceil(L / step))) + 1)
+        s_mid = (s_edges[1:] + s_edges[:-1]) / 2
+        xy = p + s_mid[:, None] * d
+        xy = np.c_[np.clip(xy[:, 0], xc[0], xc[-1]), np.clip(xy[:, 1], yc[0], yc[-1])]
+        faces.append(
+            {
+                "o": np.r_[p, 0.0], "du": np.r_[d, 0.0], "dv": ez, "eu": s_edges,
+                "ev": eE[i0 : i1 + 1], "A": interp(xy),
+                "outline": [_closed(_rectangle(s_edges, E_notch))], "kind": "side",
+            }
+        )  # fmt: skip
+    # outer faces towards the viewer, with the notch cut out of them
+    for a in range(3):
+        if abs(eye[a]) < 1e-9:
+            continue
+        top = eye[a] > 0
+        if a == 2:
+            eu, ev, A = e[0], e[1], V[:, :, -1 if top else 0]
+            reaches = i1 == nE if top else i0 == 0
+            hole = ring if reaches else None
+        else:
+            b = 1 - a  # the in-plane axis along the face
+            eu, ev = e[b], eE
+            A = V[-1 if top else 0] if a == 0 else V[:, -1 if top else 0]
+            w = e[a][-1 if top else 0]
+            along = ring[abs(ring[:, a] - w) <= tol, b]
+            hole = None
+            if len(along) > 1 and np.ptp(along) > tol:
+                hole = _rectangle(np.array([along.min(), along.max()]), E_notch)
+        o = (e[a][-1] if top else e[a][0]) * unit[a]
+        du, dv = (ex, ey) if a == 2 else (unit[1 - a], ez)
+        pieces = _minus_hole(eu, ev, hole)
+
+        def inside(x, y, eu=eu, ev=ev, hole=hole, a=a):
+            in_rect = eu[0] <= x < eu[-1] and ev[0] <= y < ev[-1]
+            return in_rect and not (
+                a == 2 and hole is not None and strictly_inside(x, y)
+            )
+
+        faces.append(
+            {
+                "o": o, "du": du, "dv": dv, "eu": eu, "ev": ev, "A": A,
+                "clip": None if hole is None else _ring_path(*pieces),
+                "outline": [_closed(r) for r in pieces],
+                "kind": "side" if a != 2 else "up" if top else "down",
+                "inside": inside,
+            }
+        )  # fmt: skip
+    return faces
 
 
 def plot_fit(

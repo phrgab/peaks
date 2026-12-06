@@ -572,7 +572,7 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
 - description: Plot a 3D data cube (eV and two momentum or angle dims) as a box in orthographic projection on an ordinary 2D axes: the top face is the constant-energy map at the highest energy, the visible side faces are the cuts at the data edges, and an optional cut-out block (notch) exposes the data on its floor and walls. Exact occlusion for any view; shared colour scale; momentum and energy axes with ticks.
 - function: xr.DataArray accessor .plot_cube()
 - parameters:
-  - notch: dict (optional, default=None) — block to remove, {dim: (lo, hi)} for any of the three dims, None for the data edge, omitted dims span the whole range, e.g. {"kx": (0, None), "ky": (None, 0), "eV": (-0.3, None)}
+  - notch: dict (optional, default=None) — block to remove, {dim: (lo, hi)} for any of the three dims, None for the data edge, omitted dims span the whole range, e.g. {"kx": (0, None), "ky": (None, 0), "eV": (-0.3, None)}; or a prism over a convex polygon, {"polygon": [(x, y), ...], "eV": (lo, hi)}, e.g. {"polygon": [(0, 0), (9, 0), (9, 9)]} for a wedge exposing cuts along x and the diagonal
   - height: float (optional, default=0.75) — height of the energy range as a fraction of the larger momentum range
   - elev: float (optional, default=30.0) — elevation of the view in degrees (matplotlib `view_init` convention)
   - azim: float (optional, default=-60.0) — azimuth of the view in degrees; the default faces the corner at large x, small y

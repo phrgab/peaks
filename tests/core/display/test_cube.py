@@ -148,3 +148,154 @@ def test_bz_crossings_on_vertical_faces():
     # (x from 0.5 to 7/6) at x = 0.8; the other crossings are not on a drawn face
     assert vertical == {(-0.6, (-0.3, 0.1)), (0.8, (-0.3, 0.1))}
     plt.close(fig)
+
+
+def _linear_cube():
+    """Fine cube holding f = x + 2y + 6E, to read surface positions from colour."""
+    x = np.linspace(-1, 1, 31)
+    y = np.linspace(-1, 1, 31)
+    e = np.linspace(-0.6, 0, 21)  # pixel edges at -0.615 + 0.03 n
+    f = x[:, None, None] + 2 * y[None, :, None] + 6 * e[None, None, :]
+    da = xr.DataArray(f, dims=("kx", "ky", "eV"), coords={"kx": x, "ky": y, "eV": e})
+    return da.transpose("ky", "eV", "kx")
+
+
+def _first_hit(u, v, P, eye, zscale, solid, planes):
+    """Entry point (unscaled) and nearest plane of the view ray through (u, v).
+
+    ``planes`` are (unit normal, offset) in the scaled frame (z times zscale).
+    Returns None if the ray misses.
+    """
+    pts = (u * P[0] + v * P[1])[:, None] + np.linspace(5, -5, 40001) * eye[:, None]
+    inside = solid(pts[0], pts[1], pts[2] / zscale)
+    if not inside.any():
+        return None
+    h = pts[:, np.argmax(inside)]
+    i = int(np.argmin([abs(n @ h - c) for n, c in planes]))
+    return h / [1, 1, zscale], i
+
+
+TRI = [(0, 0), (9, 0), (9, 9)]
+PENT = [(-0.5, -0.4), (0.3, -0.6), (0.7, 0.1), (0.1, 0.6), (-0.6, 0.3)]
+
+
+@pytest.mark.parametrize(
+    "azim, elev, polygon, eV",
+    [
+        (-60, 30, TRI, (-0.315, None)),
+        (20, 35, TRI, (-0.315, None)),
+        (-150, 50, TRI, (-0.315, None)),
+        (-60, 40, PENT, (None, None)),
+        (100, 25, PENT, (-0.315, None)),
+        (-60, -30, TRI, (None, -0.315)),
+        (30, -40, PENT, (None, -0.315)),
+    ],
+)
+def test_polygon_notch_occlusion(azim, elev, polygon, eV):
+    da = _linear_cube()
+    fig, ax = plt.subplots(figsize=(4, 4), dpi=100)
+    vmin, vmax = -6.6, 3.0
+    da.plot_cube(
+        notch={"polygon": polygon, "eV": eV}, azim=azim, elev=elev, ax=ax,
+        cmap="viridis", vmin=vmin, vmax=vmax,
+    )  # fmt: skip
+    fig.canvas.draw()
+    img = np.asarray(fig.canvas.buffer_rgba())[..., :3].astype(float)
+    lut = plt.get_cmap("viridis")(np.linspace(0, 1, 256))[:, :3] * 255
+
+    # the solid, from the pixel edges of the data and the notch
+    (x0, x1), (y0, y1), (z0, z1) = (
+        (-1 - 1 / 30, 1 + 1 / 30),
+        (-1 - 1 / 30, 1 + 1 / 30),
+        (-0.615, 0.015),
+    )
+    lo = z0 if eV[0] is None else eV[0]
+    hi = z1 if eV[1] is None else eV[1]
+    poly = np.array(polygon, float)
+    nxt = np.roll(poly, -1, 0)
+
+    def in_poly(x, y):
+        c = (nxt - poly)[:, 0, None] * (y - poly[:, 1, None]) - (nxt - poly)[
+            :, 1, None
+        ] * (x - poly[:, 0, None])
+        return (c > 0).all(0)
+
+    def solid(x, y, z):
+        box = (x0 < x) & (x < x1) & (y0 < y) & (y < y1) & (z0 < z) & (z < z1)
+        return box & ~(in_poly(x, y) & (lo < z) & (z < hi))
+
+    P, eye = view(azim, elev)
+    zscale = 0.75 * (x1 - x0) / (z1 - z0)
+    ez = np.array([0, 0, 1.0])
+    planes = [(np.eye(3)[0], c) for c in (x0, x1)] + [
+        (np.eye(3)[1], c) for c in (y0, y1)
+    ]
+    planes += [(ez, c * zscale) for c in (z0, z1, lo, hi)]
+    for p, q in zip(poly, nxt, strict=True):
+        n = np.array([q[1] - p[1], p[0] - q[0], 0]) / np.hypot(*(q - p))
+        planes.append((n, n[:2] @ p))
+    corners = np.array(np.meshgrid([x0, x1], [y0, y1], [z0 * zscale, z1 * zscale]))
+    page = P @ corners.reshape(3, -1)
+    step = 3 / (ax.transData.transform((1, 0)) - ax.transData.transform((0, 0)))[0]
+    rng = np.random.default_rng(2)
+    checked = 0
+    for _ in range(400):
+        u, v = rng.uniform(page.min(1), page.max(1))
+        hits = [
+            _first_hit(u + du, v + dv, P, eye, zscale, solid, planes)
+            for du, dv in [(0, 0), (step, 0), (-step, 0), (0, step), (0, -step)]
+        ]
+        if any(hit is None for hit in hits) or len({hit[1] for hit in hits}) > 1:
+            continue  # off the box, or near an edge or outline on the page
+        h, i = hits[0]
+        if abs(planes[i][0] @ eye) < 0.3:
+            continue  # surface seen at a grazing angle: a pixel spans much of it
+        px, py = ax.transData.transform((u, v))
+        rgb = img[img.shape[0] - 1 - int(py), int(px)]
+        got = vmin + (np.argmin(((lut - rgb) ** 2).sum(1)) + 0.5) / 256 * (vmax - vmin)
+        want = h[0] + 2 * h[1] + 6 * h[2]
+        # half a pixel along each axis, the colour step and a page pixel on an
+        # oblique face add up to ~0.3; a wrong surface is off by more than 1
+        assert abs(got - want) < 0.35, (u, v, h, i, got, want)
+        checked += 1
+    plt.close(fig)
+    assert checked > 100
+
+
+@pytest.mark.parametrize(
+    "notch",
+    [
+        {"polygon": [(0, 0), (1, 0), (0.2, 0.2), (0, 1)]},  # not convex
+        {"polygon": [(5, 5), (6, 5), (6, 6)]},  # outside the data
+        {"polygon": [(0, 0), (1, 0)]},
+        {"polygon": [(0, 0), (1, 0), (1, 1)], "kx": (0, None)},
+        {"polygon": [(-9, -9), (9, -9), (9, 9), (-9, 9)]},  # the whole cube
+    ],
+)
+def test_bad_polygon_notch(notch):
+    with pytest.raises(ValueError):
+        voxel_cube().plot_cube(notch=notch)
+    plt.close("all")
+
+
+@pytest.mark.parametrize(
+    "hole, n_pieces, area",
+    [
+        ([(0, 0), (1, 0), (1, 1)], 1, 3.5),  # at a corner
+        ([(-0.2, -0.2), (0.2, -0.2), (0, 0.3)], 2, 3.9),  # inside: ring and hole
+        ([(-1, -0.2), (1, -0.2), (1, 0.2), (-1, 0.2)], 2, 3.2),  # a strip: two pieces
+        ([(-1, 0.5), (1, 0.5), (1, 1), (-1, 1)], 1, 3.0),  # along one side
+        ([(-1, -1), (1, -1), (1, 1), (-1, 1)], 0, 0.0),  # all of it
+    ],
+)
+def test_minus_hole(hole, n_pieces, area):
+    from peaks.core.display.plotting import _area, _minus_hole
+
+    pieces = _minus_hole(np.array([-1.0, 1.0]), np.array([-1.0, 1.0]), hole)
+    assert len(pieces) == n_pieces
+    if n_pieces == 2 and len(pieces[1]) == 3:  # ring with a hole
+        got = _area(pieces[0]) - abs(_area(pieces[1]))
+    else:
+        got = sum(_area(p) for p in pieces)
+        assert all(_area(p) > 0 for p in pieces)
+    assert got == pytest.approx(area)

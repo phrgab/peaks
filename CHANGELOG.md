@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bz_corners` gives the corners of the surface Brillouin zone (calculated by `ase`), and `sym_points` takes `rotate`, both matching `plot_bz` with the same arguments ([PR#105](https://github.com/phrgab/peaks/pull/105))
 - `clip_to_bz` shows a Fermi surface map (or any image) only inside a Brillouin zone, with the axis limits fitted to it ([PR#105](https://github.com/phrgab/peaks/pull/105))
 - `mark_sym_points` marks high-symmetry points on Fermi surface maps (dots) and dispersions (lines); adds a style default in `pks.opts.bz.sym_points` ([PR#105](https://github.com/phrgab/peaks/pull/105))
-- `plot_cube`: a 3D cube drawn as a box with the data on its visible faces, with an optional cut-out
+- `plot_cube`: a 3D cube drawn as a box with the data on its visible faces, with an optional cut-out: a block, or a prism over a convex polygon (e.g. a wedge showing two cuts through Γ)
 
 ### Fixed
 
