@@ -299,3 +299,41 @@ def test_minus_hole(hole, n_pieces, area):
         got = sum(_area(p) for p in pieces)
         assert all(_area(p) > 0 for p in pieces)
     assert got == pytest.approx(area)
+
+
+def _render(**kw):
+    fig, ax = plt.subplots(figsize=(3, 3), dpi=80)
+    _linear_cube().plot_cube(ax=ax, cmap="viridis", vmin=-6.6, vmax=3, **kw)
+    fig.canvas.draw()
+    img = np.asarray(fig.canvas.buffer_rgba()).copy()
+    plt.close(fig)
+    return img
+
+
+@pytest.mark.parametrize(
+    "wedge, polygon",
+    [
+        ({"wedge": (0, 45)}, [(0, 0), (9, 0), (9, 9)]),
+        ({"wedge": (0, 180), "eV": (-0.315, None)}, [(-9, 0), (9, 0), (9, 9), (-9, 9)]),
+        (
+            {"wedge": (-90, 0), "apex": (0.2, 0.1)},
+            [(0.2, 0.1), (0.2, -9), (9, -9), (9, 0.1)],
+        ),
+    ],
+)
+def test_wedge_is_polygon_shorthand(wedge, polygon):
+    poly = {"polygon": polygon, **{k: v for k, v in wedge.items() if k == "eV"}}
+    a, b = _render(notch=wedge, azim=20), _render(notch=poly, azim=20)
+    d = np.abs(a.astype(int) - b.astype(int)).max(-1)
+    # the clipped corners differ only by rounding: a few antialiased edge pixels
+    # (a misplaced wall or an extra line changes hundreds)
+    assert (d > 0).sum() < 40
+
+
+@pytest.mark.parametrize(
+    "notch", [{"wedge": (90, 30)}, {"wedge": (0, 0)}, {"wedge": (0, 30), "kx": (0, 1)}]
+)
+def test_bad_wedge(notch):
+    with pytest.raises(ValueError):
+        voxel_cube().plot_cube(notch=notch)
+    plt.close("all")

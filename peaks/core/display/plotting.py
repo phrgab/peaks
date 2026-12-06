@@ -573,6 +573,14 @@ def plot_cube(
         wedge from (0, 0) to the corner at large x and y, exposing cuts along x and
         along the diagonal. Walls not along x or y show the data interpolated
         linearly onto the wall.
+
+        For a wedge, ``{"wedge": (a0, a1), "apex": (x, y), "eV": (lo, hi)}`` is a
+        shorthand: the wedge from ``apex`` (default (0, 0)) between the directions
+        at angles ``a0`` and ``a1``, in degrees anticlockwise from +x, going
+        anticlockwise from ``a0`` to ``a1`` (at most 180 degrees), out to the edge
+        of the data. E.g. ``{"wedge": (0, 45)}`` is the wedge above, and
+        ``{"wedge": (30, 90)}`` the one between 30 and 90 degrees. Its walls face
+        into it, so both are seen when ``azim`` lies between ``a0`` and ``a1``.
     height : float, optional
         Height of the energy range as a fraction of the larger of the two other
         ranges (energy has no common length scale with momentum). Default 0.75.
@@ -624,6 +632,8 @@ def plot_cube(
     span = max(np.ptp(lims[0]), np.ptp(lims[1]))
     Q = P * [1, 1, height * span / np.ptp(lims[2])]
     notch = dict(notch or {})
+    if "wedge" in notch:
+        notch = _wedge_polygon(notch, lims)
     if "polygon" in notch:
         faces = _polygon_notch_faces(da, dims, e, notch, eye)
     else:
@@ -876,6 +886,35 @@ def _crossings(poly, o, d):
     return (pts - o) @ d
 
 
+def _wedge_polygon(notch, lims):
+    """The polygon notch for ``{"wedge": (a0, a1), "apex": (x, y), "eV": ...}``."""
+    if unknown := set(notch) - {"wedge", "apex", "eV"}:
+        raise ValueError(
+            f"A wedge notch takes only 'wedge', 'apex' and 'eV', not {unknown}."
+        )
+    a0, a1 = notch["wedge"]
+    span = (a1 - a0) % 360
+    if not 0 < span <= 180:
+        raise ValueError(
+            f"The wedge goes anticlockwise from {a0} to {a1} degrees, {span:g} degrees: "
+            "it must be more than 0 and at most 180 (swap the angles?)."
+        )
+    apex = np.asarray(notch.get("apex", (0, 0)), float)
+    corners = np.array(np.meshgrid(lims[0], lims[1])).reshape(2, -1).T
+    reach = np.hypot(*(corners - apex).T).max() + 1.0
+    # apex and three points round the arc: the far edges stay outside the data
+    # (at reach * cos(span / 4) >= reach * cos(45 degrees) from the apex)
+    angles = np.radians(a0 + span * np.array([0, 0.5, 1]))
+    far = (
+        apex
+        + reach / np.cos(np.radians(span / 4)) * np.c_[np.cos(angles), np.sin(angles)]
+    )
+    out = {"polygon": np.vstack([apex, far])}
+    if "eV" in notch:
+        out["eV"] = notch["eV"]
+    return out
+
+
 def _polygon_notch_faces(da, dims, e, notch, eye):
     """Visible faces of the box minus a prism over a convex polygon, in drawing order.
 
@@ -910,7 +949,11 @@ def _polygon_notch_faces(da, dims, e, notch, eye):
                 out.append(v)
         while len(out) > 1 and np.hypot(*(out[0] - out[-1])) <= tol:
             out.pop()
-        return np.array(out)
+        out = np.array(out)
+        if len(out) > 3:  # drop vertices on a straight edge (no wall bend there)
+            turn = _cross2(np.roll(out, -1, 0) - out, out - np.roll(out, 1, 0))
+            out = out[abs(turn) > tol * max(x1 - x0, y1 - y0)]
+        return out
 
     ring = clip_to(x0, x1, y0, y1)
     if len(ring) < 3 or abs(_area(ring)) <= tol**2:
