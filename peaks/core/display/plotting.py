@@ -1040,6 +1040,8 @@ def _polygon_notch_faces(da, dims, e, notch, eye):
         o = (e[a][-1] if top else e[a][0]) * unit[a]
         du, dv = (ex, ey) if a == 2 else (unit[1 - a], ez)
         pieces = _minus_hole(eu, ev, hole)
+        if not pieces:
+            continue  # the notch removes the whole face
 
         def inside(x, y, eu=eu, ev=ev, hole=hole, a=a):
             in_rect = eu[0] <= x < eu[-1] and ev[0] <= y < ev[-1]

@@ -189,6 +189,8 @@ PENT = [(-0.5, -0.4), (0.3, -0.6), (0.7, 0.1), (0.1, 0.6), (-0.6, 0.3)]
         (100, 25, PENT, (-0.315, None)),
         (-60, -30, TRI, (None, -0.315)),
         (30, -40, PENT, (None, -0.315)),
+        # removes the whole face at large y, which is in view
+        (60, 30, [(-9, 0.2), (9, 0.2), (9, 9), (-9, 9)], (None, None)),
     ],
 )
 def test_polygon_notch_occlusion(azim, elev, polygon, eV):
@@ -319,11 +321,16 @@ def _render(**kw):
             {"wedge": (-90, 0), "apex": (0.2, 0.1)},
             [(0.2, 0.1), (0.2, -9), (9, -9), (9, 0.1)],
         ),
+        # wider than 135 degrees: the face at large y is cut away, and in view
+        (
+            {"wedge": (0, 150)},
+            [(0, 0), (9, 0), (9, 9), (-9, 9), (-9, 9 * np.tan(np.pi / 6))],
+        ),
     ],
 )
 def test_wedge_is_polygon_shorthand(wedge, polygon):
     poly = {"polygon": polygon, **{k: v for k, v in wedge.items() if k == "eV"}}
-    a, b = _render(notch=wedge, azim=20), _render(notch=poly, azim=20)
+    a, b = _render(notch=wedge, azim=60), _render(notch=poly, azim=60)
     d = np.abs(a.astype(int) - b.astype(int)).max(-1)
     # the clipped corners differ only by rounding: a few antialiased edge pixels
     # (a misplaced wall or an extra line changes hundreds)
