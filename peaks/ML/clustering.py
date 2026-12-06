@@ -14,7 +14,7 @@ from tqdm import tqdm
 
 from peaks.core.accessors.accessor_methods import register_accessor
 from peaks.core.display.plotting import plot_grid
-from peaks.utils import analysis_warning
+from peaks.core.utils.misc import analysis_warning
 
 
 @register_accessor(xr.DataArray)
@@ -34,7 +34,6 @@ def ML_pre_proc(
             dispersion
             MDC
             EDC
-        Selecting MDC/EDC will rapidly increase calculation time.
 
     E : float, optional
         Energy of MDCs to extract. Defaults to 0.
@@ -75,49 +74,22 @@ def ML_pre_proc(
         SM_df2 = SM.ML_pre_proc(extract='MDC', E=73.42, dE=0.02)
 
     """
-    # List to store spatial mapping data
-    sample_data = []
+    if extract not in ("dispersion", "MDC", "EDC"):
+        raise ValueError("extract must be 'dispersion', 'MDC' or 'EDC'.")
 
-    # Loop through spatial positions
-    x1_vals = data.x1.data
-    x2_vals = data.x2.data
-    for i in range(len(x1_vals)):
-        for j in range(len(x2_vals)):
-            current_disp = data.isel(x1=i).isel(x2=j)
+    # Apply normalisation at each spatial position if requested (to its maximum)
+    if norm:
+        data = data / data.max([d for d in data.dims if d not in ("x1", "x2")])
 
-            # Apply normalisation at each spatial position if requested
-            if norm:
-                current_disp = current_disp.norm()
+    # Extract MDCs or EDCs at every spatial position at once
+    if extract == "MDC":
+        data = data.MDC(E=E, dE=dE)
+    elif extract == "EDC":
+        data = data.EDC(k=k, dk=dk)
 
-            # If we want to represent each feature to be a full dispersion
-            if extract == "dispersion":
-                # Get total number of dimensions (pixels) of dispersion
-                dimensions = 1
-                for coord_dim in current_disp.shape:
-                    dimensions = dimensions * coord_dim
-
-                # Reshape current dispersion into tabular form and append row to data
-                reshaped_disp = current_disp.data.reshape(dimensions)
-                sample_data.append(reshaped_disp)
-
-            # If we want to represent each feature to be an MDC
-            elif extract == "MDC":
-                # Extract MDC from dispersion
-                current_MDC = current_disp.MDC(E=E, dE=dE)
-                sample_data.append(current_MDC.data)
-
-            # If we want to represent each feature to be an EDC
-            elif extract == "EDC":
-                # Extract EDC from dispersion
-                current_EDC = current_disp.EDC(k=k, dk=dk)
-                sample_data.append(current_EDC.data)
-
-            # Else user has entered an invalid method argument
-            else:
-                raise Exception("Method must be dispersion, MDC or EDC.")
-
-    # Create tabular pandas dataframe
-    df = pd.DataFrame(data=np.array(sample_data))
+    # One row per spatial position (x2 fastest), one column per pixel of the spectrum
+    values = data.pint.dequantify().transpose("x1", "x2", ...).values
+    df = pd.DataFrame(data=values.reshape(data.sizes["x1"] * data.sizes["x2"], -1))
 
     if scale:
         # Apply optional standard scaling (center all values in each dimension around zero with unit standard deviation)
@@ -226,7 +198,6 @@ def clusters_explore(
             dispersion
             MDC
             EDC
-        Selecting MDC/EDC will rapidly increase calculation time.
 
     E : float, optional
         Energy of MDCs to extract. Defaults to 0.
@@ -381,7 +352,6 @@ def clusters(
             dispersion
             MDC
             EDC
-        Selecting MDC/EDC will rapidly increase calculation time.
 
     E : float, optional
         Energy of MDCs to extract. Defaults to 0.
@@ -650,7 +620,6 @@ def PCA_explore(
             dispersion
             MDC
             EDC
-        Selecting MDC/EDC will rapidly increase calculation time.
 
     E : float, optional
         Energy of MDCs to extract. Defaults to 0.
