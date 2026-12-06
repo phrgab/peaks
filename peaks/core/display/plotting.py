@@ -1030,9 +1030,9 @@ def _prism_faces(da, dims, e, eye, outer=None, notch=None):
         if i0 == 0 and i1 == nE and _area(ring) >= _area(outer) - tol:
             raise ValueError("The notch removes the whole cube.")
 
-    def strictly_in(r, x, y):  # strictly inside the anticlockwise convex ring r
+    def strictly_in(r, x, y, edge=tol):  # inside the anticlockwise convex ring r
         b = np.roll(r, -1, 0)
-        return bool((_cross2(b - r, np.array([x, y]) - r) > tol).all())
+        return bool((_cross2(b - r, np.array([x, y]) - r) > edge).all())
 
     V = da.values
     xc, yc = da[dims[0]].values, da[dims[1]].values
@@ -1088,7 +1088,7 @@ def _prism_faces(da, dims, e, eye, outer=None, notch=None):
         if pieces:
 
             def inside(x, y, hole=hole):
-                return strictly_in(outer, x, y) and not (
+                return strictly_in(outer, x, y, -tol) and not (  # on the outline counts
                     hole is not None and strictly_in(hole, x, y)
                 )
 
