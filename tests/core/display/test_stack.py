@@ -88,3 +88,21 @@ def test_aspect_matches_height():
         old = corners(aspect=(1, 1, 5.125))  # 5.125 * 0.2 eV / 2.05 (edge span) = 0.5
     np.testing.assert_allclose(old, corners(height=0.5))
     assert not np.allclose(corners(), corners(height=0.5))
+
+
+def test_stack_bz_clip_and_points():
+    hexa = 0.7 * np.array(
+        [(np.cos(a), np.sin(a)) for a in np.radians(range(0, 360, 60))]
+    )
+    fig, ax = plt.subplots()
+    meshes = fermi_stack().plot_3d_stack(
+        ax=ax, bz=hexa, bz_clip=True, outline=False,
+        points={"Γ": (0, 0), "K": (0.7, 0)}, label_at={"Γ": (0, -1)},
+    )  # fmt: skip
+    assert all(m.get_clip_path() is not None for m in meshes)
+    t = {t.get_text(): t for t in ax.texts}
+    assert (t["Γ"].get_ha(), t["Γ"].get_va()) == ("center", "top")
+    assert (t["K"].get_ha(), t["K"].get_va()) == ("left", "bottom")
+    with pytest.raises(ValueError, match="needs bz"):
+        fermi_stack().plot_3d_stack(ax=ax, bz_clip=True)
+    plt.close(fig)

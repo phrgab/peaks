@@ -117,11 +117,14 @@ def finish_axes(ax, Q, lims, adjustable="datalim"):
     ax.set_axis_off()
 
 
-def momentum_axes(ax, Q, eye, lims, labels, lw, tick_mm=1.0):
+LABEL_GID = "peaks-axis-label:"  # + dimension: lets peaks.figures restyle the label
+
+
+def momentum_axes(ax, Q, eye, lims, labels, lw, tick_mm=1.0, dims=None):
     """Momentum axes with ticks along the two front edges of the box's bottom face.
 
     ``lims`` are the (min, max) of x, y and energy; the bottom is the horizontal
-    face away from the viewer.
+    face away from the viewer. ``dims`` (x and y dimension names) tag the labels.
     """
     inch = ax.figure.dpi_scale_trans
     (x0, x1), (y0, y1), (z0, z1) = lims
@@ -177,11 +180,17 @@ def momentum_axes(ax, Q, eye, lims, labels, lw, tick_mm=1.0):
             ha="center",
             va="top" if d @ up < 0 else "bottom",
             transform=inch + ScaledTranslation(u.mean(), v.mean(), ax.transData),
+            gid=None if dims is None else LABEL_GID + dims[axis],
         )
 
 
-def energy_axis(ax, Q, lims, ticks, label, lw, fmt=None, gap_mm=3.0, tick_mm=1.0):
-    """Energy axis with ``ticks`` beside the left-most vertical edge of the box."""
+def energy_axis(
+    ax, Q, lims, ticks, label, lw, fmt=None, gap_mm=3.0, tick_mm=1.0, dim=None
+):
+    """Energy axis with ``ticks`` beside the left-most vertical edge of the box.
+
+    ``dim`` (the energy dimension name) tags the label.
+    """
     inch = ax.figure.dpi_scale_trans
     (x0, x1), (y0, y1), (z0, z1) = lims
     xs, ys = np.array([x0, x1, x1, x0]), np.array([y0, y0, y1, y1])
@@ -222,6 +231,7 @@ def energy_axis(ax, Q, lims, ticks, label, lw, fmt=None, gap_mm=3.0, tick_mm=1.0
         ha="right",
         va="center",
         transform=at((z0 + z1) / 2),
+        gid=None if dim is None else LABEL_GID + dim,
     )
 
 

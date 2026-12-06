@@ -179,6 +179,10 @@ TRI = [(0, 0), (9, 0), (9, 9)]
 PENT = [(-0.5, -0.4), (0.3, -0.6), (0.7, 0.1), (0.1, 0.6), (-0.6, 0.3)]
 
 
+# a zone partly inside the data (cut by its edges at large and small x)
+HEX = 1.2 * np.array([(np.cos(a), np.sin(a)) for a in np.radians(range(0, 360, 60))])
+
+
 @pytest.mark.parametrize(
     "azim, elev, polygon, eV",
     [
@@ -191,15 +195,20 @@ PENT = [(-0.5, -0.4), (0.3, -0.6), (0.7, 0.1), (0.1, 0.6), (-0.6, 0.3)]
         (30, -40, PENT, (None, -0.315)),
         # removes the whole face at large y, which is in view
         (60, 30, [(-9, 0.2), (9, 0.2), (9, 9), (-9, 9)], (None, None)),
+        (-60, 30, None, (None, None)),  # no notch: only with the zone
     ],
 )
-def test_polygon_notch_occlusion(azim, elev, polygon, eV):
+@pytest.mark.parametrize("zone", [None, HEX])
+def test_polygon_notch_occlusion(azim, elev, polygon, eV, zone):
+    if polygon is None and zone is None:
+        pytest.skip("the plain box is tested in test_cube_occlusion")
     da = _linear_cube()
     fig, ax = plt.subplots(figsize=(4, 4), dpi=100)
     vmin, vmax = -6.6, 3.0
     da.plot_cube(
-        notch={"polygon": polygon, "eV": eV}, azim=azim, elev=elev, ax=ax,
-        cmap="viridis", vmin=vmin, vmax=vmax,
+        notch=None if polygon is None else {"polygon": polygon, "eV": eV},
+        azim=azim, elev=elev, ax=ax, cmap="viridis", vmin=vmin, vmax=vmax,
+        bz=zone, bz_clip=zone is not None,
     )  # fmt: skip
     fig.canvas.draw()
     img = np.asarray(fig.canvas.buffer_rgba())[..., :3].astype(float)
@@ -213,10 +222,12 @@ def test_polygon_notch_occlusion(azim, elev, polygon, eV):
     )
     lo = z0 if eV[0] is None else eV[0]
     hi = z1 if eV[1] is None else eV[1]
-    poly = np.array(polygon, float)
-    nxt = np.roll(poly, -1, 0)
+    big = [(-9, -9), (9, -9), (9, 9), (-9, 9)]
+    poly = np.array([(0, 0), (0, 0), (0, 0)] if polygon is None else polygon, float)
+    hexa = np.array(big if zone is None else zone, float)
 
-    def in_poly(x, y):
+    def in_poly(x, y, poly):
+        nxt = np.roll(poly, -1, 0)
         c = (nxt - poly)[:, 0, None] * (y - poly[:, 1, None]) - (nxt - poly)[
             :, 1, None
         ] * (x - poly[:, 0, None])
@@ -224,7 +235,8 @@ def test_polygon_notch_occlusion(azim, elev, polygon, eV):
 
     def solid(x, y, z):
         box = (x0 < x) & (x < x1) & (y0 < y) & (y < y1) & (z0 < z) & (z < z1)
-        return box & ~(in_poly(x, y) & (lo < z) & (z < hi))
+        box &= in_poly(x, y, hexa)
+        return box & ~(in_poly(x, y, poly) & (lo < z) & (z < hi))
 
     P, eye = view(azim, elev)
     zscale = 0.75 * (x1 - x0) / (z1 - z0)
@@ -233,9 +245,12 @@ def test_polygon_notch_occlusion(azim, elev, polygon, eV):
         (np.eye(3)[1], c) for c in (y0, y1)
     ]
     planes += [(ez, c * zscale) for c in (z0, z1, lo, hi)]
-    for p, q in zip(poly, nxt, strict=True):
-        n = np.array([q[1] - p[1], p[0] - q[0], 0]) / np.hypot(*(q - p))
-        planes.append((n, n[:2] @ p))
+    for ring in (poly, hexa):
+        for p, q in zip(ring, np.roll(ring, -1, 0), strict=True):
+            if np.allclose(p, q):
+                continue
+            n = np.array([q[1] - p[1], p[0] - q[0], 0]) / np.hypot(*(q - p))
+            planes.append((n, n[:2] @ p))
     corners = np.array(np.meshgrid([x0, x1], [y0, y1], [z0 * zscale, z1 * zscale]))
     page = P @ corners.reshape(3, -1)
     step = 3 / (ax.transData.transform((1, 0)) - ax.transData.transform((0, 0)))[0]
@@ -291,9 +306,9 @@ def test_bad_polygon_notch(notch):
     ],
 )
 def test_minus_hole(hole, n_pieces, area):
-    from peaks.core.display.plotting import _area, _minus_hole
+    from peaks.core.display.plotting import _area, _minus_hole, _rectangle
 
-    pieces = _minus_hole(np.array([-1.0, 1.0]), np.array([-1.0, 1.0]), hole)
+    pieces = _minus_hole(_rectangle(np.array([-1.0, 1.0]), np.array([-1.0, 1.0])), hole)
     assert len(pieces) == n_pieces
     if n_pieces == 2 and len(pieces[1]) == 3:  # ring with a hole
         got = _area(pieces[0]) - abs(_area(pieces[1]))
@@ -343,4 +358,27 @@ def test_wedge_is_polygon_shorthand(wedge, polygon):
 def test_bad_wedge(notch):
     with pytest.raises(ValueError):
         voxel_cube().plot_cube(notch=notch)
+    plt.close("all")
+
+
+def test_bz_clip_block_notch_is_a_polygon_notch():
+    block = {"kx": (0, None), "ky": (None, 0), "eV": (-0.315, None)}
+    poly = {"polygon": [(0, -9), (9, -9), (9, 0), (0, 0)], "eV": (-0.315, None)}
+    a = _render(notch=block, bz=HEX, bz_clip=True)
+    b = _render(notch=poly, bz=HEX, bz_clip=True)
+    assert (np.abs(a.astype(int) - b.astype(int)).max(-1) > 0).sum() < 40
+
+
+@pytest.mark.parametrize(
+    "bz, match",
+    [
+        (None, "one zone"),
+        ([HEX, HEX + 2], "one zone"),
+        (HEX + 9, "does not overlap"),
+        ([(0, 0), (1, 0), (0.2, 0.2), (0, 1)], "convex"),
+    ],
+)
+def test_bad_bz_clip(bz, match):
+    with pytest.raises(ValueError, match=match):
+        _linear_cube().plot_cube(bz=bz, bz_clip=True)
     plt.close("all")

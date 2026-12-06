@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bz_corners` gives the corners of the surface Brillouin zone (calculated by `ase`), and `sym_points` takes `rotate`, both matching `plot_bz` with the same arguments ([PR#105](https://github.com/phrgab/peaks/pull/105))
 - `clip_to_bz` shows a Fermi surface map (or any image) only inside a Brillouin zone, with the axis limits fitted to it ([PR#105](https://github.com/phrgab/peaks/pull/105))
 - `mark_sym_points` marks high-symmetry points on Fermi surface maps (dots) and dispersions (lines); adds a style default in `pks.opts.bz.sym_points` ([PR#105](https://github.com/phrgab/peaks/pull/105))
-- `plot_cube`: a 3D cube drawn as a box with the data on its visible faces, with an optional cut-out: a block, or a prism over a convex polygon, with a shorthand for a wedge between two angles (`notch={"wedge": (0, 45)}` shows the cuts along both directions)
+- `plot_cube`: a 3D cube drawn as a box with the data on its visible faces, with an optional cut-out: a block, or a prism over a convex polygon, with a shorthand for a wedge between two angles (`notch={"wedge": (0, 45)}` shows the cuts along both directions); Brillouin zone outlines and labelled points, and `bz_clip` to cut the cube to the zone
 
 ### Fixed
 
@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `peaks.bz` imports without `ase` or `trimesh`; the functions that need them raise the install hint when called ([PR#105](https://github.com/phrgab/peaks/pull/105))
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
-- `plot_3d_stack` draws in an orthographic projection on 2D axes instead of matplotlib 3D axes: exact draw order, one scale for the two in-plane axes, rasterised slices at full resolution (`downsample` now defaults to 1), percentile colour limits, and new `vmin` and `ax` arguments; it returns the slice images. The stack height is set by `height` (a fraction of the in-plane range); `aspect` still works but is deprecated
+- `plot_3d_stack` draws in an orthographic projection on 2D axes instead of matplotlib 3D axes: exact draw order, one scale for the two in-plane axes, rasterised slices at full resolution (`downsample` now defaults to 1), percentile colour limits, and new `vmin`, `ax`, `outline`, `bz`, `bz_clip` (data only inside the zone), `points` and `label_at` arguments; it returns the slice images. The stack height is set by `height` (a fraction of the in-plane range); `aspect` still works but is deprecated
 
 ### Removed
 

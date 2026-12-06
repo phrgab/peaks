@@ -560,6 +560,11 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
   - azim: float (optional, default=-60.0) — azimuth of the view in degrees (matplotlib `view_init` convention)
   - vmin: float (optional, default=None) — colour scale minimum; defaults to the 0.5 percentile
   - ax: matplotlib.axes.Axes (optional, default=None) — 2D axes to draw into; if None, a new figure with a colour bar is made
+  - outline: bool (optional, default=True) — draw each slice's frame
+  - bz: array (N, 2) or list of arrays (optional, default=None) — polygon(s), e.g. a Brillouin zone, drawn on every slice
+  - bz_clip: bool (optional, default=False) — show the data only inside `bz`
+  - points: dict (optional, default=None) — {label: (x, y)} points marked and labelled on the top slice, e.g. {"Γ": (0, 0)}
+  - label_at: dict (optional, default=None) — {label: (dx, dy)} label offsets from their points in mm, right and up; default (0.8, 0.8)
   - \*\*kwargs — passed to `ax.set`, e.g. title
 - returns: list of matplotlib.collections.QuadMesh — one per slice, sharing a colour scale
 - when_to_use: Figures showing Fermi surface evolution with energy, or a kz map as stacked Fermi surfaces
@@ -580,9 +585,11 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
   - vmin: float (optional, default=None) — colour scale minimum; defaults to the 0.5 percentile of the drawn faces
   - vmax: float (optional, default=None) — colour scale maximum; defaults to the 99.5 percentile of the drawn faces
   - bz: array (N, 2) or list of arrays (optional, default=None) — polygon(s), e.g. a Brillouin zone, drawn on the top face and the notch floor, with vertical lines where they cross a side face or notch wall
+  - bz_clip: bool (optional, default=False) — cut the box to the prism over `bz` (one convex polygon), so its walls show the data on the zone boundary; a notch is cut from the clipped solid
   - points: dict (optional, default=None) — {label: (x, y)} points marked and labelled on the upward faces, e.g. {"Γ": (0, 0)}
   - ax: matplotlib.axes.Axes (optional, default=None) — 2D axes to draw into; if None, a new figure with a colour bar is made
   - figsize: tuple (optional, default=(6,6)) — figure size if `ax` is not given
+  - label_at: dict (optional, default=None) — {label: (dx, dy)} label offsets from their points in mm, right and up; default (0.8, 0.8)
 - returns: list of matplotlib.collections.QuadMesh — the face images, sharing a colour scale
 - when_to_use: Overview figures of a 3D ARPES cube (Fermi surface and dispersions together); showing the band structure inside a cube via a cut-out
 - family: display
