@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `peaks.bz` imports without `ase` or `trimesh`; the functions that need them raise the install hint when called ([PR#105](https://github.com/phrgab/peaks/pull/105))
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
-- `plot_3d_stack` draws in an orthographic projection on 2D axes instead of matplotlib 3D axes: exact draw order, one scale for the two in-plane axes, rasterised slices at full resolution (`downsample` now defaults to 1), percentile colour limits, and new `vmin` and `ax` arguments; it returns the slice images
+- `plot_3d_stack` draws in an orthographic projection on 2D axes instead of matplotlib 3D axes: exact draw order, one scale for the two in-plane axes, rasterised slices at full resolution (`downsample` now defaults to 1), percentile colour limits, and new `vmin` and `ax` arguments; it returns the slice images. The stack height is set by `height` (a fraction of the in-plane range); `aspect` still works but is deprecated
 
 ### Removed
 

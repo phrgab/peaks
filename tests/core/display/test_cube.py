@@ -129,3 +129,22 @@ def test_bad_notch(notch):
     with pytest.raises(ValueError):
         voxel_cube().plot_cube(notch=notch)
     plt.close("all")
+
+
+def test_bz_crossings_on_vertical_faces():
+    # notch x > 0.5, y < -0.15, E > -0.3 (all on pixel edges); seen from large x,
+    # small y, its walls are the planes x = 0.5 and y = -0.15
+    notch = {"kx": (0.5, None), "ky": (None, -0.15), "eV": (-0.3, None)}
+    rect = np.array([[-0.9, -0.6], [0.8, -0.6], [0.8, 0.4], [-0.9, 0.4]])
+    fig, ax = plt.subplots()
+    voxel_cube().plot_cube(notch=notch, bz=rect, ax=ax)
+    vertical = {
+        (round(x[0], 6), tuple(np.round(y, 6)))
+        for line in ax.lines
+        for x, y in [line.get_data()]
+        if len(x) == 2 and x[0] == x[1] and x[0] in (-0.6, 0.8)
+    }
+    # wall x = 0.5 (y from -0.75 to -0.15) is crossed at y = -0.6, wall y = -0.15
+    # (x from 0.5 to 7/6) at x = 0.8; the other crossings are not on a drawn face
+    assert vertical == {(-0.6, (-0.3, 0.1)), (0.8, (-0.3, 0.1))}
+    plt.close(fig)

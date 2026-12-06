@@ -20,10 +20,11 @@ def fermi_stack():
 
 
 def test_old_arguments_still_work():
-    meshes = fermi_stack().plot_3d_stack(
-        downsample=2, vmax=2, cmap="Purples", figsize=(4, 6), aspect=(1, 1, 5),
-        elev=10.0, azim=-60.0, title="stack",
-    )  # fmt: skip
+    with pytest.warns(FutureWarning, match=r"height=0\.476 "):
+        meshes = fermi_stack().plot_3d_stack(
+            downsample=2, vmax=2, cmap="Purples", figsize=(4, 6), aspect=(1, 1, 5),
+            elev=10.0, azim=-60.0, title="stack",
+        )  # fmt: skip
     assert len(meshes) == 3 and all(isinstance(m, QuadMesh) for m in meshes)
     assert meshes[0].get_rasterized()
     assert meshes[0].axes.get_title() == "stack"
@@ -62,9 +63,7 @@ def test_stack_upper_slice_in_front(elev):
     fig, ax = plt.subplots(dpi=100)
     # slices drawn on top of each other, seen from above (below): the top (bottom)
     # slice, value 0 (2), covers the centre
-    da.plot_3d_stack(
-        ax=ax, aspect=(1, 1, 0.5), elev=elev, cmap="viridis", vmin=0, vmax=2
-    )
+    da.plot_3d_stack(ax=ax, height=0.05, elev=elev, cmap="viridis", vmin=0, vmax=2)
     fig.canvas.draw()
     img = np.asarray(fig.canvas.buffer_rgba())[..., :3]
     px, py = ax.transData.transform(np.array([0, 0.0]))
@@ -72,3 +71,20 @@ def test_stack_upper_slice_in_front(elev):
     want = plt.get_cmap("viridis")(0.0 if elev > 0 else 1.0)[:3]
     np.testing.assert_allclose(rgb, want, atol=0.02)
     plt.close(fig)
+
+
+def test_aspect_matches_height():
+    def corners(**kw):
+        fig, ax = plt.subplots()
+        meshes = fermi_stack().plot_3d_stack(ax=ax, **kw)
+        xy = [
+            m.get_transform().transform(m.get_coordinates().reshape(-1, 2))
+            for m in meshes
+        ]
+        plt.close(fig)
+        return np.concatenate(xy)
+
+    with pytest.warns(FutureWarning):
+        old = corners(aspect=(1, 1, 5.125))  # 5.125 * 0.2 eV / 2.05 (edge span) = 0.5
+    np.testing.assert_allclose(old, corners(height=0.5))
+    assert not np.allclose(corners(), corners(height=0.5))

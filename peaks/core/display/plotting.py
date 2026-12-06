@@ -2,6 +2,7 @@
 
 import os
 import textwrap
+import warnings
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -425,6 +426,7 @@ def plot_3d_stack(
     azim=-60.0,
     vmin=None,
     ax=None,
+    height=0.75,
     **kwargs,
 ):
     """Plot the slices of a data cube stacked along a vertical axis.
@@ -452,10 +454,10 @@ def plot_3d_stack(
     figsize : tuple, optional
         The size of the figure, if ``ax`` is not given. Defaults to (8, 12).
     aspect : tuple, optional
-        Length per unit of data along (x, y, stack_dim), e.g. (1, 1, 200): only the
-        ratio ``aspect[2] / aspect[0]`` is used, as x and y share one scale.
-        Defaults to None: the stack is drawn 0.75 times as tall as the larger
-        in-plane range.
+        Length per unit of data along (x, y, stack_dim). Overrides ``height``.
+
+        .. deprecated:: 0.6.1
+            Will be removed in a future release; use ``height`` instead.
     elev : float, optional
         Elevation of the view above the slices, in degrees. Defaults to 10.0.
     azim : float, optional
@@ -463,6 +465,9 @@ def plot_3d_stack(
         Defaults to -60.0.
     ax : matplotlib.axes.Axes, optional
         2D axes to draw into. If not given, a new figure with a colour bar is made.
+    height : float, optional
+        Height of the stack, from the lowest to the highest slice, as a fraction of
+        the larger of the two in-plane ranges. Defaults to 0.75.
     **kwargs : optional
         Passed to ``ax.set``, e.g. ``title``.
 
@@ -488,17 +493,17 @@ def plot_3d_stack(
     E = da[stack_dim].values
     e_x, e_y = _projection.edges(da[xdim].values), _projection.edges(da[ydim].values)
     lims = [(e_x[0], e_x[-1]), (e_y[0], e_y[-1]), (E[0], E[-1])]
+    span = max(np.ptp(e_x), np.ptp(e_y))
     if aspect is not None:
-        if aspect[0] != aspect[1]:
-            analysis_warning(
-                "The two in-plane axes are drawn with one scale: aspect[1] is ignored.",
-                title="Plotting info",
-                warn_type="warning",
-            )
-        zscale = aspect[2] / aspect[0]
-    else:
-        span = max(np.ptp(e_x), np.ptp(e_y))
-        zscale = 0.75 * span / np.ptp(E) if np.ptp(E) else 1.0
+        height = aspect[2] / aspect[0] * np.ptp(E) / span
+        # FutureWarning, as DeprecationWarning is hidden when called via the accessor
+        warnings.warn(
+            "aspect is deprecated and will be removed in a future release; use "
+            f"height={height:.3g} for the same plot.",
+            FutureWarning,
+            stacklevel=2,
+        )
+    zscale = height * span / np.ptp(E) if np.ptp(E) else 1.0
     P, eye = _projection.view(azim, elev)
     Q = P * [1, 1, zscale]
 
@@ -574,7 +579,8 @@ def plot_cube(
         99.5 percentiles of the data on the drawn faces.
     bz : array (N, 2) or list of arrays, optional
         Polygon(s), e.g. a Brillouin zone, in the units of x and y, drawn on the
-        upward faces (the top and the notch floor).
+        upward faces (the top and the notch floor), with a vertical line where a
+        polygon crosses a side face or a wall of the notch.
     points : dict, optional
         ``{label: (x, y)}`` points marked and labelled on the upward face below
         them, e.g. ``{"Γ": (0, 0)}``.
@@ -714,6 +720,17 @@ def plot_cube(
                         label, (x, y), xycoords=tr, xytext=(2, 2),
                         textcoords="offset points", zorder=z + 0.0006,
                     )  # fmt: skip
+        elif a != 2:  # side face or notch wall in the plane x (a=0) or y (a=1) = w
+            for p in polys:
+                u, v = np.asarray(p)[:, a], np.asarray(p)[:, b]
+                u2, v2 = np.roll(u, -1), np.roll(v, -1)
+                hit = (u <= w) != (u2 <= w)  # polygon edges crossing the plane
+                for t in v[hit] + (w - u[hit]) * (v2 - v)[hit] / (u2 - u)[hit]:
+                    if e_b[0] <= t <= e_b[-1]:
+                        ax.plot(
+                            [t, t], e_c[[0, -1]], color="k", lw=0.8 * lw,
+                            transform=tr, zorder=z + 0.0004,
+                        )  # fmt: skip
 
     _projection.finish_axes(ax, Q, lims, "box" if new else "datalim")
     labels = [_projection.axis_label(da, d) for d in dims]

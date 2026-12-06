@@ -554,7 +554,8 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
   - vmax: float (optional, default=None) — colour scale maximum; defaults to the 99.5 percentile
   - cmap: str (optional, default='Purples') — matplotlib colormap
   - figsize: tuple (optional, default=(8,12)) — figure size if `ax` is not given
-  - aspect: tuple (optional, default=None) — length per data unit (x, y, stack_dim), e.g. (1, 1, 200); only aspect[2]/aspect[0] is used; None draws the stack 0.75 times as tall as the larger in-plane range
+  - height: float (optional, default=0.75) — height of the stack as a fraction of the larger in-plane range
+  - aspect: tuple (optional, default=None) — deprecated: use height; the warning gives the equivalent value
   - elev: float (optional, default=10.0) — elevation of the view in degrees (matplotlib `view_init` convention)
   - azim: float (optional, default=-60.0) — azimuth of the view in degrees (matplotlib `view_init` convention)
   - vmin: float (optional, default=None) — colour scale minimum; defaults to the 0.5 percentile
@@ -578,7 +579,7 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
   - cmap: str (optional, default='binary') — matplotlib colormap
   - vmin: float (optional, default=None) — colour scale minimum; defaults to the 0.5 percentile of the drawn faces
   - vmax: float (optional, default=None) — colour scale maximum; defaults to the 99.5 percentile of the drawn faces
-  - bz: array (N, 2) or list of arrays (optional, default=None) — polygon(s), e.g. a Brillouin zone, drawn on the top face and the notch floor
+  - bz: array (N, 2) or list of arrays (optional, default=None) — polygon(s), e.g. a Brillouin zone, drawn on the top face and the notch floor, with vertical lines where they cross a side face or notch wall
   - points: dict (optional, default=None) — {label: (x, y)} points marked and labelled on the upward faces, e.g. {"Γ": (0, 0)}
   - ax: matplotlib.axes.Axes (optional, default=None) — 2D axes to draw into; if None, a new figure with a colour bar is made
   - figsize: tuple (optional, default=(6,6)) — figure size if `ax` is not given
