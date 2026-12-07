@@ -331,7 +331,7 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
 
 ### curvature
 
-- description: 2D curvature analysis following Zhang et al., Rev. Sci. Instrum. 82, 043712 (2011). Better preserves feature sharpness than the second derivative. Free parameters must be provided for both axes of the 2D data; set a parameter to 0 for 1D curvature along the other axis.
+- description: 2D curvature analysis following Zhang et al., Rev. Sci. Instrum. 82, 043712 (2011). Better preserves feature sharpness than the second derivative. Free parameters must be provided for both axes of the 2D data; set a parameter to 0 for 1D curvature along the other axis. The parameters are absolute, so suitable values depend on the data's intensity scale and axis units and do not transfer between differently scaled data (see the docstring Notes).
 - function: xr.DataArray accessor .curvature()
 - parameters:
   - \*\*parameter_kwargs: float — free parameters per axis in format axis=value, e.g. eV=1, theta_par=10; both axes required

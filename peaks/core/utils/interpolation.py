@@ -1,9 +1,57 @@
 """Methods for numba-accelerated bilinear and trilinear interpolation."""
 
 import numpy as np
-from numba import njit, prange
+from numba import njit, prange, types
+from numba.extending import overload
 
 PARALLEL_MODE = True
+
+
+@njit
+def _lower_idx(coords, x):
+    """Index of the grid point below x (general grid); x exactly on coords[0] is in range."""
+    i = np.searchsorted(coords, x) - 1
+    if i == -1 and x == coords[0]:
+        i = 0
+    return i
+
+
+@njit
+def _lower_idx_rectilinear(x, x0, step, n):
+    """Index of the grid point below x (linearly spaced grid); points within 1e-9 px of either edge are in range."""
+    f = (x - x0) / step
+    # floor, not int(): int() truncates towards zero, so points just below x0 would be extrapolated
+    i = int(np.floor(f))
+    if i == n - 1 and f - i < 1e-9:
+        i = n - 2
+    elif i == -1 and f > -1e-9:
+        i = 0
+    return i
+
+
+def _empty_result(n_points, orig_values):
+    """Empty 1D result array: float32 for float32 `orig_values`, otherwise float64."""
+    dtype = np.float32 if orig_values.dtype == np.float32 else np.float64
+    return np.empty(n_points, dtype)
+
+
+@overload(_empty_result)
+def _empty_result_numba(n_points, orig_values):
+    # Keep float32 data as float32 (halves the output size); integers must be promoted to hold NaN
+    dtype = np.float32 if orig_values.dtype == types.float32 else np.float64
+    return lambda n_points, orig_values: np.empty(n_points, dtype)
+
+
+def _dask_interp_kwargs(data, **output_sizes):
+    """Keywords for `xr.apply_ufunc` so the interpolators accept dask-backed `data`.
+
+    `output_sizes` gives the new length of each output core dimension whose size changes: dask needs these (and the
+    output dtype) up front, where numpy input does not.
+    """
+    return {
+        "output_dtypes": [np.float32 if data.dtype == np.float32 else np.float64],
+        "dask_gufunc_kwargs": {"output_sizes": output_sizes, "allow_rechunk": True},
+    }
 
 
 def _is_linearly_spaced(array, tol=1e-8):
@@ -59,13 +107,13 @@ def _fast_linear_interpolate(desired_pos, orig_coords, orig_values):
     # Flatten the desired positions
     desired_pos = desired_pos.flatten()
     n_points = desired_pos.size
-    result = np.empty(n_points)
+    result = _empty_result(n_points, orig_values)
 
     for idx in prange(n_points):
         x = desired_pos[idx]
 
         # Find the indices of the grid points surrounding x
-        x1_idx = np.searchsorted(orig_coords, x) - 1
+        x1_idx = _lower_idx(orig_coords, x)
         x2_idx = x1_idx + 1
 
         # Boundary check to ensure we do not go out of bounds
@@ -114,7 +162,7 @@ def _fast_linear_interpolate_rectilinear(desired_pos, orig_coords, orig_values):
     # Flatten the desired positions
     desired_pos = desired_pos.flatten()
     n_points = desired_pos.size
-    result = np.empty(n_points)
+    result = _empty_result(n_points, orig_values)
 
     # Calculate the step size
     step = (orig_coords[-1] - orig_coords[0]) / (len(orig_coords) - 1)
@@ -123,7 +171,7 @@ def _fast_linear_interpolate_rectilinear(desired_pos, orig_coords, orig_values):
         x = desired_pos[idx]
 
         # Calculate the indices of the grid points surrounding x
-        x1_idx = int((x - orig_coords[0]) / step)
+        x1_idx = _lower_idx_rectilinear(x, orig_coords[0], step, len(orig_coords))
         x2_idx = x1_idx + 1
 
         # Boundary check to ensure we do not go out of bounds
@@ -191,16 +239,16 @@ def _fast_bilinear_interpolate(
     desired_pos_dim1 = desired_pos_dim1.flatten()
 
     n_points = desired_pos_dim0.size
-    result = np.empty(n_points)
+    result = _empty_result(n_points, orig_values)
 
     for idx in prange(n_points):
         x = desired_pos_dim0[idx]
         y = desired_pos_dim1[idx]
 
         # Find the indices of the grid points surrounding (x, y)
-        x1_idx = np.searchsorted(orig_coords_dim0, x) - 1
+        x1_idx = _lower_idx(orig_coords_dim0, x)
         x2_idx = x1_idx + 1
-        y1_idx = np.searchsorted(orig_coords_dim1, y) - 1
+        y1_idx = _lower_idx(orig_coords_dim1, y)
         y2_idx = y1_idx + 1
 
         # Boundary check to ensure we do not go out of bounds
@@ -282,7 +330,7 @@ def _fast_bilinear_interpolate_rectilinear(
     desired_pos_dim1 = desired_pos_dim1.flatten()
 
     n_points = desired_pos_dim0.size
-    result = np.empty(n_points)
+    result = _empty_result(n_points, orig_values)
 
     # Calculate the step sizes
     step_dim0 = (orig_coords_dim0[-1] - orig_coords_dim0[0]) / (
@@ -297,9 +345,13 @@ def _fast_bilinear_interpolate_rectilinear(
         y = desired_pos_dim1[idx]
 
         # Calculate the indices of the grid points surrounding (x, y)
-        x1_idx = int((x - orig_coords_dim0[0]) / step_dim0)
+        x1_idx = _lower_idx_rectilinear(
+            x, orig_coords_dim0[0], step_dim0, len(orig_coords_dim0)
+        )
         x2_idx = x1_idx + 1
-        y1_idx = int((y - orig_coords_dim1[0]) / step_dim1)
+        y1_idx = _lower_idx_rectilinear(
+            y, orig_coords_dim1[0], step_dim1, len(orig_coords_dim1)
+        )
         y2_idx = y1_idx + 1
 
         # Boundary check to ensure we do not go out of bounds
@@ -396,7 +448,7 @@ def _fast_trilinear_interpolate(
     desired_pos_dim2 = desired_pos_dim2.flatten()
 
     n_points = desired_pos_dim0.size
-    result = np.empty(n_points)
+    result = _empty_result(n_points, orig_values)
 
     for idx in prange(n_points):
         if progress_proxy is not None and (idx % 100 == 0 or idx == n_points - 1):
@@ -407,11 +459,11 @@ def _fast_trilinear_interpolate(
         z = desired_pos_dim2[idx]
 
         # Find the indices of the grid points surrounding (x, y, z)
-        x1_idx = np.searchsorted(orig_coords_dim0, x) - 1
+        x1_idx = _lower_idx(orig_coords_dim0, x)
         x2_idx = x1_idx + 1
-        y1_idx = np.searchsorted(orig_coords_dim1, y) - 1
+        y1_idx = _lower_idx(orig_coords_dim1, y)
         y2_idx = y1_idx + 1
-        z1_idx = np.searchsorted(orig_coords_dim2, z) - 1
+        z1_idx = _lower_idx(orig_coords_dim2, z)
         z2_idx = z1_idx + 1
 
         # Boundary check to ensure we do not go out of bounds
@@ -520,7 +572,7 @@ def _fast_trilinear_interpolate_rectilinear(
     desired_pos_dim2 = desired_pos_dim2.flatten()
 
     n_points = desired_pos_dim0.size
-    result = np.empty(n_points)
+    result = _empty_result(n_points, orig_values)
 
     # Calculate the step sizes
     step_dim0 = (orig_coords_dim0[-1] - orig_coords_dim0[0]) / (
@@ -542,11 +594,17 @@ def _fast_trilinear_interpolate_rectilinear(
         z = desired_pos_dim2[idx]
 
         # Calculate the indices of the grid points surrounding (x, y, z)
-        x1_idx = int((x - orig_coords_dim0[0]) / step_dim0)
+        x1_idx = _lower_idx_rectilinear(
+            x, orig_coords_dim0[0], step_dim0, len(orig_coords_dim0)
+        )
         x2_idx = x1_idx + 1
-        y1_idx = int((y - orig_coords_dim1[0]) / step_dim1)
+        y1_idx = _lower_idx_rectilinear(
+            y, orig_coords_dim1[0], step_dim1, len(orig_coords_dim1)
+        )
         y2_idx = y1_idx + 1
-        z1_idx = int((z - orig_coords_dim2[0]) / step_dim2)
+        z1_idx = _lower_idx_rectilinear(
+            z, orig_coords_dim2[0], step_dim2, len(orig_coords_dim2)
+        )
         z2_idx = z1_idx + 1
 
         # Boundary check to ensure we do not go out of bounds

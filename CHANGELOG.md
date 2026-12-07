@@ -16,10 +16,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Inner potential sign in kz conversion: `V0` is now the usual positive sign; if you passed a negative `V0` to compensate before, now flip its sign ([PR#96](https://github.com/phrgab/peaks/pull/96))
 - `fit_gold` now takes the sample temperature from the metadata (10 K with a warning if missing) instead of always assuming 10 K ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - Clear error for an unknown `EF_correction_type` in `fit_gold` ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- Interpolation at grid edges (e.g. in `k_convert`): no extrapolation, and spurious negative values, just below the first coordinate; points exactly on the first or last coordinate are no longer NaN ([PR#98](https://github.com/phrgab/peaks/pull/98))
+- NaN on the analyser axis in the angle transformations for analysers with deflectors ([PR#98](https://github.com/phrgab/peaks/pull/98))
+- `k_convert` crashing on data with no photon energy in the metadata ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- `correct_swept_scan_bad_pixels` interpolating incorrectly across bad regions wider than one pixel ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- Pixel-size error in the Gaussian convolution of fit models (e.g. `fit_gold`) and in `estimate_EF` ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- `k_convert`, `rotate`, `sym_nfold` and `merge_data` (EF alignment) failing on lazily loaded (dask) data ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- Analysis warnings printing only an object repr outside notebooks ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- Lazily loaded ARPES data being promoted to float64 rather than staying float32 as when loaded eagerly ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- `disp_from_hv` and `estimate_EF` overwriting the photon energies in the metadata of the hv scan they were called on ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- `estimate_EF` (and so `k_convert`) reading a lazily loaded hv scan from file once per photon energy ([PR#100](https://github.com/phrgab/peaks/pull/100))
 
 ### Changed
 
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- `k_convert` no longer sets negative values to zero, and leaves regions outside the measured range as NaN ([PR#98](https://github.com/phrgab/peaks/pull/98))
+- `smooth` and `min_gradient` apply the requested FWHM exactly rather than rounding it to whole pixels ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- Guidance on choosing the `curvature` free parameters in its docstring ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- Interpolation-based tools (`k_convert`, `rotate`, `sym_nfold`, `radial_cuts`, `extract_cut`) return float32 for float32 data rather than promoting to float64, halving the output size ([PR#100](https://github.com/phrgab/peaks/pull/100))
+- Small updates to tutorials ([PR#100](https://github.com/phrgab/peaks/pull/100))
 
 ### Removed
 
