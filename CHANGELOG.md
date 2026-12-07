@@ -9,12 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `random_state` option for `clusters` and `clusters_explore`, for reproducible clusters
 - Tutorial 12: the machine learning tools (PCA denoising, k-means clustering) for spatial maps
 - `fit_gold` takes the polynomial order of the EF correction as `EF_correction_order` (0–7); `EF_correction_type` still works but is deprecated ([PR#97](https://github.com/phrgab/peaks/pull/97))
 
 ### Fixed
 
-- The ML tools (`ML_pre_proc`, `SM_PCA`, `clusters`, ...) failed to import (`peaks.utils` does not exist); `ML_pre_proc` and the cluster averages in `clusters` are now vectorised, with identical output; k-means now runs 10 times by default (`n_init=10`)
+- The ML tools (`ML_pre_proc`, `SM_PCA`, `clusters`, ...) failed to import (`peaks.utils` does not exist); `ML_pre_proc` and the cluster averages in `clusters` are now vectorised, with identical output; k-means now runs 10 times by default (`n_init=10`); `SM_PCA` failed or mislabelled the output unless the spatial dims came first
 - Inner potential sign in kz conversion: `V0` is now the usual positive sign; if you passed a negative `V0` to compensate before, now flip its sign ([PR#96](https://github.com/phrgab/peaks/pull/96))
 - `fit_gold` now takes the sample temperature from the metadata (10 K with a warning if missing) instead of always assuming 10 K ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - Clear error for an unknown `EF_correction_type` in `fit_gold` ([PR#97](https://github.com/phrgab/peaks/pull/97))

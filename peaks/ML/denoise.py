@@ -43,35 +43,18 @@ def SM_PCA(data, PCs=10):
         reconstructed_SM2 = SM.SM_PCA(PCs=30)
 
     """
-    # Prevent unwanted overwriting of original data
-    data = data.copy(deep=True)
+    # Positions first, so the reconstruction reshapes straight back to these dims, whatever their input order
+    ordered = data.transpose("x1", "x2", ...)
 
     # Represent spatial mapping data as a tabular pandas DataFrame
-    df = data.ML_pre_proc(extract="dispersion", scale=False)
+    df = ordered.ML_pre_proc(extract="dispersion", scale=False)
 
-    # Perform PCA
+    # Perform PCA, and reconstruct the spatial map from the reduced dimensionality dataset and PCA eigenvectors
     pca = PCA(n_components=PCs)
     principal_components = pca.fit_transform(df)
-
-    # Reconstruct the spatial map using the reduced dimensionality dataset and PCA eigenvectors
     reconstructed_data = pca.inverse_transform(principal_components).reshape(
-        len(data.x1), len(data.x2), data.shape[2], data.shape[3]
+        ordered.shape
     )
 
-    # Represent reconstructed data using xarray format
-    coords = (
-        data.dims
-    )  # Used so function works for any eV/k_par/theta_par combination/order
-    reconstructed_SM = xr.DataArray(
-        reconstructed_data,
-        dims=("x1", "x2", coords[2], coords[3]),
-        coords={
-            "x1": data.x1,
-            "x2": data.x2,
-            coords[2]: data.coords[coords[2]],
-            coords[3]: data.coords[coords[3]],
-        },
-    )
-    reconstructed_SM.attrs = data.attrs
-
-    return reconstructed_SM
+    # Same dims, coords and attrs as the input, in its dim order
+    return ordered.pint.dequantify().copy(data=reconstructed_data).transpose(*data.dims)

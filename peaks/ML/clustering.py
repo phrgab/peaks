@@ -99,7 +99,7 @@ def ML_pre_proc(
     return df
 
 
-def perform_k_means(data, k=3, n_init=10):
+def perform_k_means(data, k=3, n_init=10, random_state=None):
     """Perform k-means clustering using scikit-learn.
 
     Parameters
@@ -115,6 +115,10 @@ def perform_k_means(data, k=3, n_init=10):
         best output of n_init consecutive runs in terms of inertia. Required since the kmeans algorithm can fall into
         local minima, so repeats are required to check for this. Defaults to 10; 'auto' uses scikit-learn's
         default (a single run with k-means++ initialisation).
+
+    random_state : int, optional
+        Seed for the random starts of k-means (and of the randomised PCA solver), for reproducible clusters and
+        cluster numbering. Defaults to None (different on each call).
 
     Returns
     -------
@@ -143,15 +147,12 @@ def perform_k_means(data, k=3, n_init=10):
 
     """
     # Create a k-means clustering model
-    model = KMeans(n_clusters=k, n_init=n_init)
+    model = KMeans(n_clusters=k, n_init=n_init, random_state=random_state)
 
-    # Fit the model to the sampling data
+    # Fit the model; labels_ holds the cluster of each sample
     model.fit(data)
 
-    # Predict the labels of the samples, i.e. which cluster they belong to
-    labels = model.predict(data)
-
-    return model, labels
+    return model, model.labels_
 
 
 @register_accessor(xr.DataArray)
@@ -159,6 +160,7 @@ def clusters_explore(
     data,
     cluster_range=None,
     n_init=10,
+    random_state=None,
     use_PCA=True,
     PCs=3,
     extract="dispersion",
@@ -184,6 +186,10 @@ def clusters_explore(
         best output of n_init consecutive runs in terms of inertia. Required since the kmeans algorithm can fall into
         local minima, so repeats are required to check for this. Defaults to 10; 'auto' uses scikit-learn's
         default (a single run with k-means++ initialisation).
+
+    random_state : int, optional
+        Seed for the random starts of k-means (and of the randomised PCA solver), for reproducible clusters and
+        cluster numbering. Defaults to None (different on each call).
 
     use_PCA : bool, optional
         Whether to apply a principal component analysis to the data. Defaults to True.
@@ -237,9 +243,6 @@ def clusters_explore(
         # Default range of number of clusters to test
         cluster_range = range(1, 7)
 
-    # Prevent unwanted overwriting of original data
-    data = data.copy(deep=True)
-
     # Represent spatial mapping data as a tabular pandas dataframe
     df = data.ML_pre_proc(
         extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
@@ -247,7 +250,7 @@ def clusters_explore(
 
     # Perform principal component analysis if PCA is True
     if use_PCA:
-        pca = PCA(n_components=PCs)  # Define PCA model
+        pca = PCA(n_components=PCs, random_state=random_state)
         principal_components = pca.fit_transform(
             df
         )  # Fit PCA model to data and get principal components
@@ -261,7 +264,7 @@ def clusters_explore(
     classification_maps = []  # Empty list to store classification maps (spatial maps of cluster labels)
     for num_clusters in tqdm(cluster_range, desc="Calculating", colour="CYAN"):
         model, labels = perform_k_means(
-            data=df, k=num_clusters, n_init=n_init
+            data=df, k=num_clusters, n_init=n_init, random_state=random_state
         )  # Perform k-means clustering
         inertias.append(model.inertia_)
         classification_map_data = labels.reshape(
@@ -309,6 +312,7 @@ def clusters(
     data,
     num_clusters=3,
     n_init=10,
+    random_state=None,
     use_PCA=True,
     PCs=3,
     extract="dispersion",
@@ -337,6 +341,10 @@ def clusters(
         best output of n_init consecutive runs in terms of inertia. Required since the kmeans algorithm can fall into
         local minima, so repeats are required to check for this. Defaults to 10; 'auto' uses scikit-learn's
         default (a single run with k-means++ initialisation).
+
+    random_state : int, optional
+        Seed for the random starts of k-means (and of the randomised PCA solver), for reproducible clusters and
+        cluster numbering. Defaults to None (different on each call).
 
     use_PCA : bool, optional
         Whether to apply a principal component analysis to the data. Defaults to True.
@@ -402,9 +410,6 @@ def clusters(
         cluster_map2, cluster_disps2 = SM.clusters(num_clusters=3, use_PCA=False, extract='MDC', E=73.42, dE=0.02)
 
     """
-    # Prevent unwanted overwriting of original data
-    data = data.copy(deep=True)
-
     # Represent spatial mapping data as a tabular pandas dataframe
     df = data.ML_pre_proc(
         extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
@@ -412,7 +417,7 @@ def clusters(
 
     # Perform principal component analysis if PCA is True
     if use_PCA:
-        pca = PCA(n_components=PCs)  # Define PCA model
+        pca = PCA(n_components=PCs, random_state=random_state)
         principal_components = pca.fit_transform(
             df
         )  # Fit PCA model to data and get principal components
@@ -421,7 +426,9 @@ def clusters(
         )  # Get principal components in tabular pandas dataframe format
 
     # Perform k-means clustering analysis for the number of clusters (k) requested
-    model, labels = perform_k_means(data=df, k=num_clusters, n_init=n_init)
+    model, labels = perform_k_means(
+        data=df, k=num_clusters, n_init=n_init, random_state=random_state
+    )
     classification_map_data = labels.reshape(
         len(data.x1), len(data.x2)
     )  # Reshape 1D labels to 2D
@@ -650,25 +657,15 @@ def PCA_explore(
         # Default range of principal components to test
         PCs_range = range(1, 6)
 
-    # Prevent unwanted overwriting of original data
-    data = data.copy(deep=True)
-
     # Represent spatial mapping data as a tabular pandas dataframes
     df = data.ML_pre_proc(
         extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
     )
 
-    summed_var_ratio = []  # Empty list to store explained variance fractions
-
-    # Loop through the range of principal components to test, and perform PCA at each
-    for num_principal_components in tqdm(PCs_range, desc="Calculating", colour="CYAN"):
-        model = PCA(n_components=num_principal_components)  # Define PCA model
-        model.fit(df)  # Fit PCA model to dataset
-        summed_var_ratio.append(
-            np.sum(model.explained_variance_ratio_)
-        )  # Append the total explained variance fractions of each model
-    clear_output()  # Remove progress bar
-
+    # One fit with the most components gives the explained variance of every smaller number of them
+    model = PCA(n_components=max(PCs_range)).fit(df)
+    cumulative = np.cumsum(model.explained_variance_ratio_)
+    summed_var_ratio = [cumulative[n - 1] for n in PCs_range]
     # Check minimum number of principal axes required to exceed explained variance fraction threshold
     num_principal_axes = "Unknown"
     for i, item in enumerate(summed_var_ratio):

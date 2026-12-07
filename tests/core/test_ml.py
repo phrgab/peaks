@@ -5,7 +5,8 @@ import xarray as xr
 pytest.importorskip("sklearn")
 
 import peaks  # noqa: F401  (registers the accessors)
-import peaks.ML.clustering  # noqa: F401  (registers ML_pre_proc)
+import peaks.ML.clustering  # noqa: F401  (registers the ML accessors)
+import peaks.ML.denoise  # noqa: F401
 
 
 def spatial_map():
@@ -55,4 +56,23 @@ def test_clusters_average_each_cluster(monkeypatch):
             if labels.sel(x1=x1, x2=x2) == cluster
         ]
         np.testing.assert_allclose(average, sum(members) / len(members))
+    plt.close("all")
+
+
+@pytest.mark.parametrize("order", [None, ("eV", "theta_par", "x2", "x1")])
+def test_sm_pca_keeps_dims_and_reconstructs_exactly(order):
+    da = spatial_map() if order is None else spatial_map().transpose(*order)
+    result = da.SM_PCA(PCs=6)  # as many components as positions: exact
+    assert result.dims == da.dims
+    np.testing.assert_allclose(result, da)
+
+
+def test_clusters_reproducible_with_random_state(monkeypatch):
+    import matplotlib.pyplot as plt
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    da = spatial_map()
+    first, _ = da.clusters(num_clusters=3, PCs=2, random_state=1)
+    second, _ = da.clusters(num_clusters=3, PCs=2, random_state=1)
+    xr.testing.assert_equal(first, second)
     plt.close("all")
