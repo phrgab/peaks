@@ -2,13 +2,11 @@
 
 # Brendan Edwards 31/10/2023
 
-import xarray as xr
 from sklearn.decomposition import PCA
 
-from peaks.core.accessors.accessor_methods import register_accessor
+from peaks.ML.clustering import ML_pre_proc
 
 
-@register_accessor(xr.DataArray)
 def SM_PCA(data, PCs=10):
     """Perform a principal component analysis on a spatial map, and then reconstruct the spatial map using the reduced
     dimensionality dataset and PCA eigenvectors. Results in a reduction in the information retained by the spatial map,
@@ -47,7 +45,7 @@ def SM_PCA(data, PCs=10):
     ordered = data.transpose("x1", "x2", ...)
 
     # Represent spatial mapping data as a tabular pandas DataFrame
-    df = ordered.ML_pre_proc(extract="dispersion", scale=False)
+    df = ML_pre_proc(ordered, extract="dispersion", scale=False)
 
     # Perform PCA, and reconstruct the spatial map from the reduced dimensionality dataset and PCA eigenvectors
     pca = PCA(n_components=PCs)

@@ -63,3 +63,16 @@ for module_name, func_names in functions_to_register.items():
         accessor_property = register_lazy_accessor(
             func_name, f"peaks.core.{module_name}", xr.DataArray
         )
+
+# Optional (the ML extra, needs scikit-learn): registered here, but the module is only imported when one is called
+for module_name, func_names in {
+    "peaks.ML.clustering": [
+        "ML_pre_proc",
+        "clusters_explore",
+        "clusters",
+        "PCA_explore",
+    ],
+    "peaks.ML.denoise": ["SM_PCA"],
+}.items():
+    for func_name in func_names:
+        register_lazy_accessor(func_name, module_name, xr.DataArray)

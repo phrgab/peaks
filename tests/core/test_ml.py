@@ -5,8 +5,6 @@ import xarray as xr
 pytest.importorskip("sklearn")
 
 import peaks  # noqa: F401  (registers the accessors)
-import peaks.ML.clustering  # noqa: F401  (registers the ML accessors)
-import peaks.ML.denoise  # noqa: F401
 
 
 def spatial_map():

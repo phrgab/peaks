@@ -12,12 +12,10 @@ from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 from tqdm import tqdm
 
-from peaks.core.accessors.accessor_methods import register_accessor
 from peaks.core.display.plotting import plot_grid
 from peaks.core.utils.misc import analysis_warning
 
 
-@register_accessor(xr.DataArray)
 def ML_pre_proc(
     data, extract="dispersion", E=0, dE=0, k=0, dk=0, scale=False, norm=False
 ):
@@ -155,7 +153,6 @@ def perform_k_means(data, k=3, n_init=10, random_state=None):
     return model, model.labels_
 
 
-@register_accessor(xr.DataArray)
 def clusters_explore(
     data,
     cluster_range=None,
@@ -244,8 +241,8 @@ def clusters_explore(
         cluster_range = range(1, 7)
 
     # Represent spatial mapping data as a tabular pandas dataframe
-    df = data.ML_pre_proc(
-        extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
+    df = ML_pre_proc(
+        data, extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
     )
 
     # Perform principal component analysis if PCA is True
@@ -307,7 +304,6 @@ def clusters_explore(
     plt.show()
 
 
-@register_accessor(xr.DataArray)
 def clusters(
     data,
     num_clusters=3,
@@ -411,8 +407,8 @@ def clusters(
 
     """
     # Represent spatial mapping data as a tabular pandas dataframe
-    df = data.ML_pre_proc(
-        extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
+    df = ML_pre_proc(
+        data, extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
     )
 
     # Perform principal component analysis if PCA is True
@@ -587,7 +583,6 @@ def clusters(
     return classification_map, cluster_average_disps
 
 
-@register_accessor(xr.DataArray)
 def PCA_explore(
     data,
     PCs_range=None,
@@ -658,8 +653,8 @@ def PCA_explore(
         PCs_range = range(1, 6)
 
     # Represent spatial mapping data as a tabular pandas dataframes
-    df = data.ML_pre_proc(
-        extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
+    df = ML_pre_proc(
+        data, extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
     )
 
     # One fit with the most components gives the explained variance of every smaller number of them

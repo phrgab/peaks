@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The ML tools (`ML_pre_proc`, `SM_PCA`, `clusters`, ...) failed to import (`peaks.utils` does not exist); `ML_pre_proc` and the cluster averages in `clusters` are now vectorised, with identical output; k-means now runs 10 times by default (`n_init=10`); `SM_PCA` failed or mislabelled the output unless the spatial dims came first
+- The ML tools (`ML_pre_proc`, `SM_PCA`, `clusters`, ...) failed to import (`peaks.utils` does not exist); `ML_pre_proc` and the cluster averages in `clusters` are now vectorised, with identical output; k-means now runs 10 times by default (`n_init=10`); `SM_PCA` failed unless the spectral dims came last; the ML accessors are now available after `import peaks`
 - Inner potential sign in kz conversion: `V0` is now the usual positive sign; if you passed a negative `V0` to compensate before, now flip its sign ([PR#96](https://github.com/phrgab/peaks/pull/96))
 - `fit_gold` now takes the sample temperature from the metadata (10 K with a warning if missing) instead of always assuming 10 K ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - Clear error for an unknown `EF_correction_type` in `fit_gold` ([PR#97](https://github.com/phrgab/peaks/pull/97))
