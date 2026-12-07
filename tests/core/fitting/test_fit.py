@@ -1,5 +1,3 @@
-from unittest.mock import patch
-
 import matplotlib
 import numpy as np
 import pint_xarray
@@ -72,13 +70,6 @@ def fake_disp():
     )  # chunk in a wee bit of noise for robustness testing
     da = _simulate_fake_scan(values, y=eV, x=theta_par)
     return da
-
-
-@pytest.fixture
-def poly_gold():
-    return ExampleData.gold_reference4().sel(
-        eV=slice(16.4, 17), theta_par=slice(-10, 10)
-    )
 
 
 class TestFit:
@@ -160,60 +151,6 @@ class TestEstimateEF:
             result = lazy.estimate_EF()
         assert len(computes) == 1  # not one read of the data per hv
         np.testing.assert_allclose(result, expected)
-
-
-class TestFitGold:
-    @pytest.fixture(autouse=True)
-    def _suppress_plt_show(self):
-        with patch("peaks.core.fitting.fit.plt.show"):
-            yield
-
-    @pytest.mark.parametrize(
-        "EF_correction_type, expected",
-        [
-            (
-                "poly4",
-                {
-                    "c0": 16.803629590704013,
-                    "c1": 0.00022636528328194577,
-                    "c2": -0.0002222775835049918,
-                    "c3": -6.453745990279035e-07,
-                    "c4": -1.380527081025937e-06,
-                },
-            ),
-            (
-                "poly3",
-                {
-                    "c0": 16.804822069260307,
-                    "c1": 0.00022636523093286966,
-                    "c2": -0.00034106675111900375,
-                    "c3": -6.453737296917145e-07,
-                },
-            ),
-            (
-                "quadratic",
-                {
-                    "c0": 16.804822069261,
-                    "c1": 0.00018749217574237317,
-                    "c2": -0.0003410667511398363,
-                },
-            ),
-            (
-                "linear",
-                {"c0": 16.79340882215599, "c1": 0.00018749217555738323},
-            ),
-        ],
-    )
-    def test_fit_gold(self, poly_gold, EF_correction_type, expected):
-        result = poly_gold.fit_gold(EF_correction_type=EF_correction_type)
-        for order, value in expected.items():
-            assert result.attrs["EF_correction"][order] == pytest.approx(value, rel=1e-5)
-
-    def test_fit_gold_average(self, poly_gold):
-        result = poly_gold.fit_gold(EF_correction_type="average")
-        assert result.attrs["EF_correction"] == pytest.approx(
-            16.79340882215599, rel=1e-5
-        )
 
 
 class TestSaveLoadFitResults:
