@@ -526,7 +526,7 @@ def _f_kz(Ek, k_along_slit, k_perp_slit, V0):
         k-vector for out-of-plan direction (1/A).
     """
     return ne.evaluate(
-        "KVAC_CONST * sqrt(Ek - V0 - ((k_along_slit**2 + k_perp_slit**2)/(KVAC_CONST**2)))"
+        "KVAC_CONST * sqrt(Ek + V0 - ((k_along_slit**2 + k_perp_slit**2)/(KVAC_CONST**2)))"
     )
 
 
@@ -554,7 +554,7 @@ def _f_inv_kz(kz, k_along_slit, k_perp_slit, V0, BE, wf):
         Photon energy (eV).
     """
     return ne.evaluate(
-        "(kz**2 + k_along_slit**2 + k_perp_slit**2) / (KVAC_CONST**2) + V0 + wf - BE"
+        "(kz**2 + k_along_slit**2 + k_perp_slit**2) / (KVAC_CONST**2) - V0 + wf - BE"
     )
 
 
@@ -687,7 +687,7 @@ def get_kz_cut(
     Eb=0,
     polar_or_tilt=0,
     theta_par_range=(-15, 15),
-    V0=12,
+    V0=None,
 ):
     """Extract the kz-dep of the cut along the analyser slit for given parameters.
 
@@ -705,6 +705,13 @@ def get_kz_cut(
     V0 : float, optional
         Inner potential (eV) (default=12).
     """
+    if V0 is None:
+        V0 = 12
+        analysis_warning(
+            f"No inner potential provided, defaulting to V0={V0} eV.",
+            "warning",
+            "Missing inner potential",
+        )
     # Calculate for a type I analyser
     alpha = np.radians(np.linspace(*theta_par_range, 101))
 
