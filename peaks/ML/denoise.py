@@ -2,9 +2,9 @@
 
 # Brendan Edwards 31/10/2023
 
-from sklearn.decomposition import PCA
+import dask.array as da
 
-from peaks.ML.clustering import ML_pre_proc
+from peaks.ML.clustering import _features, _fit_pca, _is_lazy, _pca_scores
 
 
 def SM_PCA(data, PCs=10):
@@ -24,7 +24,9 @@ def SM_PCA(data, PCs=10):
     Returns
     -------
     Reconstructed_SM : xarray.DataArray
-        The reconstructed spatial map.
+        The reconstructed spatial map, with the units of the data in its attributes. Lazy (dask) for lazily loaded data
+        whose feature table is larger than 256 MiB: the PCA is then fitted block by block (IncrementalPCA), and the map
+        is reconstructed when computed.
 
     Examples
     --------
@@ -44,15 +46,14 @@ def SM_PCA(data, PCs=10):
     # Positions first, so the reconstruction reshapes straight back to these dims, whatever their input order
     ordered = data.transpose("x1", "x2", ...)
 
-    # Represent spatial mapping data as a tabular pandas DataFrame
-    df = ML_pre_proc(ordered, extract="dispersion", scale=False)
-
-    # Perform PCA, and reconstruct the spatial map from the reduced dimensionality dataset and PCA eigenvectors
-    pca = PCA(n_components=PCs)
-    principal_components = pca.fit_transform(df)
-    reconstructed_data = pca.inverse_transform(principal_components).reshape(
-        ordered.shape
-    )
+    # Fit the PCA, and reconstruct the spatial map from the principal component scores and eigenvectors
+    X = _features(ordered, "dispersion", 0, 0, 0, 0, scale=False, norm=False)
+    pca = _fit_pca(X, PCs)
+    scores = _pca_scores(pca, X)
+    if _is_lazy(X):
+        scores = da.from_array(scores, chunks=(X.chunks[0], -1))
+    reconstructed = (scores @ pca.components_ + pca.mean_).astype(X.dtype)
 
     # Same dims, coords and attrs as the input, in its dim order
-    return ordered.pint.dequantify().copy(data=reconstructed_data).transpose(*data.dims)
+    reconstructed = reconstructed.reshape(ordered.shape)
+    return ordered.pint.dequantify().copy(data=reconstructed).transpose(*data.dims)

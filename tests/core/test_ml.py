@@ -74,3 +74,85 @@ def test_clusters_reproducible_with_random_state(monkeypatch):
     second, _ = da.clusters(num_clusters=3, PCs=2, random_state=1)
     xr.testing.assert_equal(first, second)
     plt.close("all")
+
+
+def two_region_map():
+    # Left and right halves have different spectra, plus noise
+    rng = np.random.default_rng(1)
+    spectra = rng.random((2, 4, 5)) * 10
+    region = (np.arange(8)[:, None] >= 4) * np.ones((8, 6), int)  # x1 >= 4: region 1
+    values = spectra[region] + rng.normal(0, 0.3, (8, 6, 4, 5))
+    return xr.DataArray(
+        values,
+        dims=("x1", "x2", "eV", "theta_par"),
+        coords={
+            "x1": np.arange(8.0), "x2": np.arange(6.0), "eV": np.linspace(-0.3, 0, 4),
+            "theta_par": np.linspace(-2, 2, 5),
+        },
+    ), region  # fmt: skip
+
+
+def same_partition(a, b):
+    # Equal up to the (arbitrary) numbering of the clusters
+    pairs = set(zip(np.ravel(a), np.ravel(b), strict=True))
+    return len(pairs) == len(set(np.ravel(a))) == len(set(np.ravel(b)))
+
+
+@pytest.fixture
+def small_blocks(monkeypatch):
+    import matplotlib.pyplot as plt
+
+    import peaks.ML.clustering as clustering
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    monkeypatch.setattr(clustering, "_BLOCK_BYTES", 500)  # a few positions per block
+    yield
+    plt.close("all")
+
+
+@pytest.mark.parametrize("use_PCA", [True, False])
+def test_clusters_of_lazy_data_in_blocks(small_blocks, use_PCA):
+    da, region = two_region_map()
+    lazy = da.chunk({"x1": 3})
+    labels, averages = lazy.clusters(
+        num_clusters=2, PCs=2, use_PCA=use_PCA, random_state=0
+    )
+    assert same_partition(labels, region)
+    for cluster, average in enumerate(averages):
+        assert average.chunks is None  # computed, in one pass
+        members = da.where(labels == cluster).mean(["x1", "x2"])
+        np.testing.assert_allclose(average, members)
+
+
+@pytest.mark.parametrize("kmeans", ["exact", "minibatch"])
+def test_clusters_kmeans_option(small_blocks, kmeans):
+    da, region = two_region_map()
+    labels, _ = da.clusters(num_clusters=2, use_PCA=False, kmeans=kmeans, random_state=0)
+    assert same_partition(labels, region)
+    with pytest.raises(ValueError, match="kmeans must be"):
+        da.clusters(num_clusters=2, kmeans="fast")
+
+
+def test_lazy_pca_matches_in_memory(small_blocks):
+    import peaks.ML.clustering as clustering
+
+    da, _ = two_region_map()
+    X = clustering._features(da.chunk({"x1": 3}), "dispersion", 0, 0, 0, 0, False, False)
+    assert clustering._is_lazy(X)
+    # The two regions give one component above the noise: batched and exact PCA agree on it
+    lazy = clustering._fit_pca(X, 1).explained_variance_ratio_
+    exact = clustering._fit_pca(X.compute(), 1).explained_variance_ratio_
+    np.testing.assert_allclose(lazy, exact, rtol=1e-3)
+
+    result = da.chunk({"x1": 3}).SM_PCA(PCs=1)
+    assert result.chunks is not None  # reconstructed lazily
+    # Batched PCA is approximate: equal well within the noise (0.3)
+    np.testing.assert_allclose(result.compute(), da.SM_PCA(PCs=1), atol=0.01)
+
+
+def test_ml_pre_proc_scale_matches_standard_scaler():
+    from sklearn.preprocessing import StandardScaler
+
+    da = spatial_map()
+    want = StandardScaler().fit_transform(da.ML_pre_proc().values)
+    np.testing.assert_allclose(da.ML_pre_proc(scale=True).values, want, atol=1e-12)

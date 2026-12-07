@@ -842,11 +842,11 @@ Functions in `peaks.bz` for computing and plotting Brillouin zones and high-symm
 
 ## Machine learning tools
 
-Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatial mapping data. All accessor methods operate on 4D spatial-mapping DataArrays with dimensions `(x1, x2, eV, theta_par/k_par)`. Require `scikit-learn`. **`scikit-learn` is an optional dependency** — install with `pip install scikit-learn`.
+Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatial mapping data. All accessor methods operate on 4D spatial-mapping DataArrays with dimensions `(x1, x2, eV, theta_par/k_par)`. Lazily loaded (dask) maps need not fit in memory: when the feature table is lazy and larger than 256 MiB, PCA is fitted block by block (IncrementalPCA) and k-means without PCA uses mini-batches. Require `scikit-learn`. **`scikit-learn` is an optional dependency** — install with `pip install scikit-learn`.
 
 ### ML_pre_proc
 
-- description: Convert a 4D spatial-mapping DataArray into a flat `pandas.DataFrame` where each row is a spatial position and each column is a spectral feature (full dispersion, MDC, or EDC). This is the required input format for all other ML tools.
+- description: Convert a 4D spatial-mapping DataArray into a flat `pandas.DataFrame` where each row is a spatial position and each column is a spectral feature (full dispersion, MDC, or EDC), held in memory. The other ML tools build the same table internally (block by block for large lazy data), so this is only needed for custom scikit-learn pipelines.
 - function: xr.DataArray accessor .ML_pre_proc()
 - parameters:
   - extract: str (optional, default='dispersion') — what to use as features per spatial position: 'dispersion' (full 2D spectrum flattened), 'MDC', or 'EDC'
@@ -857,7 +857,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - scale: bool (optional, default=False) — apply StandardScaler (zero-mean, unit-variance) to features
   - norm: bool (optional, default=False) — normalise the spectrum at each spatial position before feature extraction
 - returns: pandas.DataFrame — shape (n_spatial_positions, n_features)
-- when_to_use: Always call first before `perform_k_means`, `clusters`, `clusters_explore`, or `PCA_explore`; also useful for custom scikit-learn pipelines on spatial mapping data
+- when_to_use: Custom scikit-learn pipelines on spatial mapping data that fits in memory
 - family: ml
 - strategy: feature_extraction
 - cost: medium
@@ -904,6 +904,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - cluster_range: range (optional, default=range(1,7)) — range of cluster counts to test
   - n_init: int or str (optional, default=10) — number of k-means restarts per k, keeping the lowest-inertia result; 'auto' uses scikit-learn's default (one run)
   - random_state: int (optional, default=None) — seed for k-means (and PCA) for reproducible clusters and numbering
+  - kmeans: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > 256 MiB, i.e. large lazy data with use_PCA=False)
   - use_PCA: bool (optional, default=True) — apply PCA before clustering
   - PCs: int (optional, default=3) — number of principal components for PCA pre-processing
   - extract: str (optional, default='dispersion') — feature type: 'dispersion', 'MDC', or 'EDC'
@@ -927,6 +928,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - num_clusters: int (optional, default=3) — number of clusters
   - n_init: int or str (optional, default=10) — number of k-means restarts, keeping the lowest-inertia result
   - random_state: int (optional, default=None) — seed for k-means (and PCA) for reproducible clusters and numbering
+  - kmeans: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > 256 MiB, i.e. large lazy data with use_PCA=False)
   - use_PCA: bool (optional, default=True) — apply PCA before clustering
   - PCs: int (optional, default=3) — number of principal components for PCA pre-processing
   - extract: str (optional, default='dispersion') — feature type: 'dispersion', 'MDC', or 'EDC'
