@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `fit_gold` takes the polynomial order of the EF correction as `EF_correction_order` (0–7); `EF_correction_type` still works but is deprecated ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- `reference` option for `degrid`, to extract the mesh pattern from a 2D image, e.g. the mean of a map over its scan dimension ([PR#102](https://github.com/phrgab/peaks/pull/102))
 
 ### Fixed
 
@@ -20,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- `degrid` now filters the log of the data, finds mesh peaks relative to the local FFT background and predicts their harmonics, reducing ringing at sharp features; `cutoff` is now a multiple of that background ([PR#102](https://github.com/phrgab/peaks/pull/102))
 
 ### Removed
 

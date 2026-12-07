@@ -5,6 +5,7 @@ import pytest
 import xarray as xr
 
 from peaks.core.process.tools import (
+    _degrid_harmonics,
     _sum_or_subtract_data,
     correct_isolated_bad_pixels,
     correct_swept_scan_bad_pixels,
@@ -408,10 +409,76 @@ class TestDegrid:
         error_degridded = float(np.mean(((result.values - disp) ** 2)))
         assert float(error_degridded) < float(error_original)
 
+    @staticmethod
+    def _meshed_dispersion(band_centre=0.0):
+        # Band and sharp Fermi edge, and a rotated mesh with harmonics to multiply it by
+        i, j = np.mgrid[:300, :240].astype(float)
+        E = (i - 240) / 300
+        k = (j - 120) / 120 - band_centre
+        truth = 100 * (0.2 + np.exp(-((E + 0.6 - 0.5 * k**2) ** 2) / 0.02))
+        truth = truth / (np.exp(E / 0.005) + 1) + 1
+        u = (i * np.cos(0.07) + j * np.sin(0.07)) / 7.3
+        v = (j * np.cos(0.07) - i * np.sin(0.07)) / 7.3
+        mesh = (1 - 0.2 * np.cos(np.pi * u) ** 8) * (1 - 0.2 * np.cos(np.pi * v) ** 8)
+        return truth, mesh / mesh.mean()
+
+    def test_degrid_recovers_ground_truth_at_sharp_features(self):
+        truth, mesh = self._meshed_dispersion()
+        gridded_da = _simulate_fake_scan(truth * mesh)
+        result = gridded_da.degrid()
+
+        def rms_error(values, region=np.s_[:, :]):
+            return float(np.sqrt(np.mean((values[region] - truth[region]) ** 2)))
+
+        fermi_edge = np.s_[230:250, 20:-20]
+        assert rms_error(result.values) < 0.2 * rms_error(gridded_da.values)
+        assert rms_error(result.values, fermi_edge) < 0.3 * rms_error(
+            gridded_da.values, fermi_edge
+        )
+
+    def test_degrid_harmonics_predicted_from_lattice(self):
+        basis = np.array([[30, 4], [-3, 25]])
+        peak_height = np.zeros((200, 200))
+        for order in [(1, 0), (0, 1), (1, 1), (2, 0), (1, -1)]:
+            for sign in (1, -1):
+                peak_height[tuple(100 + sign * (order @ basis))] = 10
+        harmonics = _degrid_harmonics(peak_height, peak_height > 0)
+        # A harmonic with no peak of its own is predicted; a point off the lattice is not
+        assert harmonics[tuple(100 + np.array([2, 1]) @ basis)]
+        assert not harmonics[100 + 45, 100 + 15]
+
+    def test_degrid_harmonics_none_without_lattice(self):
+        rng = np.random.default_rng(seed=0)
+        peak_height = np.zeros((200, 200))
+        peak_height[tuple(rng.integers(0, 200, (2, 8)))] = 10
+        assert _degrid_harmonics(peak_height, peak_height > 0) is None
+
+    def test_degrid_reference_broadcasts_over_extra_dims(self):
+        # The band moves across the detector through the map: the mesh and the Fermi edge do not
+        truths, mesh = zip(
+            *[self._meshed_dispersion(c) for c in (-0.4, 0, 0.4)], strict=True
+        )
+        truth = np.stack(truths)
+        data = _simulate_fake_scan(truth * mesh[0], dims=("polar", "eV", "theta_par"))
+        result = data.degrid(reference=data.mean("polar"))
+        assert result.dims == data.dims and result.shape == data.shape
+        assert result.pint.units == data.pint.units
+        error = np.sqrt(np.mean((result.values - truth) ** 2))
+        assert error < 0.2 * np.sqrt(np.mean((data.values - truth) ** 2))
+
     def test_degrid_rejects_non_2D_data(self):
         da = _simulate_fake_scan(np.ones((10,)), dims=("eV",))
         with pytest.raises(Exception, match="Inputted data must be a 2D scan"):
             da.degrid()
+
+    def test_degrid_rejects_ND_data_without_reference(self):
+        da = _simulate_fake_scan(np.ones((3, 10, 10)), dims=("polar", "eV", "theta_par"))
+        with pytest.raises(Exception, match=r"degrid\(reference=data.mean"):
+            da.degrid()
+
+    def test_degrid_rejects_mismatched_reference(self, fake_disp):
+        with pytest.raises(ValueError, match="Reference must be 2D"):
+            fake_disp.degrid(reference=fake_disp.isel(eV=slice(10)))
 
     def test_degrid_preserves_shape(self, fake_disp):
         result = fake_disp.degrid()
