@@ -855,7 +855,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - k: float (optional, default=0) — momentum/angle value for EDC extraction
   - dk: float (optional, default=0) — EDC integration window (total width, integrates ±dk/2)
   - scale: bool (optional, default=False) — apply StandardScaler (zero-mean, unit-variance) to features
-  - norm: bool (optional, default=False) — normalise the spectrum at each spatial position before feature extraction
+  - norm: bool (optional, default=True) — divide each spectrum by its mean before feature extraction, to compare spectral shape rather than intensity
 - returns: pandas.DataFrame — shape (n_spatial_positions, n_features)
 - when_to_use: Custom scikit-learn pipelines on spatial mapping data that fits in memory
 - family: ml
@@ -889,7 +889,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - k: float (optional, default=0) — momentum for EDC extraction
   - dk: float (optional, default=0) — EDC integration window
   - scale: bool (optional, default=False) — apply StandardScaler before PCA
-  - norm: bool (optional, default=False) — normalise each spectrum before feature extraction
+  - norm: bool (optional, default=True) — divide each spectrum by its mean before feature extraction, to compare spectral shape rather than intensity
 - returns: None (renders a matplotlib figure)
 - when_to_use: Before `SM_PCA` to choose the number of PCs; before `clusters` or `clusters_explore` to decide whether to use PCA pre-processing and how many components to retain
 - family: ml
@@ -913,7 +913,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - k: float (optional, default=0) — momentum for EDC extraction
   - dk: float (optional, default=0) — EDC integration window
   - scale: bool (optional, default=False) — apply StandardScaler before clustering
-  - norm: bool (optional, default=False) — normalise each spectrum before feature extraction
+  - norm: bool (optional, default=True) — divide each spectrum by its mean before feature extraction, to compare spectral shape rather than intensity
 - returns: None (renders matplotlib figures)
 - when_to_use: First step of a clustering workflow to identify the optimal number of clusters; before calling `clusters` with a chosen k
 - family: ml
@@ -937,7 +937,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - k: float (optional, default=0) — momentum for EDC extraction
   - dk: float (optional, default=0) — EDC integration window
   - scale: bool (optional, default=False) — apply StandardScaler before clustering
-  - norm: bool (optional, default=False) — normalise each spectrum before feature extraction
+  - norm: bool (optional, default=True) — divide each spectrum by its mean before feature extraction, to compare spectral shape rather than intensity
   - robust: bool (optional, default=False) — use robust colour scaling in dispersion plots
   - vmin: float (optional, default=None) — colour scale minimum for dispersion plots
   - vmax: float (optional, default=None) — colour scale maximum for dispersion plots

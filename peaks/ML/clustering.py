@@ -26,7 +26,7 @@ from peaks.core.utils.misc import analysis_warning
 
 
 def ML_pre_proc(
-    data, extract="dispersion", E=0, dE=0, k=0, dk=0, scale=False, norm=False
+    data, extract="dispersion", E=0, dE=0, k=0, dk=0, scale=False, norm=True
 ):
     """Represent spatial mapping data as a tabular pandas DataFrame where each spatial position is a feature.
     This DataFrame format is used to represent data in machine learning functions.
@@ -59,7 +59,8 @@ def ML_pre_proc(
         standard deviation). Defaults to False.
 
     norm : bool, optional
-        Whether to normalise the data at each spatial position. Defaults to False.
+        Whether to divide the spectrum at each spatial position by its mean, so that positions are compared by spectral
+        shape rather than overall intensity (which can follow topography or focus). Defaults to True.
 
     Returns
     -------
@@ -102,9 +103,9 @@ def _features(data, extract, E, dE, k, dk, scale, norm):
     if extract not in ("dispersion", "MDC", "EDC"):
         raise ValueError("extract must be 'dispersion', 'MDC' or 'EDC'.")
 
-    # Apply normalisation at each spatial position if requested (to its maximum)
+    # Normalise each spectrum by its mean: less sensitive to noise than its maximum (one pixel)
     if norm:
-        data = data / data.max([d for d in data.dims if d not in ("x1", "x2")])
+        data = data / data.mean([d for d in data.dims if d not in ("x1", "x2")])
 
     # Extract MDCs or EDCs at every spatial position at once
     if extract == "MDC":
@@ -271,7 +272,7 @@ def clusters_explore(
     k=0,
     dk=0,
     scale=False,
-    norm=False,
+    norm=True,
 ):
     """Perform an exploratory k-means clustering analysis on a spatial map for a range of number of clusters.
 
@@ -330,7 +331,8 @@ def clusters_explore(
         standard deviation). Defaults to False.
 
     norm : bool, optional
-        Whether to normalise the data at each spatial position. Defaults to False.
+        Whether to divide the spectrum at each spatial position by its mean, so that positions are compared by spectral
+        shape rather than overall intensity (which can follow topography or focus). Defaults to True.
 
     Examples
     --------
@@ -411,7 +413,7 @@ def clusters(
     k=0,
     dk=0,
     scale=False,
-    norm=False,
+    norm=True,
     robust=False,
     vmin=None,
     vmax=None,
@@ -473,7 +475,8 @@ def clusters(
         standard deviation). Defaults to False.
 
     norm : bool, optional
-        Whether to normalise the data at each spatial position. Defaults to False.
+        Whether to divide the spectrum at each spatial position by its mean, so that positions are compared by spectral
+        shape rather than overall intensity (which can follow topography or focus). Defaults to True.
 
     robust : bool, optional
         Whether the argument robust=True is passed to the plots. Defaults to False.
@@ -527,10 +530,12 @@ def clusters(
     # Extract cluster center of each cluster (not done using cluster centers so that we can get dispersions if MDC/EDC
     # extraction is used)
     # One indexed mean per cluster, rather than copying every position of it
+    # Dequantified, as dask.compute drops pint units: restored on return
+    plain = data.pint.dequantify()
     cluster_average_disps = []
     for cluster in range(num_clusters):
         x1_idx, x2_idx = np.nonzero(classification_map_data == cluster)
-        cluster_disps = data.isel(
+        cluster_disps = plain.isel(
             x1=xr.DataArray(x1_idx, dims="position"),
             x2=xr.DataArray(x2_idx, dims="position"),
         )
@@ -672,7 +677,7 @@ def clusters(
         plt.tight_layout()
         plt.show()
 
-    return classification_map, cluster_average_disps
+    return classification_map, [disp.pint.quantify() for disp in cluster_average_disps]
 
 
 def PCA_explore(
@@ -685,7 +690,7 @@ def PCA_explore(
     k=0,
     dk=0,
     scale=False,
-    norm=False,
+    norm=True,
 ):
     """Perform an exploratory principal component analysis on a spatial map for a range of principal components.
 
@@ -723,7 +728,8 @@ def PCA_explore(
         standard deviation). Defaults to False.
 
     norm : bool, optional
-        Whether to normalise the data at each spatial position. Defaults to False.
+        Whether to divide the spectrum at each spatial position by its mean, so that positions are compared by spectral
+        shape rather than overall intensity (which can follow topography or focus). Defaults to True.
 
     Examples
     --------

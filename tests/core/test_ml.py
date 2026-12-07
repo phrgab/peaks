@@ -28,13 +28,13 @@ def test_ml_pre_proc_one_row_per_position(norm):
     for row, (i, j) in enumerate((i, j) for i in range(2) for j in range(3)):
         want = da.isel(x1=i, x2=j).values.ravel()
         if norm:
-            want = want / want.max()
+            want = want / want.mean()
         np.testing.assert_allclose(df.iloc[row].values, want)
 
 
 def test_ml_pre_proc_edc_and_bad_extract():
     da = spatial_map()
-    df = da.ML_pre_proc(extract="EDC", k=0)
+    df = da.ML_pre_proc(extract="EDC", k=0, norm=False)
     np.testing.assert_allclose(df.iloc[1].values, da.isel(x1=0, x2=1).sel(theta_par=0))
     with pytest.raises(ValueError, match="extract must be"):
         da.ML_pre_proc(extract="FS")
@@ -54,6 +54,9 @@ def test_clusters_average_each_cluster(monkeypatch):
             if labels.sel(x1=x1, x2=x2) == cluster
         ]
         np.testing.assert_allclose(average, sum(members) / len(members))
+    quantified = da.pint.quantify("count/s")
+    _, averages = quantified.clusters(num_clusters=2, use_PCA=False)
+    assert all(average.pint.units == quantified.pint.units for average in averages)
     plt.close("all")
 
 
