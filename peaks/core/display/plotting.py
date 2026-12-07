@@ -353,11 +353,11 @@ def plot_DCs(
             plotting_kwargs["x"] = other_dim
 
     # Set up plot
-    if ax:
-        plotting_kwargs["ax"] = ax
-    else:
+    new_figure = ax is None
+    if new_figure:
         plt.figure(figsize=figsize)
         ax = plt.gca()
+    plotting_kwargs["ax"] = ax
 
     # If the user has requested to plot lines of a single color
     if color:
@@ -376,9 +376,9 @@ def plot_DCs(
 
     # Add axis titles
     if "y" in plotting_kwargs:
-        plt.xlabel("Intensity [arb. units]")
+        ax.set_xlabel("Intensity [arb. units]")
     else:
-        plt.ylabel("Intensity [arb. units]")
+        ax.set_ylabel("Intensity [arb. units]")
 
     # Add legend if user has inputted titles
     if titles:
@@ -393,8 +393,9 @@ def plot_DCs(
                 warn_type="danger",
             )
 
-    # Tidy up the layout
-    plt.tight_layout()
+    # Tidy up the layout, only of a figure made here
+    if new_figure:
+        plt.tight_layout()
 
 
 def plot_3d_stack(
