@@ -375,7 +375,6 @@ def plot_DCs(
         DC_array.plot.line(hue=stack_dim, linewidth=linewidth, **plotting_kwargs)
 
     # Add axis titles
-    # On ax, not plt: plt acts on pyplot's current figure, which need not hold ax
     if "y" in plotting_kwargs:
         ax.set_xlabel("Intensity [arb. units]")
     else:
@@ -394,7 +393,7 @@ def plot_DCs(
                 warn_type="danger",
             )
 
-    # Tidy up the layout, only of a figure made here: it would move a caller's axes
+    # Tidy up the layout, only of a figure made here
     if new_figure:
         plt.tight_layout()
 
