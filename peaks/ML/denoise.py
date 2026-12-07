@@ -25,8 +25,8 @@ def SM_PCA(data, PCs=10):
     -------
     Reconstructed_SM : xarray.DataArray
         The reconstructed spatial map, with the units of the data in its attributes. Lazy (dask) for lazily loaded data
-        whose feature table is larger than 256 MiB: the PCA is then fitted block by block (IncrementalPCA), and the map
-        is reconstructed when computed.
+        whose feature table is larger than ``pks.opts.FileIO.lazy_size`` (1 GB by default): the PCA is then fitted block
+        by block (IncrementalPCA), and the map is reconstructed when computed.
 
     Examples
     --------

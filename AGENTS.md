@@ -842,7 +842,7 @@ Functions in `peaks.bz` for computing and plotting Brillouin zones and high-symm
 
 ## Machine learning tools
 
-Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatial mapping data. All accessor methods operate on 4D spatial-mapping DataArrays with dimensions `(x1, x2, eV, theta_par/k_par)`. Lazily loaded (dask) maps need not fit in memory: when the feature table is lazy and larger than 256 MiB, PCA is fitted block by block (IncrementalPCA) and k-means without PCA uses mini-batches. Require `scikit-learn`. **`scikit-learn` is an optional dependency** — install with `pip install scikit-learn`.
+Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatial mapping data. All accessor methods operate on 4D spatial-mapping DataArrays with dimensions `(x1, x2, eV, theta_par/k_par)`. Lazily loaded (dask) maps need not fit in memory: when the feature table is lazy and larger than `pks.opts.FileIO.lazy_size` (1 GB by default), PCA is fitted block by block (IncrementalPCA; a few times slower) and k-means without PCA uses mini-batches. Require `scikit-learn`. **`scikit-learn` is an optional dependency** — install with `pip install scikit-learn`.
 
 ### ML_pre_proc
 
@@ -904,7 +904,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - cluster_range: range (optional, default=range(1,7)) — range of cluster counts to test
   - n_init: int or str (optional, default=10) — number of k-means restarts per k, keeping the lowest-inertia result; 'auto' uses scikit-learn's default (one run)
   - random_state: int (optional, default=None) — seed for k-means (and PCA) for reproducible clusters and numbering
-  - kmeans: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > 256 MiB, i.e. large lazy data with use_PCA=False)
+  - kmeans: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > `pks.opts.FileIO.lazy_size`, i.e. large lazy data with use_PCA=False)
   - use_PCA: bool (optional, default=True) — apply PCA before clustering
   - PCs: int (optional, default=3) — number of principal components for PCA pre-processing
   - extract: str (optional, default='dispersion') — feature type: 'dispersion', 'MDC', or 'EDC'
@@ -928,7 +928,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - num_clusters: int (optional, default=3) — number of clusters
   - n_init: int or str (optional, default=10) — number of k-means restarts, keeping the lowest-inertia result
   - random_state: int (optional, default=None) — seed for k-means (and PCA) for reproducible clusters and numbering
-  - kmeans: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > 256 MiB, i.e. large lazy data with use_PCA=False)
+  - kmeans: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > `pks.opts.FileIO.lazy_size`, i.e. large lazy data with use_PCA=False)
   - use_PCA: bool (optional, default=True) — apply PCA before clustering
   - PCs: int (optional, default=3) — number of principal components for PCA pre-processing
   - extract: str (optional, default='dispersion') — feature type: 'dispersion', 'MDC', or 'EDC'

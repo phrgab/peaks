@@ -1,9 +1,10 @@
 """PCA and k-means clustering of spatial maps, to find regions with similar spectra.
 
-Lazily loaded (dask) maps whose feature table (one row per position, one column per pixel of the spectrum) is larger
-than 256 MiB are processed in blocks of positions, so that the table is never held in memory as a whole: PCA is then
-fitted incrementally (scikit-learn's IncrementalPCA), and k-means on the full table (``use_PCA=False``) uses
-mini-batches by default.
+Lazily loaded (dask) maps whose feature table (one row per position, one column per pixel of the spectrum) is
+larger than ``pks.opts.FileIO.lazy_size`` (1 GB by default, the size above which ``load`` loads files lazily) are
+processed in blocks of positions, so that the table is never held in memory as a whole: PCA is then fitted
+incrementally (scikit-learn's IncrementalPCA, a few times slower than PCA of the whole table), and k-means on the full
+table (``use_PCA=False``) uses mini-batches by default. Smaller tables are computed and processed as a whole.
 """
 
 # Brendan Edwards 31/10/2023
@@ -20,6 +21,7 @@ from sklearn.cluster import KMeans, MiniBatchKMeans
 from sklearn.decomposition import PCA, IncrementalPCA
 
 from peaks.core.display.plotting import plot_grid
+from peaks.core.options import opts
 from peaks.core.utils.misc import analysis_warning
 
 
@@ -83,8 +85,9 @@ def ML_pre_proc(
     return pd.DataFrame(data=X.compute() if _is_lazy(X) else X)
 
 
-# Target size of the blocks of positions that lazy data are processed in
-_BLOCK_BYTES = 256 * 2**20
+# Size of the blocks of positions that large lazy tables are processed in: IncrementalPCA does an SVD of each block,
+# so smaller blocks are faster and need less memory (32 MiB: ~130 MiB peak), down to where per-block overheads dominate
+_BLOCK_BYTES = 32 * 2**20
 # Mini-batch k-means: update steps over the data (at least 2 passes)
 _MINIBATCH_STEPS = 30
 
@@ -94,7 +97,8 @@ def _is_lazy(X):
 
 
 def _features(data, extract, E, dE, k, dk, scale, norm):
-    """Feature table (positions x features) as an array: dask (lazy) if the data are lazy and it is large."""
+    """Feature table (positions x features) as an array: dask (lazy) if the data are lazy and it is larger than
+    opts.FileIO.lazy_size."""
     if extract not in ("dispersion", "MDC", "EDC"):
         raise ValueError("extract must be 'dispersion', 'MDC' or 'EDC'.")
 
@@ -111,8 +115,8 @@ def _features(data, extract, E, dE, k, dk, scale, norm):
     # One row per spatial position (x2 fastest), one column per pixel of the spectrum
     values = data.pint.dequantify().transpose("x1", "x2", ...).data
     X = values.reshape(data.sizes["x1"] * data.sizes["x2"], -1)
-    if _is_lazy(X) and X.nbytes <= _BLOCK_BYTES:
-        X = X.compute()  # small enough to hold: process it as a whole
+    if _is_lazy(X) and X.nbytes <= opts.FileIO.lazy_size:
+        X = X.compute()  # small enough to load: process it as a whole (exact, and several times faster)
 
     if scale:
         # Zero mean and unit standard deviation for each feature (as sklearn's StandardScaler), computed once
@@ -294,7 +298,8 @@ def clusters_explore(
         component scores), loading it into memory if the data are lazy. "minibatch" updates the clusters from one block
         of positions at a time (MiniBatchKMeans), so the table is never held in memory as a whole; it is an
         approximation, usually very close to the exact result. Defaults to "auto": "exact", unless the table is lazy and
-        larger than 256 MiB, which happens only for large lazily loaded data with ``use_PCA=False``.
+        larger than ``pks.opts.FileIO.lazy_size`` (1 GB by default), which happens only for large lazily loaded data
+        with ``use_PCA=False``.
 
     use_PCA : bool, optional
         Whether to apply a principal component analysis to the data. Defaults to True.
@@ -436,7 +441,8 @@ def clusters(
         component scores), loading it into memory if the data are lazy. "minibatch" updates the clusters from one block
         of positions at a time (MiniBatchKMeans), so the table is never held in memory as a whole; it is an
         approximation, usually very close to the exact result. Defaults to "auto": "exact", unless the table is lazy and
-        larger than 256 MiB, which happens only for large lazily loaded data with ``use_PCA=False``.
+        larger than ``pks.opts.FileIO.lazy_size`` (1 GB by default), which happens only for large lazily loaded data
+        with ``use_PCA=False``.
 
     use_PCA : bool, optional
         Whether to apply a principal component analysis to the data. Defaults to True.

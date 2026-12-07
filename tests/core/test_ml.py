@@ -4,7 +4,7 @@ import xarray as xr
 
 pytest.importorskip("sklearn")
 
-import peaks  # noqa: F401  (registers the accessors)
+import peaks as pks  # registers the accessors
 
 
 def spatial_map():
@@ -106,6 +106,9 @@ def small_blocks(monkeypatch):
 
     monkeypatch.setattr(plt, "show", lambda: None)
     monkeypatch.setattr(clustering, "_BLOCK_BYTES", 500)  # a few positions per block
+    monkeypatch.setattr(
+        pks.opts.FileIO, "lazy_size", 0
+    )  # lazy tables are processed in blocks
     yield
     plt.close("all")
 
