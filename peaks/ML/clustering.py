@@ -436,21 +436,15 @@ def clusters(
 
     # Extract cluster center of each cluster (not done using cluster centers so that we can get dispersions if MDC/EDC
     # extraction is used)
-    cluster_average_disps = []  # Empty list to store average dispersions
-    # Loop through cluster labels
+    # One indexed mean per cluster, rather than copying every position of it
+    cluster_average_disps = []
     for cluster in range(num_clusters):
-        current_disps = []
-        # Loop through spatial positions
-        for i in range(len(data.x1)):
-            for j in range(len(data.x2)):
-                # If current spatial position is assigned to current cluster
-                if float(classification_map.isel(x1=i).isel(x2=j)) == cluster:
-                    current_disps.append(data.isel(x1=i).isel(x2=j).copy(deep=True))
-        # Sum dispersions with the same cluster label
-        total_disp = current_disps[0]
-        for i in range(1, len(current_disps)):
-            total_disp += current_disps[i]
-        cluster_average_disps.append(total_disp / len(current_disps))
+        x1_idx, x2_idx = np.nonzero(classification_map_data == cluster)
+        cluster_disps = data.isel(
+            x1=xr.DataArray(x1_idx, dims="position"),
+            x2=xr.DataArray(x2_idx, dims="position"),
+        )
+        cluster_average_disps.append(cluster_disps.mean("position", keep_attrs=True))
 
     # Find maximum vmax of the averaged cluster dispersions so intensity variations between terminations can be observed
     if not robust and not vmax:

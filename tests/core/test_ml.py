@@ -39,3 +39,20 @@ def test_ml_pre_proc_edc_and_bad_extract():
     np.testing.assert_allclose(df.iloc[1].values, da.isel(x1=0, x2=1).sel(theta_par=0))
     with pytest.raises(ValueError, match="extract must be"):
         da.ML_pre_proc(extract="FS")
+
+
+def test_clusters_average_each_cluster(monkeypatch):
+    import matplotlib.pyplot as plt
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    da = spatial_map()
+    labels, averages = da.clusters(num_clusters=2, use_PCA=False, n_init=1)
+    for cluster, average in enumerate(averages):
+        members = [
+            da.sel(x1=x1, x2=x2)
+            for x1 in da.x1.values
+            for x2 in da.x2.values
+            if labels.sel(x1=x1, x2=x2) == cluster
+        ]
+        np.testing.assert_allclose(average, sum(members) / len(members))
+    plt.close("all")
