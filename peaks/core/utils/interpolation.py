@@ -7,6 +7,28 @@ from numba.extending import overload
 PARALLEL_MODE = True
 
 
+@njit
+def _lower_idx(coords, x):
+    """Index of the grid point below x (general grid); x exactly on coords[0] is in range."""
+    i = np.searchsorted(coords, x) - 1
+    if i == -1 and x == coords[0]:
+        i = 0
+    return i
+
+
+@njit
+def _lower_idx_rectilinear(x, x0, step, n):
+    """Index of the grid point below x (linearly spaced grid); points within 1e-9 px of either edge are in range."""
+    f = (x - x0) / step
+    # floor, not int(): int() truncates towards zero, so points just below x0 would be extrapolated
+    i = int(np.floor(f))
+    if i == n - 1 and f - i < 1e-9:
+        i = n - 2
+    elif i == -1 and f > -1e-9:
+        i = 0
+    return i
+
+
 def _empty_result(n_points, orig_values):
     """Empty 1D result array: float32 for float32 `orig_values`, otherwise float64."""
     dtype = np.float32 if orig_values.dtype == np.float32 else np.float64
@@ -91,7 +113,7 @@ def _fast_linear_interpolate(desired_pos, orig_coords, orig_values):
         x = desired_pos[idx]
 
         # Find the indices of the grid points surrounding x
-        x1_idx = np.searchsorted(orig_coords, x) - 1
+        x1_idx = _lower_idx(orig_coords, x)
         x2_idx = x1_idx + 1
 
         # Boundary check to ensure we do not go out of bounds
@@ -149,7 +171,7 @@ def _fast_linear_interpolate_rectilinear(desired_pos, orig_coords, orig_values):
         x = desired_pos[idx]
 
         # Calculate the indices of the grid points surrounding x
-        x1_idx = int((x - orig_coords[0]) / step)
+        x1_idx = _lower_idx_rectilinear(x, orig_coords[0], step, len(orig_coords))
         x2_idx = x1_idx + 1
 
         # Boundary check to ensure we do not go out of bounds
@@ -224,9 +246,9 @@ def _fast_bilinear_interpolate(
         y = desired_pos_dim1[idx]
 
         # Find the indices of the grid points surrounding (x, y)
-        x1_idx = np.searchsorted(orig_coords_dim0, x) - 1
+        x1_idx = _lower_idx(orig_coords_dim0, x)
         x2_idx = x1_idx + 1
-        y1_idx = np.searchsorted(orig_coords_dim1, y) - 1
+        y1_idx = _lower_idx(orig_coords_dim1, y)
         y2_idx = y1_idx + 1
 
         # Boundary check to ensure we do not go out of bounds
@@ -323,9 +345,13 @@ def _fast_bilinear_interpolate_rectilinear(
         y = desired_pos_dim1[idx]
 
         # Calculate the indices of the grid points surrounding (x, y)
-        x1_idx = int((x - orig_coords_dim0[0]) / step_dim0)
+        x1_idx = _lower_idx_rectilinear(
+            x, orig_coords_dim0[0], step_dim0, len(orig_coords_dim0)
+        )
         x2_idx = x1_idx + 1
-        y1_idx = int((y - orig_coords_dim1[0]) / step_dim1)
+        y1_idx = _lower_idx_rectilinear(
+            y, orig_coords_dim1[0], step_dim1, len(orig_coords_dim1)
+        )
         y2_idx = y1_idx + 1
 
         # Boundary check to ensure we do not go out of bounds
@@ -433,11 +459,11 @@ def _fast_trilinear_interpolate(
         z = desired_pos_dim2[idx]
 
         # Find the indices of the grid points surrounding (x, y, z)
-        x1_idx = np.searchsorted(orig_coords_dim0, x) - 1
+        x1_idx = _lower_idx(orig_coords_dim0, x)
         x2_idx = x1_idx + 1
-        y1_idx = np.searchsorted(orig_coords_dim1, y) - 1
+        y1_idx = _lower_idx(orig_coords_dim1, y)
         y2_idx = y1_idx + 1
-        z1_idx = np.searchsorted(orig_coords_dim2, z) - 1
+        z1_idx = _lower_idx(orig_coords_dim2, z)
         z2_idx = z1_idx + 1
 
         # Boundary check to ensure we do not go out of bounds
@@ -568,11 +594,17 @@ def _fast_trilinear_interpolate_rectilinear(
         z = desired_pos_dim2[idx]
 
         # Calculate the indices of the grid points surrounding (x, y, z)
-        x1_idx = int((x - orig_coords_dim0[0]) / step_dim0)
+        x1_idx = _lower_idx_rectilinear(
+            x, orig_coords_dim0[0], step_dim0, len(orig_coords_dim0)
+        )
         x2_idx = x1_idx + 1
-        y1_idx = int((y - orig_coords_dim1[0]) / step_dim1)
+        y1_idx = _lower_idx_rectilinear(
+            y, orig_coords_dim1[0], step_dim1, len(orig_coords_dim1)
+        )
         y2_idx = y1_idx + 1
-        z1_idx = int((z - orig_coords_dim2[0]) / step_dim2)
+        z1_idx = _lower_idx_rectilinear(
+            z, orig_coords_dim2[0], step_dim2, len(orig_coords_dim2)
+        )
         z2_idx = z1_idx + 1
 
         # Boundary check to ensure we do not go out of bounds
