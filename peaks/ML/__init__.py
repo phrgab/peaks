@@ -1,4 +1,4 @@
-"""Functions that utilise machine learning techniques for analysis."""
+"""Machine learning tools for exploring spatial maps (nanoARPES, µ-ARPES): PCA and k-means clustering."""
 
 # Imported before any of the ML modules: they need the optional scikit-learn
 try:

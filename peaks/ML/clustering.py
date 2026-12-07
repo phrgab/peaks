@@ -1,4 +1,4 @@
-"""Unsupervised clustering functions."""
+"""PCA and k-means clustering of spatial maps, to find regions with similar spectra."""
 
 # Brendan Edwards 31/10/2023
 

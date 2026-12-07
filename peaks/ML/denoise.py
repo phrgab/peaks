@@ -1,4 +1,4 @@
-"""Functions that utilise machine learning techniques to denoise data."""
+"""PCA denoising of spatial maps."""
 
 # Brendan Edwards 31/10/2023
 
