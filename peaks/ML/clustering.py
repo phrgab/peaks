@@ -99,7 +99,7 @@ def ML_pre_proc(
     return df
 
 
-def perform_k_means(data, k=3, n_init="auto"):
+def perform_k_means(data, k=3, n_init=10):
     """Perform k-means clustering using scikit-learn.
 
     Parameters
@@ -113,9 +113,8 @@ def perform_k_means(data, k=3, n_init="auto"):
     n_init : int, string, optional
         Number of times the k-means algorithm will be run with different centroid seeds. The final results will be the
         best output of n_init consecutive runs in terms of inertia. Required since the kmeans algorithm can fall into
-        local minima, so repeats are required to check for this. Defaults to 'auto' (note: if an outdated scikit-learn
-        package is installed where 'auto' is not yet implemented, an error will arise. In this case set n_init=10, or
-        similar).
+        local minima, so repeats are required to check for this. Defaults to 10; 'auto' uses scikit-learn's
+        default (a single run with k-means++ initialisation).
 
     Returns
     -------
@@ -159,7 +158,7 @@ def perform_k_means(data, k=3, n_init="auto"):
 def clusters_explore(
     data,
     cluster_range=None,
-    n_init="auto",
+    n_init=10,
     use_PCA=True,
     PCs=3,
     extract="dispersion",
@@ -183,9 +182,8 @@ def clusters_explore(
     n_init : int, string, optional
         Number of times the k-means algorithm will be run with different centroid seeds. The final results will be the
         best output of n_init consecutive runs in terms of inertia. Required since the kmeans algorithm can fall into
-        local minima, so repeats are required to check for this. Defaults to 'auto' (note: if an outdated scikit-learn
-        package is installed where 'auto' is not yet implemented, an error will arise. In this case set n_init=10, or
-        similar).
+        local minima, so repeats are required to check for this. Defaults to 10; 'auto' uses scikit-learn's
+        default (a single run with k-means++ initialisation).
 
     use_PCA : bool, optional
         Whether to apply a principal component analysis to the data. Defaults to True.
@@ -310,7 +308,7 @@ def clusters_explore(
 def clusters(
     data,
     num_clusters=3,
-    n_init="auto",
+    n_init=10,
     use_PCA=True,
     PCs=3,
     extract="dispersion",
@@ -337,9 +335,8 @@ def clusters(
     n_init : int, string, optional
         Number of times the k-means algorithm will be run with different centroid seeds. The final results will be the
         best output of n_init consecutive runs in terms of inertia. Required since the kmeans algorithm can fall into
-        local minima, so repeats are required to check for this. Defaults to 'auto' (note: if an outdated scikit-learn
-        package is installed where 'auto' is not yet implemented, an error will arise. In this case set n_init=10, or
-        similar).
+        local minima, so repeats are required to check for this. Defaults to 10; 'auto' uses scikit-learn's
+        default (a single run with k-means++ initialisation).
 
     use_PCA : bool, optional
         Whether to apply a principal component analysis to the data. Defaults to True.

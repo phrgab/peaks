@@ -902,7 +902,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 - function: xr.DataArray accessor .clusters_explore()
 - parameters:
   - cluster_range: range (optional, default=range(1,7)) — range of cluster counts to test
-  - n_init: int or str (optional, default='auto') — number of k-means restarts per k; 'auto' uses scikit-learn's default
+  - n_init: int or str (optional, default=10) — number of k-means restarts per k, keeping the lowest-inertia result; 'auto' uses scikit-learn's default (one run)
   - use_PCA: bool (optional, default=True) — apply PCA before clustering
   - PCs: int (optional, default=3) — number of principal components for PCA pre-processing
   - extract: str (optional, default='dispersion') — feature type: 'dispersion', 'MDC', or 'EDC'
@@ -924,7 +924,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 - function: xr.DataArray accessor .clusters()
 - parameters:
   - num_clusters: int (optional, default=3) — number of clusters
-  - n_init: int or str (optional, default='auto') — number of k-means restarts
+  - n_init: int or str (optional, default=10) — number of k-means restarts, keeping the lowest-inertia result
   - use_PCA: bool (optional, default=True) — apply PCA before clustering
   - PCs: int (optional, default=3) — number of principal components for PCA pre-processing
   - extract: str (optional, default='dispersion') — feature type: 'dispersion', 'MDC', or 'EDC'
