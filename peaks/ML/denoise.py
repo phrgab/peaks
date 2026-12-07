@@ -7,7 +7,7 @@ import dask.array as da
 from peaks.ML.clustering import _features, _fit_pca, _is_lazy, _pca_scores
 
 
-def SM_PCA(data, PCs=10):
+def SM_PCA(data, PCs=10, pca_method="auto"):
     """Perform a principal component analysis on a spatial map, and then reconstruct the spatial map using the reduced
     dimensionality dataset and PCA eigenvectors. Results in a reduction in the information retained by the spatial map,
     but this lost information can just be noise. Thus, this function can act to markedly denoise spatial mapping data.
@@ -21,12 +21,19 @@ def SM_PCA(data, PCs=10):
     PCs : int, optional
         The number of principal components used to perform PCA. Defaults to 10.
 
+    pca_method : {"auto", "exact", "incremental"}, optional
+        PCA algorithm. "exact" fits scikit-learn's PCA to the whole table of features, loading it into memory if the
+        data are lazy. "incremental" fits IncrementalPCA to one block of positions at a time, so the table is never
+        held in memory as a whole; it is several times slower, and its components that describe the signal agree
+        closely with the exact ones. Defaults to "auto": "incremental" if the data are lazy and the table is larger
+        than ``pks.opts.FileIO.lazy_size`` (1 GB by default), otherwise "exact".
+
     Returns
     -------
     Reconstructed_SM : xarray.DataArray
         The reconstructed spatial map, with the units of the data in its attributes. Lazy (dask) for lazily loaded data
-        whose feature table is larger than ``pks.opts.FileIO.lazy_size`` (1 GB by default): the PCA is then fitted block
-        by block (IncrementalPCA), and the map is reconstructed when computed.
+        whose feature table is larger than ``pks.opts.FileIO.lazy_size`` (1 GB by default), unless
+        ``pca_method="exact"``: the PCA is then fitted block by block, and the map is reconstructed when computed.
 
     Examples
     --------
@@ -48,7 +55,7 @@ def SM_PCA(data, PCs=10):
 
     # Fit the PCA, and reconstruct the spatial map from the principal component scores and eigenvectors
     X = _features(ordered, "dispersion", 0, 0, 0, 0, scale=False, norm=False)
-    pca = _fit_pca(X, PCs)
+    pca, X = _fit_pca(X, PCs, method=pca_method)
     scores = _pca_scores(pca, X)
     if _is_lazy(X):
         scores = da.from_array(scores, chunks=(X.chunks[0], -1))

@@ -4,7 +4,8 @@ Lazily loaded (dask) maps whose feature table (one row per position, one column 
 larger than ``pks.opts.FileIO.lazy_size`` (1 GB by default, the size above which ``load`` loads files lazily) are
 processed in blocks of positions, so that the table is never held in memory as a whole: PCA is then fitted
 incrementally (scikit-learn's IncrementalPCA, a few times slower than PCA of the whole table), and k-means on the full
-table (``use_PCA=False``) uses mini-batches by default. Smaller tables are computed and processed as a whole.
+table (``use_PCA=False``) uses mini-batches by default. Smaller tables are computed and processed as a whole. The
+``pca_method`` and ``kmeans_method`` options override this choice.
 """
 
 # Brendan Edwards 31/10/2023
@@ -149,14 +150,19 @@ def _row_blocks(X, min_rows=1):
         yield block.compute() if _is_lazy(block) else block
 
 
-def _fit_pca(X, n_components, random_state=None):
-    """PCA fitted to X; incrementally, block by block, if X is lazy."""
-    if not _is_lazy(X):
-        return PCA(n_components=n_components, random_state=random_state).fit(X)
+def _fit_pca(X, n_components, random_state=None, method="auto"):
+    """PCA fitted to X (see pca_method in clusters), and X as used: loaded into memory for an exact fit."""
+    if method == "auto":
+        method = "incremental" if _is_lazy(X) else "exact"
+    if method == "exact":
+        X = X.compute() if _is_lazy(X) else X
+        return PCA(n_components=n_components, random_state=random_state).fit(X), X
+    if method != "incremental":
+        raise ValueError("pca_method must be 'auto', 'exact' or 'incremental'.")
     pca = IncrementalPCA(n_components=n_components)
     for block in _row_blocks(X, n_components):
         pca.partial_fit(block)
-    return pca
+    return pca, X
 
 
 def _pca_scores(pca, X):
@@ -175,7 +181,7 @@ def _kmeans(X, ks, n_init, random_state, method):
         fits = [perform_k_means(X, k, n_init, random_state) for k in ks]
         return [(model, labels, model.inertia_) for model, labels in fits]
     if method != "minibatch":
-        raise ValueError("kmeans must be 'auto', 'exact' or 'minibatch'.")
+        raise ValueError("kmeans_method must be 'auto', 'exact' or 'minibatch'.")
 
     # n_init restarts for each k, all updated from the same blocks, so each pass reads the data once
     n_runs = 1 if n_init == "auto" else n_init
@@ -267,8 +273,9 @@ def clusters_explore(
     cluster_range=None,
     n_init=10,
     random_state=None,
-    kmeans="auto",
+    kmeans_method="auto",
     use_PCA=True,
+    pca_method="auto",
     PCs=3,
     extract="dispersion",
     E=0,
@@ -298,7 +305,7 @@ def clusters_explore(
         Seed for the random starts of k-means (and of the randomised PCA solver), for reproducible clusters and
         cluster numbering. Defaults to None (different on each call).
 
-    kmeans : {"auto", "exact", "minibatch"}, optional
+    kmeans_method : {"auto", "exact", "minibatch"}, optional
         k-means algorithm. "exact" runs scikit-learn's KMeans on the whole table of features (or of principal
         component scores), loading it into memory if the data are lazy. "minibatch" updates the clusters from one block
         of positions at a time (MiniBatchKMeans), so the table is never held in memory as a whole; it is an
@@ -308,6 +315,13 @@ def clusters_explore(
 
     use_PCA : bool, optional
         Whether to apply a principal component analysis to the data. Defaults to True.
+
+    pca_method : {"auto", "exact", "incremental"}, optional
+        PCA algorithm. "exact" fits scikit-learn's PCA to the whole table of features, loading it into memory if the
+        data are lazy. "incremental" fits IncrementalPCA to one block of positions at a time, so the table is never
+        held in memory as a whole; it is several times slower, and its components that describe the signal agree
+        closely with the exact ones. Defaults to "auto": "incremental" if the data are lazy and the table is larger
+        than ``pks.opts.FileIO.lazy_size`` (1 GB by default), otherwise "exact".
 
     PCs: int, optional
         Number of principal components. Defaults to 3.
@@ -361,11 +375,12 @@ def clusters_explore(
 
     X = _features(data, extract, E, dE, k, dk, scale, norm)
     if use_PCA:
-        X = _pca_scores(_fit_pca(X, PCs, random_state), X)
+        pca, X = _fit_pca(X, PCs, random_state, pca_method)
+        X = _pca_scores(pca, X)
 
     # Perform k-means clustering analysis for the range of number of clusters (k) requested
     k_titles = ["k=" + str(k) for k in cluster_range]  # Titles for plots
-    fits = _kmeans(X, list(cluster_range), n_init, random_state, kmeans)
+    fits = _kmeans(X, list(cluster_range), n_init, random_state, kmeans_method)
     inertias = [inertia for _, _, inertia in fits]
     classification_maps = [
         xr.DataArray(
@@ -408,8 +423,9 @@ def clusters(
     num_clusters=3,
     n_init=10,
     random_state=None,
-    kmeans="auto",
+    kmeans_method="auto",
     use_PCA=True,
+    pca_method="auto",
     PCs=3,
     extract="dispersion",
     E=0,
@@ -442,7 +458,7 @@ def clusters(
         Seed for the random starts of k-means (and of the randomised PCA solver), for reproducible clusters and
         cluster numbering. Defaults to None (different on each call).
 
-    kmeans : {"auto", "exact", "minibatch"}, optional
+    kmeans_method : {"auto", "exact", "minibatch"}, optional
         k-means algorithm. "exact" runs scikit-learn's KMeans on the whole table of features (or of principal
         component scores), loading it into memory if the data are lazy. "minibatch" updates the clusters from one block
         of positions at a time (MiniBatchKMeans), so the table is never held in memory as a whole; it is an
@@ -452,6 +468,13 @@ def clusters(
 
     use_PCA : bool, optional
         Whether to apply a principal component analysis to the data. Defaults to True.
+
+    pca_method : {"auto", "exact", "incremental"}, optional
+        PCA algorithm. "exact" fits scikit-learn's PCA to the whole table of features, loading it into memory if the
+        data are lazy. "incremental" fits IncrementalPCA to one block of positions at a time, so the table is never
+        held in memory as a whole; it is several times slower, and its components that describe the signal agree
+        closely with the exact ones. Defaults to "auto": "incremental" if the data are lazy and the table is larger
+        than ``pks.opts.FileIO.lazy_size`` (1 GB by default), otherwise "exact".
 
     PCs: int, optional
         Number of principal components. Defaults to 3.
@@ -517,11 +540,11 @@ def clusters(
     """
     X = _features(data, extract, E, dE, k, dk, scale, norm)
     if use_PCA:
-        pca = _fit_pca(X, PCs, random_state)
+        pca, X = _fit_pca(X, PCs, random_state, pca_method)
         X = _pca_scores(pca, X)
 
     # Perform k-means clustering analysis for the number of clusters (k) requested
-    model, labels, _ = _kmeans(X, [num_clusters], n_init, random_state, kmeans)[0]
+    model, labels, _ = _kmeans(X, [num_clusters], n_init, random_state, kmeans_method)[0]
     classification_map_data = labels.reshape(
         len(data.x1), len(data.x2)
     )  # Reshape 1D labels to 2D
@@ -695,6 +718,7 @@ def PCA_explore(
     dk=0,
     scale=False,
     norm=True,
+    pca_method="auto",
 ):
     """Perform an exploratory principal component analysis on a spatial map for a range of principal components.
 
@@ -735,6 +759,13 @@ def PCA_explore(
         Whether to divide the spectrum at each spatial position by its mean, so that positions are compared by spectral
         shape rather than overall intensity (which can follow topography or focus). Defaults to True.
 
+    pca_method : {"auto", "exact", "incremental"}, optional
+        PCA algorithm. "exact" fits scikit-learn's PCA to the whole table of features, loading it into memory if the
+        data are lazy. "incremental" fits IncrementalPCA to one block of positions at a time, so the table is never
+        held in memory as a whole; it is several times slower, and its components that describe the signal agree
+        closely with the exact ones. Defaults to "auto": "incremental" if the data are lazy and the table is larger
+        than ``pks.opts.FileIO.lazy_size`` (1 GB by default), otherwise "exact".
+
     Examples
     --------
     Example usage is as follows::
@@ -756,7 +787,7 @@ def PCA_explore(
 
     # One fit with the most components gives the explained variance of every smaller number of them
     X = _features(data, extract, E, dE, k, dk, scale, norm)
-    model = _fit_pca(X, max(PCs_range))
+    model, _ = _fit_pca(X, max(PCs_range), method=pca_method)
     cumulative = np.cumsum(model.explained_variance_ratio_)
     summed_var_ratio = [cumulative[n - 1] for n in PCs_range]
     # Check minimum number of principal axes required to exceed explained variance fraction threshold

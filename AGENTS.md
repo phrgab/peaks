@@ -868,6 +868,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 - function: xr.DataArray accessor .SM_PCA()
 - parameters:
   - PCs: int (optional, default=10) — number of principal components to retain for reconstruction
+  - pca_method: str (optional, default='auto') — 'exact' (PCA of the whole table, loaded into memory if lazy), 'incremental' (IncrementalPCA over blocks of positions; slower, signal components agree closely) or 'auto' (incremental if the data are lazy and the table is > `pks.opts.FileIO.lazy_size`, else exact)
 - returns: xr.DataArray — reconstructed spatial map with the same dimensions and coordinates as the input
 - when_to_use: Noisy nanoARPES spatial maps; before clustering or visualisation to improve SNR; use `PCA_explore` first to choose an appropriate number of PCs
 - addresses: noise, large_dataset
@@ -890,6 +891,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - dk: float (optional, default=0) — EDC integration window
   - scale: bool (optional, default=False) — apply StandardScaler before PCA
   - norm: bool (optional, default=True) — divide each spectrum by its mean before feature extraction, to compare spectral shape rather than intensity
+  - pca_method: str (optional, default='auto') — 'exact' (PCA of the whole table, loaded into memory if lazy), 'incremental' (IncrementalPCA over blocks of positions; slower, signal components agree closely) or 'auto' (incremental if the data are lazy and the table is > `pks.opts.FileIO.lazy_size`, else exact)
 - returns: None (renders a matplotlib figure)
 - when_to_use: Before `SM_PCA` to choose the number of PCs; before `clusters` or `clusters_explore` to decide whether to use PCA pre-processing and how many components to retain
 - family: ml
@@ -904,7 +906,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - cluster_range: range (optional, default=range(1,7)) — range of cluster counts to test
   - n_init: int or str (optional, default=10) — number of k-means restarts per k, keeping the lowest-inertia result; 'auto' uses scikit-learn's default (one run)
   - random_state: int (optional, default=None) — seed for k-means (and PCA) for reproducible clusters and numbering
-  - kmeans: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > `pks.opts.FileIO.lazy_size`, i.e. large lazy data with use_PCA=False)
+  - kmeans_method: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > `pks.opts.FileIO.lazy_size`, i.e. large lazy data with use_PCA=False)
   - use_PCA: bool (optional, default=True) — apply PCA before clustering
   - PCs: int (optional, default=3) — number of principal components for PCA pre-processing
   - extract: str (optional, default='dispersion') — feature type: 'dispersion', 'MDC', or 'EDC'
@@ -914,6 +916,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - dk: float (optional, default=0) — EDC integration window
   - scale: bool (optional, default=False) — apply StandardScaler before clustering
   - norm: bool (optional, default=True) — divide each spectrum by its mean before feature extraction, to compare spectral shape rather than intensity
+  - pca_method: str (optional, default='auto') — 'exact' (PCA of the whole table, loaded into memory if lazy), 'incremental' (IncrementalPCA over blocks of positions; slower, signal components agree closely) or 'auto' (incremental if the data are lazy and the table is > `pks.opts.FileIO.lazy_size`, else exact)
 - returns: None (renders matplotlib figures)
 - when_to_use: First step of a clustering workflow to identify the optimal number of clusters; before calling `clusters` with a chosen k
 - family: ml
@@ -928,7 +931,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - num_clusters: int (optional, default=3) — number of clusters
   - n_init: int or str (optional, default=10) — number of k-means restarts, keeping the lowest-inertia result
   - random_state: int (optional, default=None) — seed for k-means (and PCA) for reproducible clusters and numbering
-  - kmeans: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > `pks.opts.FileIO.lazy_size`, i.e. large lazy data with use_PCA=False)
+  - kmeans_method: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > `pks.opts.FileIO.lazy_size`, i.e. large lazy data with use_PCA=False)
   - use_PCA: bool (optional, default=True) — apply PCA before clustering
   - PCs: int (optional, default=3) — number of principal components for PCA pre-processing
   - extract: str (optional, default='dispersion') — feature type: 'dispersion', 'MDC', or 'EDC'
@@ -938,6 +941,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - dk: float (optional, default=0) — EDC integration window
   - scale: bool (optional, default=False) — apply StandardScaler before clustering
   - norm: bool (optional, default=True) — divide each spectrum by its mean before feature extraction, to compare spectral shape rather than intensity
+  - pca_method: str (optional, default='auto') — 'exact' (PCA of the whole table, loaded into memory if lazy), 'incremental' (IncrementalPCA over blocks of positions; slower, signal components agree closely) or 'auto' (incremental if the data are lazy and the table is > `pks.opts.FileIO.lazy_size`, else exact)
   - robust: bool (optional, default=False) — use robust colour scaling in dispersion plots
   - vmin: float (optional, default=None) — colour scale minimum for dispersion plots
   - vmax: float (optional, default=None) — colour scale maximum for dispersion plots

@@ -141,13 +141,15 @@ def test_clusters_of_lazy_data_in_blocks(small_blocks, use_PCA):
         np.testing.assert_allclose(average, members)
 
 
-@pytest.mark.parametrize("kmeans", ["exact", "minibatch"])
-def test_clusters_kmeans_option(small_blocks, kmeans):
+@pytest.mark.parametrize("kmeans_method", ["exact", "minibatch"])
+def test_clusters_kmeans_method(small_blocks, kmeans_method):
     da, region = two_region_map()
-    labels, _ = da.clusters(num_clusters=2, use_PCA=False, kmeans=kmeans, random_state=0)
+    labels, _ = da.clusters(
+        num_clusters=2, use_PCA=False, kmeans_method=kmeans_method, random_state=0
+    )
     assert same_partition(labels, region)
-    with pytest.raises(ValueError, match="kmeans must be"):
-        da.clusters(num_clusters=2, kmeans="fast")
+    with pytest.raises(ValueError, match="kmeans_method must be"):
+        da.clusters(num_clusters=2, kmeans_method="fast")
 
 
 def test_lazy_pca_matches_in_memory(small_blocks):
@@ -157,14 +159,34 @@ def test_lazy_pca_matches_in_memory(small_blocks):
     X = clustering._features(da.chunk({"x1": 3}), "dispersion", 0, 0, 0, 0, False, False)
     assert clustering._is_lazy(X)
     # The two regions give one component above the noise: batched and exact PCA agree on it
-    lazy = clustering._fit_pca(X, 1).explained_variance_ratio_
-    exact = clustering._fit_pca(X.compute(), 1).explained_variance_ratio_
+    lazy = clustering._fit_pca(X, 1)[0].explained_variance_ratio_
+    exact = clustering._fit_pca(X.compute(), 1)[0].explained_variance_ratio_
     np.testing.assert_allclose(lazy, exact, rtol=1e-3)
 
     result = da.chunk({"x1": 3}).SM_PCA(PCs=1)
     assert result.chunks is not None  # reconstructed lazily
     # Batched PCA is approximate: equal well within the noise (0.3)
     np.testing.assert_allclose(result.compute(), da.SM_PCA(PCs=1), atol=0.01)
+
+
+def test_pca_method_overrides_auto(small_blocks):
+    da, region = two_region_map()
+    lazy = da.chunk({"x1": 3})
+    exact = da.SM_PCA(PCs=1)
+    # exact on lazy data: loaded into memory, so reconstructed in memory and exactly as for in-memory data
+    forced_exact = lazy.SM_PCA(PCs=1, pca_method="exact")
+    assert forced_exact.chunks is None
+    np.testing.assert_allclose(forced_exact, exact, rtol=1e-6)
+    # incremental on in-memory data: block by block, close to exact
+    np.testing.assert_allclose(
+        da.SM_PCA(PCs=1, pca_method="incremental"), exact, atol=0.01
+    )
+    labels, _ = da.clusters(
+        num_clusters=2, PCs=1, pca_method="incremental", random_state=0
+    )
+    assert same_partition(labels, region)
+    with pytest.raises(ValueError, match="pca_method must be"):
+        da.PCA_explore(pca_method="fast")
 
 
 def test_ml_pre_proc_scale_matches_standard_scaler():
