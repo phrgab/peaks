@@ -4,11 +4,61 @@ import re
 
 import lmfit.models as lm_models
 import numpy as np
+import pint
 import xarray as xr
 from lmfit import CompositeModel, Model
 from scipy.ndimage import gaussian_filter1d
 
 from peaks.core.fitting.fit_functions import _fermi_function, _linear_dos_fermi
+from peaks.core.utils.misc import analysis_warning
+
+
+def _get_sample_temperature(data):
+    """Return the sample temperature (K) from the peaks metadata, falling back to 10 K if missing."""
+    temp = getattr(data.attrs.get("_temperature"), "sample", None)
+    if temp is None:
+        analysis_warning(
+            "No sample temperature found in the metadata; assuming T = 10 K for the Fermi "
+            "function. Pass T=... (e.g. to fit_gold) to set it explicitly.",
+            warn_type="warning",
+            title="Analysis warning",
+        )
+        return 10
+
+    hint = "Pass T=... (e.g. to fit_gold) to set the temperature explicitly."
+    if isinstance(temp, str):
+        try:
+            temp = float(temp)
+        except ValueError:
+            raise ValueError(
+                f"Sample temperature in the metadata ({temp!r}) is not a single number. {hint}"
+            ) from None
+    n_values = np.size(getattr(temp, "magnitude", temp))
+    if n_values != 1:
+        raise ValueError(
+            f"The metadata holds {n_values} sample temperature values. {hint}"
+        )
+
+    if getattr(temp, "dimensionless", True):  # bare number or dimensionless Quantity
+        T = float(np.ravel(getattr(temp, "magnitude", temp))[0])
+        analysis_warning(
+            f"Sample temperature in the metadata ({T}) has no units; assuming K.",
+            warn_type="warning",
+            title="Analysis warning",
+        )
+    else:
+        try:
+            T = float(np.ravel(temp.to("K").magnitude)[0])
+        except pint.DimensionalityError:
+            raise ValueError(
+                f"Sample temperature in the metadata ({temp}) cannot be converted to K. {hint}"
+            ) from None
+
+    if not np.isfinite(T) or T < 0:
+        raise ValueError(
+            f"Sample temperature in the metadata ({T} K) is not a valid temperature. {hint}"
+        )
+    return T
 
 
 def create_xarray_compatible_lmfit_model(model):
@@ -130,8 +180,9 @@ class FermiFunctionModel(create_xarray_compatible_lmfit_model(Model)):
         """Guess the parameters of the model."""
         params = self.make_params()
         params[f"{self._prefix}EF"].set(value=data.estimate_EF())
-        params[f"{self._prefix}T"].set(value=data.attrs.get("temp_sample", 10))
-        return params
+        if "T" not in kws:  # an explicit T skips the metadata entirely
+            params[f"{self._prefix}T"].set(value=_get_sample_temperature(data))
+        return lm_models.update_param_vals(params, self._prefix, **kws)
 
 
 class LinearDosFermiModel(GaussianConvolvedFitModel):
@@ -168,7 +219,10 @@ class LinearDosFermiModel(GaussianConvolvedFitModel):
             value=EF_estimate, max=max(x_xr), min=min(x_xr)
         )
         pars[f"{self.base_model_prefix}T"].set(
-            value=data.attrs.get("temp_sample", 10), min=0, max=400, vary=False
+            # an explicit T skips the metadata entirely
+            value=kws["T"] if "T" in kws else _get_sample_temperature(data),
+            min=0,
+            vary=False,
         )
 
         # Guess background parameters
