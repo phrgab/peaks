@@ -105,7 +105,11 @@ def _features(data, extract, E, dE, k, dk, scale, norm):
 
     # Normalise each spectrum by its mean: less sensitive to noise than its maximum (one pixel)
     if norm:
-        data = data / data.mean([d for d in data.dims if d not in ("x1", "x2")])
+        data = data.pint.dequantify()  # dimensionless after normalising anyway
+        mean = data.mean([d for d in data.dims if d not in ("x1", "x2")])
+        data = data / mean.where(
+            mean != 0, 1
+        )  # empty positions stay zero rather than NaN
 
     # Extract MDCs or EDCs at every spatial position at once
     if extract == "MDC":

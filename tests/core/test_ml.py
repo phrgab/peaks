@@ -32,6 +32,17 @@ def test_ml_pre_proc_one_row_per_position(norm):
         np.testing.assert_allclose(df.iloc[row].values, want)
 
 
+@pytest.mark.parametrize("units", [None, "count/s"])
+def test_norm_leaves_empty_positions_zero(units):
+    da = spatial_map()
+    da[{"x1": 0, "x2": 1}] = 0
+    if units:
+        da = da.pint.quantify(units)
+    df = da.ML_pre_proc()
+    assert np.isfinite(df.values).all()
+    assert (df.iloc[1] == 0).all()
+
+
 def test_ml_pre_proc_edc_and_bad_extract():
     da = spatial_map()
     df = da.ML_pre_proc(extract="EDC", k=0, norm=False)
