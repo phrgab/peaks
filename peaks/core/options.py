@@ -282,6 +282,82 @@ class GuiOptions:
         return {k.lstrip("_"): raw_dict[k] for k in raw_dict}
 
 
+_SYM_POINT_STYLE_PARTS = ("marker", "line", "text")
+
+
+class BzOptions:
+    """Options for Brillouin-zone plotting.
+
+    ``sym_points`` sets your default style for
+    :func:`peaks.bz.plotting.mark_sym_points`, as a dictionary with any of the keys
+    ``"marker"`` (points on a map), ``"line"`` (lines on a dispersion) and ``"text"``
+    (labels), each a dictionary of matplotlib keyword arguments. They update the
+    built-in style, and a ``style`` passed to ``mark_sym_points`` updates them.
+
+    Examples
+    --------
+    Example usage is as follows::
+
+        import peaks as pks
+
+        # Red markers and larger labels for this session
+        pks.opts.bz.sym_points = {"marker": {"color": "r"}, "text": {"fontsize": 12}}
+
+        # Show and reset the options
+        pks.opts.bz
+        pks.opts.bz.reset()
+    """
+
+    def __init__(self):
+        self._sym_points = None
+
+    @property
+    def sym_points(self):
+        """Return the default style of mark_sym_points (None: the built-in style)."""
+        return self._sym_points
+
+    @sym_points.setter
+    def sym_points(self, value):
+        if value is not None:
+            if not isinstance(value, dict) or not set(value) <= set(
+                _SYM_POINT_STYLE_PARTS
+            ):
+                raise ValueError(
+                    f"sym_points must be None or a dict with keys from "
+                    f"{_SYM_POINT_STYLE_PARTS}, each a dict of matplotlib arguments."
+                )
+            if not all(isinstance(v, dict) for v in value.values()):
+                raise ValueError("Each part of sym_points must be a dict.")
+            value = {k: dict(v) for k, v in value.items()}
+        self._sym_points = value
+
+    @sym_points.deleter
+    def sym_points(self):
+        self._sym_points = None
+
+    def reset(self):
+        """Reset Brillouin-zone options to their defaults."""
+        self._sym_points = None
+
+    def __repr__(self):
+        """Return a string representation of the Brillouin-zone options."""
+        return format_colored_dict(self.dict())
+
+    def set(self, **kwargs):
+        """Set Brillouin-zone options."""
+        if "sym_points" in kwargs:
+            self.sym_points = kwargs.pop("sym_points")
+        if kwargs:
+            raise ValueError(
+                f"Invalid keyword argument(s): {set(kwargs.keys())}. "
+                f"Expected options from {set(self.dict().keys())}"
+            )
+
+    def dict(self):
+        """Return a dictionary representation of the Brillouin-zone options."""
+        return {"sym_points": self._sym_points}
+
+
 class Options:
     """
     Singleton class to hold all fixed option groups, such as FileIO.
@@ -296,6 +372,9 @@ class Options:
 
     gui : GuiOptions
         Options controlling interactive display panels.
+
+    bz : BzOptions
+        Options for Brillouin-zone plotting.
 
     Methods
     -------
@@ -361,12 +440,14 @@ class Options:
             cls._instance = super(Options, cls).__new__(cls)
             cls._instance.FileIO = FileIOOptions()  # Initialize FileIO options
             cls._instance.gui = GuiOptions()  # Initialize GUI options
+            cls._instance.bz = BzOptions()  # Initialize Brillouin-zone options
         return cls._instance
 
     def reset(self):
         """Reset all option groups."""
         self.FileIO.reset()
         self.gui.reset()
+        self.bz.reset()
 
     def dict(self):
         """Return a dictionary representation of the current options."""

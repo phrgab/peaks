@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `reference` option for `degrid`, to extract the mesh pattern from a 2D image, e.g. the mean of a map over its scan dimension ([PR#102](https://github.com/phrgab/peaks/pull/102))
 - `seed` option for `clusters` and `clusters_explore`, for reproducible clusters and cluster numbering ([PR#103](https://github.com/phrgab/peaks/pull/103))
 - The ML tools work on lazily loaded spatial maps that do not fit in memory: PCA is fitted block by block, and new `pca_method` and `kmeans_method` options select exact or incremental PCA and exact or mini-batch k-means ([pr#103](https://github.com/phrgab/peaks/pull/103))
+- `bz_corners` gives the corners of the surface Brillouin zone (calculated by `ase`), and `sym_points` takes `rotate`, both matching `plot_bz` with the same arguments ([PR#105](https://github.com/phrgab/peaks/pull/105))
+- `clip_to_bz` shows a Fermi surface map (or any image) only inside a Brillouin zone, with the axis limits fitted to it ([PR#105](https://github.com/phrgab/peaks/pull/105))
+- `mark_sym_points` marks high-symmetry points on Fermi surface maps (dots) and dispersions (lines); adds a style default in `pks.opts.bz.sym_points` ([PR#105](https://github.com/phrgab/peaks/pull/105))
 
 ### Fixed
 
@@ -59,9 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `plot_DCs` with `ax=` labelled and resized pyplot's current figure instead of the given axes ([PR#101](https://github.com/phrgab/peaks/pull/101))
 - Fixes to ML tools (import errors and accessors registrations, vectorisation for speed-up, dimension-ordering fragility) ([PR#103](https://github.com/phrgab/peaks/pull/103))
 - `sym_nfold` returned `inf` or wrongly scaled data when no part of the output grid was left uncovered (e.g. symmetrising a single quadrant) ([PR#104](https://github.com/phrgab/peaks/pull/104))
+- `plot_bz` and `sym_points` with `surface=` failing unless `ase.build` had been imported elsewhere, and not rejecting surface indices of the wrong length ([PR#105](https://github.com/phrgab/peaks/pull/105))
 
 ### Changed
 
+- `peaks.bz` imports without `ase` or `trimesh`; the functions that need them raise the install hint when called ([PR#105](https://github.com/phrgab/peaks/pull/105))
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - `k_convert` no longer sets negative values to zero, and leaves regions outside the measured range as NaN ([PR#98](https://github.com/phrgab/peaks/pull/98))
 - `smooth` and `min_gradient` apply the requested FWHM exactly rather than rounding it to whole pixels ([PR#100](https://github.com/phrgab/peaks/pull/100))
