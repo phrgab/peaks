@@ -47,3 +47,22 @@ def test_corners_on_the_zone_plot_bz_draws(rotate):
     for corner in bz_corners(HEX(2.83, 17.7), rotate=rotate):
         assert np.isclose(drawn, corner).all(1).any()
     plt.close(fig)
+
+
+def test_import_without_ase():
+    # The modules import without ase (or trimesh); functions needing them say so
+    import subprocess
+    import sys
+
+    code = (
+        "import sys\n"
+        "sys.modules['ase'] = sys.modules['trimesh'] = None\n"
+        "import peaks.bz.plotting, peaks.bz.utils\n"
+        "try:\n"
+        "    peaks.bz.plotting.plot_bz(None)\n"
+        "except ImportError as e:\n"
+        "    assert 'ase' in str(e)\n"
+        "else:\n"
+        "    raise AssertionError('no ImportError')\n"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)

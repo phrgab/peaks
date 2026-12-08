@@ -1,16 +1,21 @@
-try:
-    import ase
-except ImportError as e:
-    raise ImportError(
-        "The 'ase' module is required to use this module. Please install it using \
-'pip install ase'."
-    ) from e
-
-import ase.build
 import numpy as np
 import pandas as pd
-from ase.dft.bz import bz_vertices
 from scipy.spatial.transform import Rotation
+
+# ase is optional: the functions that need it raise _ASE_MISSING when called
+try:
+    import ase
+    import ase.build
+    import ase.dft.kpoints
+    import ase.lattice
+    from ase.dft.bz import bz_vertices
+except ImportError:
+    ase = None
+_ASE_MISSING = (
+    "The 'ase' package is required for this function. Please install peaks with the "
+    "optional structure flag as `pip install 'peaks-arpes[structure]'`, or install ase "
+    "directly with `pip install ase`."
+)
 
 
 def _get_atoms_cell_lattice(structure_or_lattice):
@@ -26,6 +31,8 @@ def _get_atoms_cell_lattice(structure_or_lattice):
     tuple(ase.Atoms, ase.cell.Cell, ase.lattice.BravaisLattice)
         Tuple containing the atoms, cell, and lattice.
     """
+    if ase is None:
+        raise ImportError(_ASE_MISSING)
     if isinstance(structure_or_lattice, ase.Atoms):
         atoms = structure_or_lattice
         lattice = structure_or_lattice.cell.get_bravais_lattice()

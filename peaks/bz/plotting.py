@@ -1,28 +1,19 @@
-try:
-    import ase  # noqa: F401  (checks ase is installed, for the error below)
-except ImportError as e:
-    raise ImportError(
-        "The 'ase' package is required to use this module. Please install peaks "
-        "with the optional structure flag as `pip install 'peaks-arpes[structure]'`, "
-        "or install ase directly with `pip install ase`."
-    ) from e
-
-try:
-    import trimesh
-except ImportError as e:
-    raise ImportError(
-        "The 'trimesh' package is required to use this module. Please install peaks "
-        "with the optional structure flag as `pip install 'peaks-arpes[structure]'`, "
-        "or install trimesh directly with `pip install trimesh`."
-    ) from e
-
 import matplotlib.pyplot as plt
 import numpy as np
-from ase.dft.bz import bz_vertices
 from scipy.spatial import ConvexHull
 from scipy.spatial.transform import Rotation
 
 from peaks.bz.utils import _get_atoms_cell_lattice, _surface_lattice
+
+# Optional: ase is checked when a function needs it (in _get_atoms_cell_lattice)
+try:
+    from ase.dft.bz import bz_vertices
+except ImportError:
+    bz_vertices = None
+try:
+    import trimesh
+except ImportError:
+    trimesh = None
 
 
 class LinearScalingTransform:
@@ -200,6 +191,12 @@ def plot_bz_section(
     if plane_normal is None:
         plane_normal = [0, 0, 1]
 
+    if trimesh is None:
+        raise ImportError(
+            "The 'trimesh' package is required for this function. Please install peaks "
+            "with the optional structure flag as `pip install 'peaks-arpes[structure]'`, "
+            "or install trimesh directly with `pip install trimesh`."
+        )
     atoms, cell, lattice = _get_atoms_cell_lattice(structure_or_lattice)
     reciprocal_cell = atoms.cell.reciprocal() * 2 * np.pi  # in inv. Angstrom
 
