@@ -259,7 +259,7 @@ def plot_bz_section(
 
 _SYM_POINT_STYLE = {
     "marker": {"marker": "o", "markersize": 3, "linestyle": "none", "color": "k"},
-    "line": {"linestyle": "--", "linewidth": 0.6, "color": "k"},
+    "line": {"linestyle": "-", "linewidth": 0.6, "color": "darkgrey"},
     "text": {"color": "k"},
 }
 SYM_POINT_GID = "peaks-sym-point:"  # + label name: tags each mark, to find it later
@@ -306,10 +306,9 @@ def mark_sym_points(
 
     Points given as ``(kx, ky)`` are marked with a dot and a label beside it (e.g. on
     a Fermi surface map); points given as a single k are marked with a line across the
-    plot and a label outside the axes (e.g. on a dispersion). The positions are yours
-    to give, for example from :func:`peaks.bz.utils.sym_points`, whose table can also
-    be passed directly. Each mark is tagged (``gid``) as
-    ``"peaks-sym-point:<name>"``.
+    plot and a label (e.g. on a dispersion). The positions are manually supplied, for
+    example from :func:`peaks.bz.utils.sym_points`, whose table can also be passed
+    directly. Each mark is tagged (``gid``) as ``"peaks-sym-point:<name>"``.
 
     Parameters
     ----------
@@ -318,7 +317,7 @@ def mark_sym_points(
         ``{"G": 0, "K": 1.48, "K'": -1.48}``, or the table of
         :func:`~peaks.bz.utils.sym_points` (its ``k_x`` and ``k_y``). Names are
         formatted by :func:`sym_point_label`; a name containing ``$`` is used as
-        the label as it is, for your own formatting, e.g.
+        the label as it is, for custom formatting, e.g.
         ``{r"$\\overline{\\mathrm{K}}_\\mathrm{A}$": (1.2, 0)}`` (``bar`` does not apply
         to it).
     ax : matplotlib.axes.Axes, optional
@@ -338,8 +337,8 @@ def mark_sym_points(
         to the default position, e.g. ``{"K'": (-3, 0)}``.
     style : dict, optional
         Style updates: any of ``"marker"`` (dots), ``"line"`` (lines) and ``"text"``
-        (labels), each a dict of matplotlib keyword arguments. They update the
-        built-in style and your default in ``pks.opts.bz.sym_points``.
+        (labels), each a dict of matplotlib keyword arguments. They override the
+        built-in style and the default in ``pks.opts.bz.sym_points``.
 
     Returns
     -------

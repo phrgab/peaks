@@ -9,21 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `bz_corners` gives the corners of the surface Brillouin zone (calculated by ase) in Å⁻¹, and `sym_points` takes `rotate`, both matching `plot_bz` with the same arguments ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `clip_to_bz` shows a Fermi surface map (or any image) only inside a Brillouin zone, with the axis limits fitted to it ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `mark_sym_points` marks high-symmetry points on Fermi surface maps (dots) and dispersions (lines), with optionally barred labels, label positions (`label_pos`, `shift`), a `style` argument and a user default in `pks.opts.bz.sym_points` ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `fit_gold` takes the polynomial order of the EF correction as `EF_correction_order` (0–7); `EF_correction_type` still works but is deprecated ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- `bz_corners` gives the corners of the surface Brillouin zone (calculated by `ase`), and `sym_points` takes `rotate`, both matching `plot_bz` with the same arguments ([PR#105](https://github.com/phrgab/peaks/pull/105))
+- `clip_to_bz` shows a Fermi surface map (or any image) only inside a Brillouin zone, with the axis limits fitted to it ([PR#105](https://github.com/phrgab/peaks/pull/105))
+- `mark_sym_points` marks high-symmetry points on Fermi surface maps (dots) and dispersions (lines); adds a style default in `pks.opts.bz.sym_points` ([PR#105](https://github.com/phrgab/peaks/pull/105))
 
 ### Fixed
 
-- `plot_bz` and `sym_points` with `surface=` failing unless `ase.build` had been imported elsewhere, and not rejecting surface indices of the wrong length ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - Inner potential sign in kz conversion: `V0` is now the usual positive sign; if you passed a negative `V0` to compensate before, now flip its sign ([PR#96](https://github.com/phrgab/peaks/pull/96))
 - `fit_gold` now takes the sample temperature from the metadata (10 K with a warning if missing) instead of always assuming 10 K ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - Clear error for an unknown `EF_correction_type` in `fit_gold` ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- `plot_bz` and `sym_points` with `surface=` failing unless `ase.build` had been imported elsewhere, and not rejecting surface indices of the wrong length ([PR#105](https://github.com/phrgab/peaks/pull/105))
 
 ### Changed
 
-- `peaks.bz` imports without `ase` or `trimesh`; the functions that need them raise the install hint when called ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `peaks.bz` imports without `ase` or `trimesh`; the functions that need them raise the install hint when called ([PR#105](https://github.com/phrgab/peaks/pull/105))
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
 
 ### Removed
