@@ -293,7 +293,16 @@ def sym_point_label(name, bar=False):
     return f"${core}{f'_{{{sub}}}' if sub else ''}{primes}$"
 
 
-def mark_sym_points(points, ax=None, bar=False, mirror=False, axis="x", style=None):
+def mark_sym_points(
+    points,
+    ax=None,
+    bar=False,
+    mirror=False,
+    axis="x",
+    label_pos="above",
+    shift=None,
+    style=None,
+):
     """Mark high-symmetry points: dots on a map, or lines on a dispersion.
 
     Points given as ``(kx, ky)`` are marked with a dot and a label beside it (e.g. on
@@ -309,16 +318,30 @@ def mark_sym_points(points, ax=None, bar=False, mirror=False, axis="x", style=No
         ``{name: (kx, ky)}`` or ``{name: k}`` in the units of the plot, e.g.
         ``{"G": 0, "K": 1.48, "K'": -1.48}``, or the table of
         :func:`~peaks.bz.utils.sym_points` (its ``k_x`` and ``k_y``). Names are
-        formatted by :func:`sym_point_label`.
+        formatted by :func:`sym_point_label`; a name containing ``$`` is used as
+        the label as it is, for your own formatting, e.g.
+        ``{r"$\\overline{\\mathrm{K}}_\\mathrm{A}$": (1.2, 0)}`` (``bar`` does not apply
+        to it).
     ax : matplotlib.axes.Axes, optional
         Axes to draw on. Defaults to the current axes.
     bar : bool, optional
         Put a bar over the labels, as for surface Brillouin zones. Defaults to False.
     mirror : bool, optional
         Also mark each point (other than Γ) at -k, with the same label. Defaults to
-        False.
+        False. The marks of a mirrored point are tagged as the point itself.
     axis : {"x", "y"}, optional
         For single k values: the axis along which k runs. Defaults to "x".
+    label_pos : {"above", "inside", "below"}, optional
+        For single k values: where the labels go. ``"above"`` (default) is just
+        outside the top of the axes, ``"inside"`` just inside the top, beside the
+        line, and ``"below"`` just outside the bottom (where the tick labels usually
+        are: hide those with e.g. ``ax.tick_params(labelbottom=False)``). With
+        ``axis="y"``, "above" and "below" are right and left of the axes.
+    shift : dict, optional
+        Fine-tune label positions: ``{name: (dx, dy)}`` in points (1/72 inch), added
+        to the default position, e.g. ``{"K'": (-3, 0)}``. With ``mirror=True``,
+        ``"-<name>"`` shifts the label of the mirrored point, and ``"<name>"`` only
+        that of the point as given, e.g. ``{"K": (2, 0), "-K": (-2, 0)}``.
     style : dict, optional
         Style updates: any of ``"marker"`` (dots), ``"line"`` (lines) and ``"text"``
         (labels), each a dict of matplotlib keyword arguments. They update the
@@ -351,9 +374,20 @@ def mark_sym_points(points, ax=None, bar=False, mirror=False, axis="x", style=No
 
     if axis not in ("x", "y"):
         raise ValueError(f"axis must be 'x' or 'y', not {axis!r}.")
+    if label_pos not in ("above", "inside", "below"):
+        raise ValueError(
+            f"label_pos must be 'above', 'inside' or 'below', not {label_pos!r}."
+        )
     ax = ax or plt.gca()
     if hasattr(points, "iterrows"):  # a table from sym_points
         points = {name: (row["k_x"], row["k_y"]) for name, row in points.iterrows()}
+    shift = shift or {}
+    names = set(points) | ({f"-{name}" for name in points} if mirror else set())
+    if set(shift) - names:
+        raise ValueError(
+            f"shift has names that are not in points: {set(shift) - names}"
+            + ("." if mirror else ' ("-<name>" needs mirror=True).')
+        )
     st = {part: dict(kwargs) for part, kwargs in _SYM_POINT_STYLE.items()}
     for updates in (opts.bz.sym_points, style):
         for part, kwargs in (updates or {}).items():
@@ -367,40 +401,52 @@ def mark_sym_points(points, ax=None, bar=False, mirror=False, axis="x", style=No
         if k.shape not in ((), (2,)):
             raise ValueError(f"Point {name!r}: give a k value or (kx, ky), not {k}.")
         label, gid = sym_point_label(name, bar), SYM_POINT_GID + name
-        for kk in [k, -k] if mirror and np.any(k != 0) else [k]:
+        copies = [(k, name)] + ([(-k, f"-{name}")] if mirror and np.any(k) else [])
+        for kk, key in copies:
+            d = np.asarray(shift.get(key, (0, 0)), dtype=float)
             if kk.ndim == 0:
-                artists += _mark_line(ax, float(kk), label, gid, axis, st)
+                artists += _mark_line(ax, float(kk), label, gid, axis, label_pos, d, st)
             else:
-                artists += _mark_dot(ax, kk, label, gid, st)
+                artists += _mark_dot(ax, kk, label, gid, d, st)
     return artists
 
 
-def _mark_line(ax, k, label, gid, axis, st):
-    """A line across the axes at k, labelled just outside them."""
+# Label placement for lines, by axis k runs along and label_pos: position across the
+# axes (0 or 1), offset in points, and alignment
+_LABEL_POS = {
+    ("x", "above"): (1, (0, 2), "center", "bottom"),
+    ("x", "inside"): (1, (2, -2), "left", "top"),
+    ("x", "below"): (0, (0, -2), "center", "top"),
+    ("y", "above"): (1, (2, 0), "left", "center"),
+    ("y", "inside"): (1, (-2, 2), "right", "bottom"),
+    ("y", "below"): (0, (-2, 0), "right", "center"),
+}
+
+
+def _mark_line(ax, k, label, gid, axis, label_pos, shift, st):
+    """A line across the axes at k, labelled at one end."""
+    at, offset, ha, va = _LABEL_POS[axis, label_pos]
     if axis == "x":
         line = ax.axvline(k, gid=gid, **st["line"])
-        text = ax.annotate(
-            label, (k, 1), xycoords=ax.get_xaxis_transform(), xytext=(0, 2),
-            textcoords="offset points", ha="center", va="bottom",
-            annotation_clip=False, gid=gid, **st["text"],
-        )  # fmt: skip
+        xy, xycoords = (k, at), ax.get_xaxis_transform()
     else:
         line = ax.axhline(k, gid=gid, **st["line"])
-        text = ax.annotate(
-            label, (1, k), xycoords=ax.get_yaxis_transform(), xytext=(2, 0),
-            textcoords="offset points", ha="left", va="center",
-            annotation_clip=False, gid=gid, **st["text"],
-        )  # fmt: skip
+        xy, xycoords = (at, k), ax.get_yaxis_transform()
+    text = ax.annotate(
+        label, xy, xycoords=xycoords, xytext=np.add(offset, shift),
+        textcoords="offset points", ha=ha, va=va, annotation_clip=False,
+        gid=gid, **st["text"],
+    )  # fmt: skip
     return [line, text]
 
 
-def _mark_dot(ax, k, label, gid, st):
+def _mark_dot(ax, k, label, gid, shift, st):
     """A dot at (kx, ky), labelled on the side away from the origin."""
     (dot,) = ax.plot(*k, gid=gid, **st["marker"])
     norm = np.hypot(*k)
     dx, dy = k / norm if norm else (0.7, 0.7)  # Γ: above right
     text = ax.annotate(
-        label, k, xytext=(4 * dx, 4 * dy), textcoords="offset points",
+        label, k, xytext=np.add((4 * dx, 4 * dy), shift), textcoords="offset points",
         ha="left" if dx > 0.3 else "right" if dx < -0.3 else "center",
         va="bottom" if dy > 0.3 else "top" if dy < -0.3 else "center",
         gid=gid, **st["text"],

@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 import peaks as pks
-from peaks.bz.plotting import mark_sym_points, sym_point_label
+from peaks.bz.plotting import SYM_POINT_GID, mark_sym_points, sym_point_label
 
 
 @pytest.mark.parametrize(
@@ -86,4 +86,49 @@ def test_clip_to_bz():
     assert path.contains_point((0, 0)) and not path.contains_point((0.9, 0))
     # Limits follow the zone, not the hidden rest of the map
     assert max(np.abs(ax.get_xlim())) < 0.8 and max(np.abs(ax.get_ylim())) < 0.8
+    plt.close(fig)
+
+
+@pytest.mark.parametrize(
+    "axis, label_pos, xy, ha, va",
+    [
+        ("x", "above", (1.48, 1), "center", "bottom"),
+        ("x", "inside", (1.48, 1), "left", "top"),
+        ("x", "below", (1.48, 0), "center", "top"),
+        ("y", "below", (0, 1.48), "right", "center"),
+    ],
+)
+def test_label_positions_and_shift(axis, label_pos, xy, ha, va):
+    fig, ax = plt.subplots()
+    _, text = mark_sym_points(
+        {"K": 1.48}, ax=ax, axis=axis, label_pos=label_pos, shift={"K": (3, -1)}
+    )
+    assert text.xy == xy and (text.get_ha(), text.get_va()) == (ha, va)
+    default = mark_sym_points({"K": 1.48}, ax=ax, axis=axis, label_pos=label_pos)[1]
+    np.testing.assert_allclose(np.subtract(text.xyann, default.xyann), (3, -1))
+    plt.close(fig)
+
+
+def test_shift_on_map_and_errors():
+    fig, ax = plt.subplots()
+    _, text = mark_sym_points({"K": (1, 0)}, ax=ax, shift={"K": (0, 5)})
+    np.testing.assert_allclose(text.xyann, (4, 5))
+    with pytest.raises(ValueError, match="not in points"):
+        mark_sym_points({"K": (1, 0)}, ax=ax, shift={"M": (0, 5)})
+    with pytest.raises(ValueError, match="label_pos"):
+        mark_sym_points({"K": 1}, ax=ax, label_pos="top")
+    plt.close(fig)
+
+
+def test_mirrored_shift_and_latex_name():
+    fig, ax = plt.subplots()
+    name = r"$\overline{\mathrm{K}}_\mathrm{A}$"
+    _, k, _, mk = mark_sym_points(
+        {name: 1.5}, ax=ax, mirror=True, bar=True, shift={"-" + name: (-2, 0)}
+    )
+    assert k.get_text() == mk.get_text() == name  # used as it is, no added bar
+    np.testing.assert_allclose(np.subtract(mk.xyann, k.xyann), (-2, 0))
+    assert k.get_gid() == mk.get_gid() == SYM_POINT_GID + name
+    with pytest.raises(ValueError, match="needs mirror=True"):
+        mark_sym_points({"K": 1}, ax=ax, shift={"-K": (1, 0)})
     plt.close(fig)
