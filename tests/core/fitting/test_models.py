@@ -33,7 +33,8 @@ class TestShirleyBG:
         result = _shirley_bg(fake_XPS())
         diffs = np.diff(result)
         assert result[0] > result[-1]
-        assert np.all(diffs <= 0)
+        # the sigmoid step is not area-proportional, so the exact Shirley bg rises by ~1e-7 at the edges
+        assert np.all(diffs <= 1e-6)
 
     def test_shirley_bg_subtracts_offset_start(self, fake_XPS):
         result_offset = _shirley_bg(
