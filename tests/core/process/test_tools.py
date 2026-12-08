@@ -375,6 +375,41 @@ class TestSymNfold:
         result = da.sym_nfold(nfold=4, expand=False)
         assert da.shape == result.shape
 
+    def test_sym_nfold_feather_blends_coverage_steps(self):
+        # A wide strip that is not 4-fold symmetric: the rotated copies only all
+        # overlap for |kx|, |ky| < 2, with a step of 0.5 at kx = +/-2 on ky = 0
+        kx = np.linspace(-5, 5, 101)
+        ky = np.linspace(-2, 2, 41)
+        KX, KY = np.meshgrid(kx, ky)
+        da = _simulate_fake_scan(1 + (KY / 2) ** 2, dims=("ky", "kx"), x=kx, y=ky)
+        hard = da.sym_nfold(nfold=4, feather=0).pint.dequantify()
+        soft = da.sym_nfold(nfold=4, feather=0.25).pint.dequantify()
+
+        def max_step(result):
+            return float(abs(result.sel(ky=0, method="nearest").diff("kx")).max())
+
+        assert max_step(hard) > 0.4
+        assert max_step(soft) < 0.1
+        # Same coverage, and unchanged away from the edges of the copies
+        assert (hard.notnull() == soft.notnull()).all()
+        centre = dict(kx=slice(-0.9, 0.9), ky=slice(-0.9, 0.9))
+        xr.testing.assert_allclose(hard.sel(centre), soft.sel(centre))
+        # Where only one copy contributes, it is returned unchanged (no dimming)
+        assert float(soft.sel(kx=4, ky=0, method="nearest")) == pytest.approx(
+            1, abs=1e-3
+        )
+
+    def test_sym_nfold_single_quadrant_without_overlap(self):
+        # Copies of one quadrant only abut: nothing to blend, so no feathering, and
+        # the normalisation must count 1 copy (not divide by zero)
+        k = np.linspace(0, 1.5, 31)
+        da = _simulate_fake_scan(np.ones((31, 31)), dims=("ky", "kx"), x=k, y=k)
+        hard = da.sym_nfold(nfold=4, feather=0).pint.dequantify()
+        soft = da.sym_nfold(nfold=4).pint.dequantify()
+        inner = dict(kx=slice(-1.4, 1.4), ky=slice(-1.4, 1.4))
+        np.testing.assert_allclose(hard.sel(inner), 1, atol=1e-6)
+        np.testing.assert_allclose(soft.sel(inner), 1, atol=1e-6)
+
     def test_sym_nfold_rejects_1D_data(self):
         da = _simulate_fake_scan(np.ones((10,)), dims=("eV",))
         with pytest.raises(Exception, match="Function only acts on 2D or 3D data"):

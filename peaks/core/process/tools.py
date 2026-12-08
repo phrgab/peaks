@@ -7,7 +7,7 @@ import pint_xarray
 import xarray as xr
 from IPython.display import clear_output
 from numpy.fft import fft2, fftshift, ifft2
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import distance_transform_edt, gaussian_filter
 from skimage.registration import phase_cross_correlation
 
 from peaks.core.fitting.models import _shirley_bg
@@ -867,7 +867,7 @@ the coordinate range of the inputted DataArray"
 
 
 @dequantify_quantify_wrapper
-def sym_nfold(data, nfold, expand=True, fillna=True, **centre_kwargs):
+def sym_nfold(data, nfold, expand=True, fillna=True, feather=0.1, **centre_kwargs):
     """Function to perform an n-fold symmetrisation of data around a centre coordinate.
 
     Parameters
@@ -890,6 +890,16 @@ def sym_nfold(data, nfold, expand=True, fillna=True, **centre_kwargs):
         during the symmetrisation, such regions are scaled to allow for a consistent
         intensity of the symmetrised data. Some NaNs will remain for regions of the new
         coordinate grid where there is no data. Defaults to True
+
+    feather : float, optional
+        Width over which each rotated copy is blended out towards the edges of its
+        measured (non-NaN) region, as a fraction of the smaller of the two rotated
+        dimensions of the input data. The rotated copies are then combined as a
+        weighted mean, which avoids steps in intensity where the number of
+        overlapping copies changes. Regions further than this from the edges of all
+        copies are a plain mean of the copies. Only used if `fillna=True`. Set to 0
+        for hard edges; in this case values of exactly 0 are also treated as missing
+        data. Defaults to 0.1
 
     **centre_kwargs : float, optional
         Used to define centre of rotation used for the symmetrisation in the format
@@ -982,8 +992,9 @@ def sym_nfold(data, nfold, expand=True, fillna=True, **centre_kwargs):
         dim0_values = data_to_be_symmetrised[dim0].data
         dim1_values = data_to_be_symmetrised[dim1].data
 
-    # Define list to store interpolate rotated data
+    # Define list to store interpolate rotated data, and the sum of the feather weights
     interp_rotated_data = []
+    weight_sum = 0
 
     # Interpolate rotated data onto extremal coordinate grid
     for i, entry in enumerate(rotated_data):
@@ -1021,9 +1032,28 @@ def sym_nfold(data, nfold, expand=True, fillna=True, **centre_kwargs):
                 .transpose(*data.dims)
             )
 
-        # If fillna=True, fill NaNs with 0 and make/update a  NaN_counter so that we can
-        # rescale the data accordingly later
-        if fillna:
+        # If feathering, weight each rotated copy by a ramp from 0 at the edge of its
+        # valid region to 1 at the feather width inside, and sum the weights so that
+        # we can form the weighted mean later
+        if fillna and feather:
+            edge_distance = xr.apply_ufunc(  # in pixels
+                # Pad so that the edge of the grid also counts as an edge of the data
+                lambda valid: distance_transform_edt(np.pad(valid, 1))[1:-1, 1:-1],
+                current_rotated_data.notnull(),
+                input_core_dims=[[dim0, dim1]],
+                output_core_dims=[[dim0, dim1]],
+                vectorize=True,
+                dask="parallelized",
+                output_dtypes=[float],
+            ).transpose(*data.dims)
+            width = feather * min(data.sizes[dim0], data.sizes[dim1])
+            current_weights = (edge_distance / width).clip(0, 1)
+            current_rotated_data = current_rotated_data.fillna(0)
+            current_rotated_data.data = (current_rotated_data * current_weights).data
+            weight_sum = weight_sum + current_weights
+        # Otherwise, if fillna=True, fill NaNs with 0 and make/update a NaN_counter so
+        # that we can rescale the data accordingly later
+        elif fillna:
             current_rotated_data = current_rotated_data.fillna(0)
             current_NaN_counter = (
                 current_rotated_data.pint.dequantify().where(
@@ -1052,9 +1082,12 @@ def sym_nfold(data, nfold, expand=True, fillna=True, **centre_kwargs):
         if "units" in data.coords[dim].attrs:
             sym_data.coords[dim].attrs["units"] = data.coords[dim].attrs["units"]
 
-    # Rescale data according to the NaN_counter so regions are of consistent intensity
-    if fillna:
-        sym_data.data = (sym_data / (NaN_counter.max() - NaN_counter).data).data
+    # Rescale data by the summed weights (or according to the NaN_counter) so regions
+    # are of consistent intensity
+    if fillna and feather:
+        sym_data.data = (sym_data / weight_sum.where(weight_sum > 0).data).data
+    elif fillna:
+        sym_data.data = (sym_data / (nfold - NaN_counter).data).data
 
     # Update analysis history
     sym_data.history.add(

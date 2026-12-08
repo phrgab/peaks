@@ -16,10 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Inner potential sign in kz conversion: `V0` is now the usual positive sign; if you passed a negative `V0` to compensate before, now flip its sign ([PR#96](https://github.com/phrgab/peaks/pull/96))
 - `fit_gold` now takes the sample temperature from the metadata (10 K with a warning if missing) instead of always assuming 10 K ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - Clear error for an unknown `EF_correction_type` in `fit_gold` ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- Interpolation at grid edges (e.g. in `k_convert`): no extrapolation, and spurious negative values, just below the first coordinate; points exactly on the first or last coordinate are no longer NaN ([PR#98](https://github.com/phrgab/peaks/pull/98))
+- NaN on the analyser axis in the angle transformations for analysers with deflectors ([PR#98](https://github.com/phrgab/peaks/pull/98))
+- `sym_nfold` returned `inf` or wrongly scaled data when no part of the output grid was left uncovered (e.g. symmetrising a single quadrant) ([PR#104](https://github.com/phrgab/peaks/pull/104))
 
 ### Changed
 
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- `k_convert` no longer sets negative values to zero, and leaves regions outside the measured range as NaN ([PR#98](https://github.com/phrgab/peaks/pull/98))
+- `sym_nfold` blends the rotated copies towards the edges of their measured range (new `feather` argument, default 0.1; 0 restores the hard edges), removing intensity steps where the number of overlapping copies changes ([PR#104](https://github.com/phrgab/peaks/pull/104))
 
 ### Removed
 
