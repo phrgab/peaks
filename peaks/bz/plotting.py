@@ -1,29 +1,21 @@
-try:
-    import ase
-except ImportError as e:
-    raise ImportError(
-        "The 'ase' package is required to use this module. Please install peaks "
-        "with the optional structure flag as `pip install 'peaks-arpes[structure]'`, "
-        "or install ase directly with `pip install ase`."
-    ) from e
+import re
 
-try:
-    import trimesh
-except ImportError as e:
-    raise ImportError(
-        "The 'trimesh' package is required to use this module. Please install peaks "
-        "with the optional structure flag as `pip install 'peaks-arpes[structure]'`, "
-        "or install trimesh directly with `pip install trimesh`."
-    ) from e
-
-import ase.dft.bz
 import matplotlib.pyplot as plt
 import numpy as np
-from ase.dft.bz import bz_vertices
 from scipy.spatial import ConvexHull
 from scipy.spatial.transform import Rotation
 
-from peaks.bz.utils import _get_atoms_cell_lattice
+from peaks.bz.utils import _get_atoms_cell_lattice, _surface_lattice
+
+# Optional: ase is checked when a function needs it (in _get_atoms_cell_lattice)
+try:
+    from ase.dft.bz import bz_vertices
+except ImportError:
+    bz_vertices = None
+try:
+    import trimesh
+except ImportError:
+    trimesh = None
 
 
 class LinearScalingTransform:
@@ -127,13 +119,7 @@ def plot_bz(
     atoms, cell, lattice = _get_atoms_cell_lattice(structure_or_lattice)
 
     if surface is not None:
-        if not isinstance(surface, (tuple, list, np.ndarray)) and len(surface) != 3:
-            raise ValueError(
-                "Invalid input for surface orientation. Must be a tuple, \
-list, or np.ndarray of length 3."
-            )
-        surface_atoms = ase.build.surface(atoms, surface, 1)
-        lattice = surface_atoms.cell.get_bravais_lattice()
+        lattice = _surface_lattice(atoms, surface)
 
     # Determine the rotation and scaling transformations
     # Rotation
@@ -207,6 +193,12 @@ def plot_bz_section(
     if plane_normal is None:
         plane_normal = [0, 0, 1]
 
+    if trimesh is None:
+        raise ImportError(
+            "The 'trimesh' package is required for this function. Please install peaks "
+            "with the optional structure flag as `pip install 'peaks-arpes[structure]'`, "
+            "or install trimesh directly with `pip install trimesh`."
+        )
     atoms, cell, lattice = _get_atoms_cell_lattice(structure_or_lattice)
     reciprocal_cell = atoms.cell.reciprocal() * 2 * np.pi  # in inv. Angstrom
 
@@ -263,3 +255,239 @@ def plot_bz_section(
 
     if show:
         plt.show()
+
+
+_SYM_POINT_STYLE = {
+    "marker": {"marker": "o", "markersize": 3, "linestyle": "none", "color": "k"},
+    "line": {"linestyle": "-", "linewidth": 0.6, "color": "darkgrey"},
+    "text": {"color": "k"},
+}
+SYM_POINT_GID = "peaks-sym-point:"  # + label name: tags each mark, to find it later
+
+
+def sym_point_label(name, bar=False):
+    """Label of a high-symmetry point in mathtext, e.g. ``"K'"`` → K'.
+
+    ``"G"`` (as ase calls Γ), ``"Gamma"`` or ``"Γ"`` give Γ; other letters are set
+    upright, trailing digits as a subscript (``"Y1"``) and primes after the bar.
+    Labels already containing ``$`` are returned unchanged.
+
+    Parameters
+    ----------
+    name : str
+        Name of the point.
+    bar : bool, optional
+        Put a bar over the label, as for surface Brillouin zones. Defaults to False.
+
+    Returns
+    -------
+    str
+    """
+    m = re.fullmatch(r"(Gamma|Γ|[A-Za-z]+?)(\d*)('*)", name)
+    if "$" in name or not m:
+        return name
+    letters, sub, primes = m.groups()
+    core = r"\Gamma" if letters in ("G", "Gamma", "Γ") else rf"\mathrm{{{letters}}}"
+    if bar:
+        core = rf"\overline{{{core}}}"
+    return f"${core}{f'_{{{sub}}}' if sub else ''}{primes}$"
+
+
+def mark_sym_points(
+    points,
+    ax=None,
+    bar=False,
+    axis="x",
+    label_pos="above",
+    shift=None,
+    style=None,
+):
+    """Mark high-symmetry points: dots on a map, or lines on a dispersion.
+
+    Points given as ``(kx, ky)`` are marked with a dot and a label beside it (e.g. on
+    a Fermi surface map); points given as a single k are marked with a line across the
+    plot and a label (e.g. on a dispersion). The positions are manually supplied, for
+    example from :func:`peaks.bz.utils.sym_points`, whose table can also be passed
+    directly. Each mark is tagged (``gid``) as ``"peaks-sym-point:<name>"``.
+
+    Parameters
+    ----------
+    points : dict or pandas.DataFrame
+        ``{name: (kx, ky)}`` or ``{name: k}`` in the units of the plot, e.g.
+        ``{"G": 0, "K": 1.48, "K'": -1.48}``, or the table of
+        :func:`~peaks.bz.utils.sym_points` (its ``k_x`` and ``k_y``). Names are
+        formatted by :func:`sym_point_label`; a name containing ``$`` is used as
+        the label as it is, for custom formatting, e.g.
+        ``{r"$\\overline{\\mathrm{K}}_\\mathrm{A}$": (1.2, 0)}`` (``bar`` does not apply
+        to it).
+    ax : matplotlib.axes.Axes, optional
+        Axes to draw on. Defaults to the current axes.
+    bar : bool, optional
+        Put a bar over the labels, as for surface Brillouin zones. Defaults to False.
+    axis : {"x", "y"}, optional
+        For single k values: the axis along which k runs. Defaults to "x".
+    label_pos : {"above", "inside", "below"}, optional
+        For single k values: where the labels go. ``"above"`` (default) is just
+        outside the top of the axes, ``"inside"`` just inside the top, beside the
+        line, and ``"below"`` just outside the bottom (where the tick labels usually
+        are: hide those with e.g. ``ax.tick_params(labelbottom=False)``). With
+        ``axis="y"``, "above" and "below" are right and left of the axes.
+    shift : dict, optional
+        Fine-tune label positions: ``{name: (dx, dy)}`` in points (1/72 inch), added
+        to the default position, e.g. ``{"K'": (-3, 0)}``.
+    style : dict, optional
+        Style updates: any of ``"marker"`` (dots), ``"line"`` (lines) and ``"text"``
+        (labels), each a dict of matplotlib keyword arguments. They override the
+        built-in style and the default in ``pks.opts.bz.sym_points``.
+
+    Returns
+    -------
+    list
+        The matplotlib artists drawn.
+
+    Examples
+    --------
+    Example usage is as follows::
+
+        from peaks.bz.plotting import mark_sym_points
+        from peaks.bz.utils import sym_points
+
+        pts = sym_points(atoms, surface=(0, 0, 1))
+        kK = pts.loc["K", "|k|"]
+
+        # On a Fermi surface map
+        FS.plot()
+        mark_sym_points(pts)
+
+        # On a dispersion along Γ-K
+        disp.plot()
+        mark_sym_points({"G": 0, "K": kK, "K'": -kK})
+    """
+    from peaks.core.options import opts
+
+    if axis not in ("x", "y"):
+        raise ValueError(f"axis must be 'x' or 'y', not {axis!r}.")
+    if label_pos not in ("above", "inside", "below"):
+        raise ValueError(
+            f"label_pos must be 'above', 'inside' or 'below', not {label_pos!r}."
+        )
+    ax = ax or plt.gca()
+    if hasattr(points, "iterrows"):  # a table from sym_points
+        points = {name: (row["k_x"], row["k_y"]) for name, row in points.iterrows()}
+    shift = shift or {}
+    if set(shift) - set(points):
+        raise ValueError(
+            f"shift has names that are not in points: {set(shift) - set(points)}."
+        )
+    st = {part: dict(kwargs) for part, kwargs in _SYM_POINT_STYLE.items()}
+    for updates in (opts.bz.sym_points, style):
+        for part, kwargs in (updates or {}).items():
+            if part not in st:
+                raise ValueError(f"Unknown style part {part!r}: use {tuple(st)}.")
+            st[part].update(kwargs)
+
+    artists = []
+    for name, k in points.items():
+        k = np.asarray(k, dtype=float)
+        if k.shape not in ((), (2,)):
+            raise ValueError(f"Point {name!r}: give a k value or (kx, ky), not {k}.")
+        label, gid = sym_point_label(name, bar), SYM_POINT_GID + name
+        d = np.asarray(shift.get(name, (0, 0)), dtype=float)
+        if k.ndim == 0:
+            artists += _mark_line(ax, float(k), label, gid, axis, label_pos, d, st)
+        else:
+            artists += _mark_dot(ax, k, label, gid, d, st)
+    return artists
+
+
+# Label placement for lines, by axis k runs along and label_pos: position across the
+# axes (0 or 1), offset in points, and alignment
+_LABEL_POS = {
+    ("x", "above"): (1, (0, 2), "center", "bottom"),
+    ("x", "inside"): (1, (2, -2), "left", "top"),
+    ("x", "below"): (0, (0, -2), "center", "top"),
+    ("y", "above"): (1, (2, 0), "left", "center"),
+    ("y", "inside"): (1, (-2, 2), "right", "bottom"),
+    ("y", "below"): (0, (-2, 0), "right", "center"),
+}
+
+
+def _mark_line(ax, k, label, gid, axis, label_pos, shift, st):
+    """A line across the axes at k, labelled at one end."""
+    at, offset, ha, va = _LABEL_POS[axis, label_pos]
+    if axis == "x":
+        line = ax.axvline(k, gid=gid, **st["line"])
+        xy, xycoords = (k, at), ax.get_xaxis_transform()
+    else:
+        line = ax.axhline(k, gid=gid, **st["line"])
+        xy, xycoords = (at, k), ax.get_yaxis_transform()
+    text = ax.annotate(
+        label, xy, xycoords=xycoords, xytext=np.add(offset, shift),
+        textcoords="offset points", ha=ha, va=va, annotation_clip=False,
+        gid=gid, **st["text"],
+    )  # fmt: skip
+    return [line, text]
+
+
+def _mark_dot(ax, k, label, gid, shift, st):
+    """A dot at (kx, ky), labelled on the side away from the origin."""
+    (dot,) = ax.plot(*k, gid=gid, **st["marker"])
+    norm = np.hypot(*k)
+    dx, dy = k / norm if norm else (0.7, 0.7)  # Γ: above right
+    text = ax.annotate(
+        label, k, xytext=np.add((4 * dx, 4 * dy), shift), textcoords="offset points",
+        ha="left" if dx > 0.3 else "right" if dx < -0.3 else "center",
+        va="bottom" if dy > 0.3 else "top" if dy < -0.3 else "center",
+        gid=gid, **st["text"],
+    )  # fmt: skip
+    return [dot, text]
+
+
+def clip_to_bz(bz, artists=None, ax=None):
+    """Show images only inside a Brillouin zone (or any polygon), with limits fitted to it.
+
+    Parameters
+    ----------
+    bz : array (N, 2) or list of them
+        Corners in the units of the plot, e.g. from :func:`peaks.bz.utils.bz_corners`.
+    artists : list, optional
+        What to clip. Defaults to every image (``pcolormesh``, ``imshow``) in ``ax``.
+    ax : matplotlib.axes.Axes, optional
+        Axes to clip. Defaults to the current axes.
+
+    Returns
+    -------
+    matplotlib.path.Path
+        The clip path, in data coordinates.
+
+    Examples
+    --------
+    Example usage is as follows::
+
+        from peaks.bz.plotting import clip_to_bz
+        from peaks.bz.utils import bz_corners
+
+        FS.plot()
+        clip_to_bz(bz_corners(atoms))
+    """
+    from matplotlib.collections import QuadMesh
+    from matplotlib.image import AxesImage
+    from matplotlib.path import Path
+
+    ax = ax or plt.gca()
+    polys = bz if np.ndim(bz[0]) == 2 else [bz]
+    path = Path.make_compound_path(
+        *[Path(np.r_[np.asarray(p), np.asarray(p)[:1]], closed=True) for p in polys]
+    )
+    if artists is None:
+        artists = [a for a in ax.get_children() if isinstance(a, (QuadMesh, AxesImage))]
+    for artist in artists:
+        artist.set_clip_path(path, ax.transData)
+    # Limits from the zone (and any lines, e.g. marks), not the hidden rest of the data
+    ax.set_autoscale_on(True)  # xarray's .plot() fixes the limits to the data
+    ax.ignore_existing_data_limits = True
+    for line in ax.lines:
+        ax.update_datalim(line.get_xydata())
+    ax.update_datalim(path.vertices)
+    ax.autoscale_view()
+    return path

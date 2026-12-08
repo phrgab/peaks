@@ -1,7 +1,9 @@
 """Static in-line plotting functions."""
 
+import functools
 import os
 import textwrap
+import warnings
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -12,8 +14,11 @@ from cycler import cycler
 from IPython.display import display
 from matplotlib import cm, colors
 from matplotlib.figure import Figure
+from matplotlib.path import Path
+from matplotlib.ticker import MaxNLocator
 from numpy.fft import fft
 
+from peaks.core.display import _projection
 from peaks.core.utils.misc import _in_marimo, analysis_warning
 
 
@@ -397,9 +402,32 @@ def plot_DCs(
     plt.tight_layout()
 
 
+def _colour_limits(arrays, vmin, vmax):
+    """Colour limits: values, percentiles of the data given as e.g. "99.5%", or by
+    default the 0.5 and 99.5 percentiles."""
+    values = np.concatenate([np.ravel(a) for a in arrays])
+    return _limit(values, vmin, "0.5%"), _limit(values, vmax, "99.5%")
+
+
+def _limit(values, lim, default):
+    lim = default if lim is None else lim
+    if not isinstance(lim, str):
+        return lim
+    if not lim.endswith("%"):
+        raise ValueError(
+            f"Colour limit {lim!r}: give a value or a percentile, e.g. '99.5%'"
+        )
+    return float(np.nanpercentile(values, float(lim[:-1])))
+
+
+def _new_axes(ax, figsize):
+    if ax is not None:
+        return ax, False
+    return plt.subplots(figsize=figsize)[1], True
+
+
 def plot_3d_stack(
     da,
-    downsample=2,
     stack_dim="eV",
     vmax=None,
     cmap="Purples",
@@ -407,129 +435,812 @@ def plot_3d_stack(
     aspect=None,
     elev=10.0,
     azim=-60.0,
+    vmin=None,
+    ax=None,
+    height=0.75,
+    outline=True,
+    bz=None,
+    bz_clip=False,
+    bz_on="all",
+    points=None,
+    label_at=None,
+    bar=False,
     **kwargs,
 ):
-    """Plot a stack of surface plots from a data cube.
+    """Plot the slices of a data cube stacked along a vertical axis.
+
+    Each slice is drawn as a rasterised image in an orthographic projection on an
+    ordinary 2D axes, lowest first, so the slices occlude each other correctly and
+    the momentum (or angle) axes share one scale.
 
     Parameters
     ----------
     da : xarray.DataArray
-        The data to plot.
-    downsample : int, optional
-        The downsample factor for the plot. Defaults to 2.
+        3D data: the stack dimension plus two other dimensions (e.g. a stack of
+        constant-energy maps with dimensions ``(eV, ky, kx)``). Every value of
+        ``stack_dim`` is drawn: select the slices before plotting.
     stack_dim : str, optional
         The dimension to stack the data along. Defaults to 'eV'.
-    vmax : float, optional
-        The maximum value for the color scale. Defaults to None (i.e. the maximum value
-        of the data).
+    vmax, vmin : float or str, optional
+        Limits of the shared colour scale, as values or percentiles of the data,
+        e.g. ``vmax="99%"``. Default to the 99.5 and 0.5 percentiles.
     cmap : str, optional
         The colormap to use. Defaults to 'Purples'.
     figsize : tuple, optional
-        The size of the figure. Defaults to (8, 12).
+        The size of the figure, if ``ax`` is not given. Defaults to (8, 12).
     aspect : tuple, optional
-        The aspect ratio for the plot (x, y, z), in units of the data, e.g. (1,1,200)
-        Defaults to None.
+        Length per unit of data along (x, y, stack_dim). Overrides ``height``.
+
+        .. deprecated:: 0.6.1
+            Will be removed in a future release; use ``height`` instead.
     elev : float, optional
-        The elevation angle for the 3D plot. Defaults to 10.0.
+        Elevation of the view above the slices, in degrees. Defaults to 10.0.
     azim : float, optional
-        The azimuthal angle for the 3D plot. Defaults to -60.0.
+        Azimuth of the view, in degrees, as in matplotlib's ``view_init``.
+        Defaults to -60.0.
+    ax : matplotlib.axes.Axes, optional
+        2D axes to draw into. If not given, a new figure with a colour bar is made.
+    height : float, optional
+        Height of the stack, from the lowest to the highest slice, as a fraction of
+        the larger of the two in-plane ranges. Defaults to 0.75.
+    outline : bool, optional
+        Draw each slice's frame. Defaults to True.
+    bz : array (N, 2) or list of arrays, optional
+        Polygon(s), e.g. a Brillouin zone from :func:`peaks.bz.utils.bz_corners`, in
+        the units of x and y, drawn on the slices given by ``bz_on``.
+    bz_clip : bool, optional
+        Show the data only inside ``bz`` (inside any of them, if several), on every
+        slice.
+    bz_on : {"all", "top"}, optional
+        Draw ``bz`` on every slice (``"all"``, default) or only on the top one, the
+        slice in front (the lowest energy if seen from below, ``elev < 0``).
+    points : dict or pandas.DataFrame, optional
+        Points marked and labelled on the top slice, e.g. ``{"G": (0, 0)}``, as in
+        :func:`peaks.bz.plotting.mark_sym_points`: ``{name: (x, y)}``, or the table
+        of :func:`peaks.bz.utils.sym_points`. Names are formatted by
+        :func:`peaks.bz.plotting.sym_point_label` (``"G"`` → Γ, ``"K'"`` → K′); a
+        name containing ``$`` is used as the label as it is.
+    label_at : dict, optional
+        ``{name: (dx, dy)}`` offsets of point labels from their points, in mm,
+        right and up, e.g. to move a label off the data; the text is aligned away
+        from the point. Default (0.8, 0.8).
+    bar : bool, optional
+        Put a bar over the labels, as for surface Brillouin zones. Defaults to False.
     **kwargs : optional
-        Additional standard matplotlib calls arguments to pass to the plot.
-        Must be suitable for passing in ax.set(**kwargs) format.
+        Passed to ``ax.set``, e.g. ``title``.
+
+    Returns
+    -------
+    list of matplotlib.collections.QuadMesh
+        One per slice, sharing a colour scale (e.g. for ``plt.colorbar``).
 
     Notes
     -----
-    `xlim` and `ylim` don't clip the range for this type of plot. Pass data over the
-    range you want to plot. Similarly, apply any normalisation to the data before
-    passing it to this function.
+    The x and y axes of each slice are the last and the first non-stack dimension
+    of ``da``. The view is orthographic: parallel lines stay parallel and sizes do
+    not depend on depth.
     """
-    # Parse the dimensions
+    if "downsample" in kwargs:
+        raise TypeError(
+            "plot_3d_stack no longer takes downsample: slices are drawn at full "
+            "resolution. Bin the data first if needed, e.g. da.bin_data(kx=2, ky=2)."
+        )
     if stack_dim not in da.dims:
         raise ValueError(
             f"stack_dim '{stack_dim}' is not a dimension of the data array."
         )
-    non_stack_dims = [d for d in da.dims if d != stack_dim]
-
-    # Normalise the data
-    if not vmax:  # no max colour limit specified
-        vmax = da.max().pint.dequantify().data
-    C = (da / vmax).copy().pint.dequantify()
-    C = np.clip(C, 0, 1)
-
-    # Set up the plot
-    plt.interactive(True)
-    fig = plt.figure(figsize=figsize)
-    ax = fig.add_subplot(111, projection="3d")
-    cmap_sel = plt.get_cmap(cmap)
-
-    # Define the grid
-    X = da[non_stack_dims[1]].data
-    Y = da[non_stack_dims[0]].data
-    XX, YY = np.meshgrid(X, Y)
-    Z = np.zeros_like(XX)
-
-    # Set the aspect ratio
-    if aspect:
-        stack_dim_range = np.ptp(da[stack_dim].data)
-        ax.set_box_aspect(
-            (np.ptp(X) * aspect[0], np.ptp(Y) * aspect[1], stack_dim_range * aspect[2])
+    ydim, xdim = [d for d in da.dims if d != stack_dim]
+    da = _projection.prepare(da, (xdim, ydim, stack_dim))
+    E = da[stack_dim].values
+    e_x, e_y = _projection.edges(da[xdim].values), _projection.edges(da[ydim].values)
+    lims = [(e_x[0], e_x[-1]), (e_y[0], e_y[-1]), (E[0], E[-1])]
+    span = max(np.ptp(e_x), np.ptp(e_y))
+    if aspect is not None:
+        height = aspect[2] / aspect[0] * np.ptp(E) / span
+        # FutureWarning, as DeprecationWarning is hidden when called via the accessor
+        warnings.warn(
+            "aspect is deprecated and will be removed in a future release; use "
+            f"height={height:.3g} for the same plot.",
+            FutureWarning,
+            stacklevel=2,
         )
+    zscale = height * span / np.ptp(E) if np.ptp(E) else 1.0
+    P, eye = _projection.view(azim, elev)
+    Q = P * [1, 1, zscale]
 
-    # Make the plot surfaces (downsample 2x2)
-    for i in da["eV"].data:
-        ax.plot_surface(
-            XX,
-            YY,
-            Z + i,
-            rstride=downsample,
-            cstride=downsample,
-            facecolors=cmap_sel(C.sel(eV=i).data),
-            shade=False,
-        )
+    polys = _polygons(bz)
+    if bz_clip and not polys:
+        raise ValueError("bz_clip=True needs bz, the zone outline(s).")
+    if bz_on not in ("all", "top"):
+        raise ValueError(f"bz_on must be 'all' or 'top', not {bz_on!r}.")
+    ax, new = _new_axes(ax, figsize)
+    vmin, vmax = _colour_limits([da.values], vmin, vmax)
+    lw = plt.rcParams["axes.linewidth"]
+    meshes = []
+    # horizontal slices seen from above: lowest first (reversed when seen from below)
+    for n, i in enumerate(range(len(E)) if eye[2] >= 0 else range(len(E))[::-1]):
+        z = 1 + 0.001 * n
+        mesh, tr = _projection.face(
+            ax, Q, 2, E[i], e_x, e_y, da.values[:, :, i], z,
+            cmap=cmap, vmin=vmin, vmax=vmax,
+        )  # fmt: skip
+        meshes.append(mesh)
+        if bz_clip:
+            mesh.set_clip_path(Path.make_compound_path(*map(_ring_path, polys)), tr)
+        if outline:
+            ax.plot(
+                e_x[[0, -1, -1, 0, 0]], e_y[[0, 0, -1, -1, 0]],
+                color="k", lw=lw, transform=tr, zorder=z + 0.0005,
+            )  # fmt: skip
+        if bz_on == "all" or n == len(E) - 1:  # the last drawn is in front
+            clip = _ring_path(_rectangle(e_x, e_y))
+            _draw_zone(ax, tr, z, polys, clip, lw)
 
-    # Colour scale
-    m = cm.ScalarMappable(cmap=cmap)
-    m.set_array(np.linspace(0, vmax, 100))
-    cbar = plt.colorbar(m, ax=ax, shrink=0.2, aspect=8, pad=0.15, location="right")
-    cbar.ax.yaxis.set_ticks_position("right")
-    cbar.ax.yaxis.set_label_position("right")
+    def on_slice(x, y):
+        return e_x[0] <= x <= e_x[-1] and e_y[0] <= y <= e_y[-1]
 
-    # Some plot display settings
-    # Label the axes
-    ax.set_xlabel(non_stack_dims[1])
-    ax.set_ylabel(non_stack_dims[0])
-    ax.set_zlabel(stack_dim)
-
-    # Set overall view (no grids etc.)
-    ax.grid(False)
-    ax.xaxis.pane.set_edgecolor("black")
-    ax.yaxis.pane.set_edgecolor("black")
-    ax.xaxis.pane.fill = False
-    ax.yaxis.pane.fill = False
-    ax.zaxis.pane.fill = False
-
-    # Sort out axis label locations
-    [t.set_va("center") for t in ax.get_yticklabels()]
-    [t.set_ha("left") for t in ax.get_yticklabels()]
-    [t.set_va("center") for t in ax.get_xticklabels()]
-    [t.set_ha("right") for t in ax.get_xticklabels()]
-    [t.set_va("center") for t in ax.get_zticklabels()]
-    [t.set_ha("left") for t in ax.get_zticklabels()]
-    ax.xaxis.set_rotate_label(False)
-    ax.yaxis.set_rotate_label(False)
-    ax.zaxis.set_rotate_label(False)
-    ax.zaxis.labelpad = 20
-
-    # Set z-axis ticks to match the slices
-    ax.zaxis.set_major_locator(plt.FixedLocator(np.round(C["eV"].data, 3)))
-
-    # Set default elevation view
-    ax.view_init(elev=elev, azim=azim)
-
+    _draw_points(ax, tr, z, points, label_at, on_slice, bar)
+    _projection.finish_axes(ax, Q, lims, "box" if new else "datalim")
+    labels = [_projection.axis_label(da, d) for d in (xdim, ydim)]
+    _projection.momentum_axes(ax, Q, eye, lims, labels, lw, dims=(xdim, ydim))
+    _projection.energy_axis(
+        ax, Q, lims, E, _projection.axis_label(da, stack_dim), lw, dim=stack_dim
+    )
     ax.set(**kwargs)
+    if new:
+        plt.colorbar(meshes[0], ax=ax, shrink=0.3, aspect=10)
+    _projection.fit_inside(ax)
+    return meshes
 
-    # Show the plot
-    plt.show()
+
+def plot_cube(
+    da,
+    notch=None,
+    height=0.75,
+    elev=30.0,
+    azim=-60.0,
+    cmap="binary",
+    vmin=None,
+    vmax=None,
+    bz=None,
+    points=None,
+    ax=None,
+    figsize=(6, 6),
+    label_at=None,
+    bz_clip=False,
+    bar=False,
+):
+    """Plot a 3D data cube as a box, with the data on its visible faces.
+
+    The top face is the constant-energy map at the highest energy and the side
+    faces are cuts at the box boundaries. An optional cut-out (``notch``) removes
+    a block of the box, exposing the data on its floor and walls. The view is an
+    orthographic projection on an ordinary 2D axes, with exact occlusion.
+
+    Parameters
+    ----------
+    da : xarray.DataArray
+        3D data with an ``eV`` dimension and two others (e.g. ``kx`` and ``ky``, or
+        angles), drawn as x (the last) and y (the first) of the box.
+    notch : dict, optional
+        The block to remove, as ``{dim: (lo, hi)}`` for any of the three dimensions,
+        with None for the edge of the data; omitted dimensions span the whole
+        range. E.g. ``{"kx": (0, None), "ky": (None, 0), "eV": (-0.3, None)}``
+        cuts out the corner kx > 0, ky < 0 down to -0.3 eV. Limits are rounded to
+        the nearest pixel edge.
+
+        Alternatively, ``{"polygon": [(x, y), ...], "eV": (lo, hi)}`` removes a
+        prism over a convex polygon in the x-y plane (in data units; it may extend
+        beyond the data), e.g. ``{"polygon": [(0, 0), (9, 0), (9, 9)]}`` cuts a
+        wedge from (0, 0) to the corner at large x and y, exposing cuts along x and
+        along the diagonal. Walls not along x or y show the data interpolated
+        linearly onto the wall.
+
+        For a wedge, ``{"wedge": (a0, a1), "apex": (x, y), "eV": (lo, hi)}`` is a
+        shorthand: the wedge from ``apex`` (default (0, 0)) between the directions
+        at angles ``a0`` and ``a1``, in degrees anticlockwise from +x, going
+        anticlockwise from ``a0`` to ``a1`` (at most 180 degrees), out to the edge
+        of the data. E.g. ``{"wedge": (0, 45)}`` is the wedge above, and
+        ``{"wedge": (30, 90)}`` the one between 30 and 90 degrees. Its walls face
+        into it, so both are seen when ``azim`` lies between ``a0`` and ``a1``.
+    height : float, optional
+        Height of the energy range as a fraction of the larger of the two other
+        ranges (energy has no common length scale with momentum). Default 0.75.
+    elev, azim : float, optional
+        View angles in degrees, as in matplotlib's ``view_init``: elevation above
+        the horizontal and azimuth from +x towards +y. Defaults 30 and -60 (the
+        corner at large x and small y faces the viewer).
+    cmap : str, optional
+        Colour map. Defaults to 'binary'.
+    vmin, vmax : float or str, optional
+        Limits of the colour scale shared by all faces, as values or percentiles
+        of the data on the drawn faces, e.g. ``vmax="99%"``. Default to the 0.5 and
+        99.5 percentiles.
+    bz : array (N, 2) or list of arrays, optional
+        Polygon(s), e.g. a Brillouin zone from :func:`peaks.bz.utils.bz_corners`, in
+        the units of x and y, drawn on the upward faces (the top and the notch
+        floor), with a vertical line where a polygon crosses a side face or a wall
+        of the notch.
+    bz_clip : bool, optional
+        Cut the box to the prism over ``bz`` (one convex polygon), so that its
+        walls show the data on the zone boundary (interpolated linearly onto them).
+        A notch is cut from the clipped solid. Defaults to False.
+    points : dict or pandas.DataFrame, optional
+        Points marked and labelled on the upward face below them, e.g.
+        ``{"G": (0, 0)}``, as in
+        :func:`peaks.bz.plotting.mark_sym_points`: ``{name: (x, y)}``, or the table
+        of :func:`peaks.bz.utils.sym_points`. Names are formatted by
+        :func:`peaks.bz.plotting.sym_point_label` (``"G"`` → Γ, ``"K'"`` → K′); a
+        name containing ``$`` is used as the label as it is.
+    ax : matplotlib.axes.Axes, optional
+        2D axes to draw into. If not given, a new figure with a colour bar is made.
+    figsize : tuple, optional
+        The size of the figure, if ``ax`` is not given. Defaults to (6, 6).
+    label_at : dict, optional
+        ``{name: (dx, dy)}`` offsets of point labels from their points, in mm,
+        right and up; the text is aligned away from the point. Default (0.8, 0.8).
+    bar : bool, optional
+        Put a bar over the labels, as for surface Brillouin zones. Defaults to False.
+
+    Returns
+    -------
+    list of matplotlib.collections.QuadMesh
+        The face images, sharing a colour scale (e.g. for ``plt.colorbar``).
+
+    Notes
+    -----
+    The box is split into blocks at the notch limits; blocks are drawn from the
+    back to the front of the view, each with its faces towards the viewer, so the
+    occlusion is exact for any view direction. Faces show the data in the outer
+    pixel layer of the box. A polygon notch is a convex prism inside the convex
+    box: its visible walls and floor cannot hide each other, and the visible outer
+    faces (with the notch cut out of them) cannot be hidden, so drawing the inner
+    surfaces first is exact.
+    """
+    if "eV" not in da.dims or da.ndim != 3:
+        raise ValueError("plot_cube needs 3D data with an 'eV' dimension.")
+    ydim, xdim = [d for d in da.dims if d != "eV"]
+    dims = (xdim, ydim, "eV")
+    da = _projection.prepare(da, dims)
+    V = da.values
+    e = [_projection.edges(da[d].values) for d in dims]
+    lims = [(ei[0], ei[-1]) for ei in e]
+    P, eye = _projection.view(azim, elev)
+    span = max(np.ptp(lims[0]), np.ptp(lims[1]))
+    Q = P * [1, 1, height * span / np.ptp(lims[2])]
+    notch = dict(notch or {})
+    if "wedge" in notch:
+        notch = _wedge_polygon(notch, lims)
+    polys = _polygons(bz)
+    outer = None
+    if bz_clip:
+        if len(polys) != 1:
+            raise ValueError("bz_clip=True needs one zone outline as bz.")
+        zone = _convex_ring(polys[0], "The zone given as bz")
+        outer = _tidy_ring(_clip_convex(zone, _rectangle(e[0], e[1])), 1e-9 * span)
+        if len(outer) < 3 or _area(outer) <= (1e-9 * span) ** 2:
+            raise ValueError("The zone given as bz does not overlap the data.")
+        if notch and "polygon" not in notch:
+            notch = _box_as_polygon(notch, dims, lims)
+        polys = []  # the zone is the outline of the solid
+    if "polygon" in notch or outer is not None:
+        faces = _prism_faces(da, dims, e, eye, outer, notch or None)
+    else:
+        faces = _box_notch_faces(V, dims, e, notch, eye)
+
+    ax, new = _new_axes(ax, figsize)
+    vmin, vmax = _colour_limits([f["A"] for f in faces], vmin, vmax)
+    lw = plt.rcParams["axes.linewidth"]
+    meshes = []
+    for n, f in enumerate(faces):
+        z = 1 + 0.001 * n
+        tr = _projection.plane_transform(Q, f["o"], f["du"], f["dv"]) + ax.transData
+        mesh = ax.pcolormesh(
+            f["eu"], f["ev"], np.asarray(f["A"]).T, shading="flat", transform=tr,
+            rasterized=True, zorder=z, cmap=cmap, vmin=vmin, vmax=vmax,
+        )  # fmt: skip
+        meshes.append(mesh)
+        clip = f.get("clip") or _ring_path(_rectangle(f["eu"], f["ev"]))
+        if f.get("clip"):
+            mesh.set_clip_path(clip, tr)
+        for us, vs in f["outline"]:
+            ax.plot(us, vs, color="k", lw=lw, transform=tr, zorder=z + 0.0005)
+        if f["kind"] == "up":  # zone outlines and points
+            _draw_zone(ax, tr, z, polys, clip, lw)
+            _draw_points(ax, tr, z, points, label_at, f["inside"], bar)
+        elif f["kind"] == "side":  # vertical face: where the zone outlines cross it
+            for p in polys:
+                for t in _crossings(p, f["o"][:2], f["du"][:2]):
+                    if f["eu"][0] <= t <= f["eu"][-1]:
+                        (line,) = ax.plot(
+                            [t, t], f["ev"][[0, -1]], color="k", lw=0.8 * lw,
+                            transform=tr, zorder=z + 0.0004,
+                        )  # fmt: skip
+                        line.set_clip_path(clip, tr)
+
+    _projection.finish_axes(ax, Q, lims, "box" if new else "datalim")
+    labels = [_projection.axis_label(da, d) for d in dims]
+    _projection.momentum_axes(ax, Q, eye, lims, labels, lw, dims=dims)
+    ticks = MaxNLocator(5).tick_values(*lims[2])
+    ticks = ticks[(ticks >= lims[2][0]) & (ticks <= lims[2][1])]
+    _projection.energy_axis(ax, Q, lims, ticks, labels[2], lw, dim="eV")
+    if new:
+        plt.colorbar(meshes[0], ax=ax, shrink=0.4, aspect=12)
+    _projection.fit_inside(ax)
+    return meshes
+
+
+def _polygons(bz):
+    """A polygon (N, 2) or a list of them, as a list."""
+    return [] if bz is None else (list(bz) if np.ndim(bz[0]) == 2 else [bz])
+
+
+def _draw_zone(ax, tr, z, polys, clip, lw):
+    """Closed polygon outlines on the plane of ``tr``, clipped to ``clip``."""
+    for p in polys:
+        p = np.asarray(p)
+        (line,) = ax.plot(
+            *_closed(p), color="k", lw=0.8 * lw, transform=tr, zorder=z + 0.0004
+        )
+        line.set_clip_path(clip, tr)
+
+
+def _draw_points(ax, tr, z, points, label_at, inside, bar):
+    """Points marked and labelled on the plane of ``tr``, where ``inside(x, y)``."""
+    from peaks.bz.plotting import SYM_POINT_GID, sym_point_label
+
+    if hasattr(points, "iterrows"):  # a table from sym_points
+        points = {name: (row["k_x"], row["k_y"]) for name, row in points.iterrows()}
+    if unknown := set(label_at or {}) - set(points or {}):
+        raise ValueError(f"label_at has names that are not in points: {unknown}.")
+    for name, (x, y) in (points or {}).items():
+        if not inside(x, y):
+            continue
+        gid = SYM_POINT_GID + name
+        ax.plot(x, y, "o", ms=2.5, color="k", transform=tr, zorder=z + 0.0006, gid=gid)
+        dx, dy = (label_at or {}).get(name, (0.8, 0.8))
+        ax.annotate(
+            sym_point_label(name, bar), (x, y), xycoords=tr,
+            xytext=(dx * 72 / 25.4, dy * 72 / 25.4), gid=gid,
+            textcoords="offset points", zorder=z + 0.0006,
+            ha="left" if dx > 0 else "right" if dx < 0 else "center",
+            va="bottom" if dy > 0 else "top" if dy < 0 else "center",
+        )  # fmt: skip
+
+
+def _box_notch_faces(V, dims, e, notch, eye):
+    """Visible faces of the box minus an axis-aligned block, in drawing order."""
+
+    # block boundaries (pixel-edge indices) along each axis, and the notch blocks
+    bounds, cut = [], []
+    if unknown := set(notch) - set(dims):
+        raise ValueError(f"notch dimensions {unknown} are not in the data {dims}.")
+    for d, ei in zip(dims, e, strict=True):
+        lo, hi = notch.get(d, (None, None))
+        i0 = 0 if lo is None else int(np.argmin(abs(ei - lo)))
+        i1 = len(ei) - 1 if hi is None else int(np.argmin(abs(ei - hi)))
+        if notch and i1 <= i0:
+            raise ValueError(f"The notch is empty along '{d}'.")
+        bounds.append(np.unique([0, i0, i1, len(ei) - 1]))
+        cut.append((i0, i1))
+    shape = [len(b) - 1 for b in bounds]
+    solid = np.ones(shape, bool)
+    if notch:
+        for idx in np.ndindex(*shape):
+            solid[idx] = not all(
+                c0 <= b[i] and b[i + 1] <= c1
+                for b, i, (c0, c1) in zip(bounds, idx, cut, strict=True)
+            )
+        if not solid.any():
+            raise ValueError("The notch removes the whole cube.")
+
+    def is_solid(idx):
+        return all(0 <= i < n for i, n in zip(idx, shape, strict=True)) and solid[idx]
+
+    # Blocks of a grid never interpenetrate, and of two blocks in different slabs
+    # along an axis, the far one (as seen from the viewer) cannot hide the near one.
+    # So sorting by slab index, far to near, lexicographically over (x, y, E) is a
+    # valid painter's order. Each block's faces towards the viewer are drawn unless
+    # another block covers them.
+    order = sorted(
+        np.ndindex(*shape),
+        key=lambda idx: [i * np.sign(eye[a]) for a, i in enumerate(idx)],
+    )
+    faces = []
+    unit = np.eye(3, dtype=int)
+    for idx in order:
+        if not solid[idx]:
+            continue
+        for a in range(3):
+            s = int(np.sign(eye[a])) if abs(eye[a]) > 1e-9 else 0
+            if not s or is_solid(tuple(idx + s * unit[a])):
+                continue
+            k = bounds[a][idx[a] + (s > 0)]  # edge index of the face's plane
+            b, c = [i for i in range(3) if i != a]
+            rb = slice(bounds[b][idx[b]], bounds[b][idx[b] + 1])
+            rc = slice(bounds[c][idx[c]], bounds[c][idx[c] + 1])
+            sel = [rb, rc]
+            sel.insert(a, k - 1 if s > 0 else k)  # outer pixel layer of the block
+            # outline only where the surface bends, not across block seams
+            sides = []
+            for q, t in [(b, -1), (b, 1), (c, -1), (c, 1)]:
+                n = idx + t * unit[q]
+                if not (is_solid(tuple(n)) and not is_solid(tuple(n + s * unit[a]))):
+                    sides.append((q, t))
+            faces.append(
+                (
+                    a,
+                    s,
+                    e[a][k],
+                    V[tuple(sel)],
+                    e[b][rb.start : rb.stop + 1],
+                    e[c][rc.start : rc.stop + 1],
+                    sides,
+                )
+            )
+
+    out, unit = [], np.eye(3)
+    for a, s, w, A, e_b, e_c, sides in faces:
+        b, c = [i for i in range(3) if i != a]
+        outline = []
+        for q, t in sides:
+            end = -1 if t > 0 else 0
+            if q == b:
+                outline.append((e_b[[end, end]], e_c[[0, -1]]))
+            else:
+                outline.append((e_b[[0, -1]], e_c[[end, end]]))
+        out.append(
+            {
+                "o": w * unit[a], "du": unit[b], "dv": unit[c], "eu": e_b, "ev": e_c,
+                "A": A, "outline": outline,
+                "kind": "side" if a != 2 else "up" if s > 0 else "down",
+                "inside": lambda x, y, e_b=e_b, e_c=e_c: (
+                    e_b[0] <= x < e_b[-1] and e_c[0] <= y < e_c[-1]
+                ),
+            }
+        )  # fmt: skip
+    return out
+
+
+def _rectangle(eu, ev):
+    return np.array([(eu[0], ev[0]), (eu[-1], ev[0]), (eu[-1], ev[-1]), (eu[0], ev[-1])])
+
+
+def _cross2(a, b):
+    """z component of the cross product of 2D vectors."""
+    return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+
+
+def _area(ring):
+    x, y = np.asarray(ring, float).T
+    return 0.5 * (x @ np.roll(y, -1) - y @ np.roll(x, -1))
+
+
+def _ring_path(*rings):
+    """Closed path of the first ring minus the others (holes, wound oppositely)."""
+    verts, codes = [], []
+    for n, r in enumerate(rings):
+        r = np.asarray(r, float)
+        if (_area(r) > 0) == (n > 0):
+            r = r[::-1]
+        verts += [*r, r[0]]
+        codes += [Path.MOVETO] + [Path.LINETO] * (len(r) - 1) + [Path.CLOSEPOLY]
+    return Path(verts, codes)
+
+
+def _closed(ring):
+    r = np.asarray(ring, float)
+    return r[[*range(len(r)), 0]].T
+
+
+def _minus_hole(outer, hole=None):
+    """A convex ring minus a convex hole inside it, as rings.
+
+    Returns ``[outer, hole]`` (a ring with a hole, for ``_ring_path``) if the hole
+    does not run along the border, else the disjoint pieces left, each a simple
+    ring. Edges of a clip path that lie inside another of its rings show a faint
+    line once antialiased, so the pieces share no edges with the hole.
+    """
+    outer = np.asarray(outer, float)
+    if _area(outer) < 0:
+        outer = outer[::-1]
+    if hole is None:
+        return [outer]
+    m = len(outer)
+    tol = 1e-9 * np.ptp(outer, axis=0).max()
+    h = np.asarray(hole, float)
+    if _area(h) < 0:
+        h = h[::-1]
+    n = len(h)
+    sides = [_on_sides(outer, v, tol) for v in h]
+
+    def perimeter(i):  # anticlockwise position of h[i] on the border, 0 to m
+        k = min(sides[i])
+        a, b = outer[k], outer[(k + 1) % m]
+        return k + np.hypot(*(h[i] - a)) / np.hypot(*(b - a))
+
+    border = [bool(sides[i] & sides[(i + 1) % n]) for i in range(n)]
+    if not any(border):
+        return [outer, h]
+    if all(border):
+        return []
+    first = next(i for i in range(n) if border[i - 1] and not border[i])
+    pieces, i, done = [], first, 0
+    while done < n:  # each chain of inner edges, end to end, bounds one piece
+        if border[i]:
+            i, done = (i + 1) % n, done + 1
+            continue
+        chain = [i]
+        while not border[i] and done < n:
+            i, done = (i + 1) % n, done + 1
+            chain.append(i)
+        # the chain leaves the border at its first vertex and meets it again at its
+        # last: the piece runs from the first anticlockwise round the border to the
+        # last, then back along the chain
+        ta, tb = perimeter(chain[0]), perimeter(chain[-1])
+        tb += m if tb <= ta + tol else 0
+        corners = [outer[c % m] for c in range(2 * m) if ta + tol < c < tb - tol]
+        ring = np.array([h[chain[0]], *corners, *h[chain[:0:-1]]])
+        if abs(_area(ring)) > tol**2:
+            pieces.append(ring)
+    return pieces
+
+
+def _crossings(poly, o, d):
+    """Positions s at which the closed polygon crosses the line o + s d (in x-y)."""
+    a = np.asarray(poly, float)
+    b = np.roll(a, -1, axis=0)
+    ga = d[0] * (a[:, 1] - o[1]) - d[1] * (a[:, 0] - o[0])
+    gb = np.roll(ga, -1)
+    hit = (ga <= 0) != (gb <= 0)
+    pts = a[hit] + (b - a)[hit] * (ga[hit] / (ga[hit] - gb[hit]))[:, None]
+    return (pts - o) @ d
+
+
+def _wedge_polygon(notch, lims):
+    """The polygon notch for ``{"wedge": (a0, a1), "apex": (x, y), "eV": ...}``."""
+    if unknown := set(notch) - {"wedge", "apex", "eV"}:
+        raise ValueError(
+            f"A wedge notch takes only 'wedge', 'apex' and 'eV', not {unknown}."
+        )
+    a0, a1 = notch["wedge"]
+    span = (a1 - a0) % 360
+    if not 0 < span <= 180:
+        raise ValueError(
+            f"The wedge goes anticlockwise from {a0} to {a1} degrees, {span:g} degrees: "
+            "it must be more than 0 and at most 180 (swap the angles?)."
+        )
+    apex = np.asarray(notch.get("apex", (0, 0)), float)
+    corners = np.array(np.meshgrid(lims[0], lims[1])).reshape(2, -1).T
+    reach = np.hypot(*(corners - apex).T).max() + 1.0
+    # apex and three points round the arc: the far edges stay outside the data
+    # (at reach * cos(span / 4) >= reach * cos(45 degrees) from the apex)
+    angles = np.radians(a0 + span * np.array([0, 0.5, 1]))
+    far = (
+        apex
+        + reach / np.cos(np.radians(span / 4)) * np.c_[np.cos(angles), np.sin(angles)]
+    )
+    out = {"polygon": np.vstack([apex, far])}
+    if "eV" in notch:
+        out["eV"] = notch["eV"]
+    return out
+
+
+def _prism_faces(da, dims, e, eye, outer=None, notch=None):
+    """Visible faces of a convex prism of data minus a convex prism, in drawing order.
+
+    The solid is the prism over the convex ring ``outer`` (default: the data
+    rectangle) through the whole energy range, minus the prism over the polygon
+    ``notch["polygon"]`` within ``notch["eV"]`` (no notch if ``notch`` is None).
+    Inner surfaces (floor or ceiling, walls) come first, then the outer faces with
+    the notch cut out of them (see the Notes of plot_cube).
+    """
+    from scipy.interpolate import RegularGridInterpolator
+
+    (x0, x1), (y0, y1), eE = (e[0][0], e[0][-1]), (e[1][0], e[1][-1]), e[2]
+    tol = 1e-9 * max(x1 - x0, y1 - y0)
+    box = _rectangle(e[0], e[1])
+    outer = box if outer is None else outer
+    nE = len(eE) - 1
+    ring, i0, i1 = None, 0, nE
+    if notch is not None:
+        if unknown := set(notch) - {"polygon", "eV"}:
+            raise ValueError(
+                f"A polygon notch takes only 'polygon' and 'eV', not {unknown}."
+            )
+        poly = _convex_ring(notch["polygon"], "The notch polygon")
+        ring = _tidy_ring(_clip_convex(poly, outer), tol)
+        if len(ring) < 3 or _area(ring) <= tol**2:
+            raise ValueError("The notch polygon does not overlap the data.")
+        lo, hi = notch.get("eV", (None, None))
+        i0 = 0 if lo is None else int(np.argmin(abs(eE - lo)))
+        i1 = nE if hi is None else int(np.argmin(abs(eE - hi)))
+        if i1 <= i0:
+            raise ValueError("The notch is empty along 'eV'.")
+        if i0 == 0 and i1 == nE and _area(ring) >= _area(outer) - tol:
+            raise ValueError("The notch removes the whole cube.")
+
+    def strictly_in(r, x, y, edge=tol):  # inside the anticlockwise convex ring r
+        b = np.roll(r, -1, 0)
+        return bool((_cross2(b - r, np.array([x, y]) - r) > edge).all())
+
+    V = da.values
+    xc, yc = da[dims[0]].values, da[dims[1]].values
+    unit = np.eye(3)
+    ex, ey, ez = unit
+    faces = []
+    E_notch = eE[[i0, i1]]
+    step = min(np.diff(xc).min(), np.diff(yc).min())
+
+    def wall(p, q, A_of, ev):  # a vertical wall along p -> q, data sampled on it
+        L = np.hypot(*(q - p))
+        d = (q - p) / L
+        s_edges = np.linspace(0, L, max(2, int(np.ceil(L / step - 1e-6))) + 1)
+        s_mid = (s_edges[1:] + s_edges[:-1]) / 2
+        xy = p + s_mid[:, None] * d
+        xy = np.c_[np.clip(xy[:, 0], xc[0], xc[-1]), np.clip(xy[:, 1], yc[0], yc[-1])]
+        return {"o": np.r_[p, 0.0], "du": np.r_[d, 0.0], "dv": ez, "eu": s_edges,
+                "ev": ev, "A": A_of(xy)}  # fmt: skip
+
+    if ring is not None:
+        inside_notch = functools.partial(strictly_in, ring)
+        # floor (seen from above) or ceiling (seen from below) of the notch
+        for k, layer, kind, ok in [
+            (i0, i0 - 1, "up", i0 > 0 and eye[2] > 0),
+            (i1, i1, "down", i1 < nE and eye[2] < 0),
+        ]:
+            if ok:
+                faces.append(
+                    {
+                        "o": eE[k] * ez, "du": ex, "dv": ey, "eu": e[0], "ev": e[1],
+                        "A": V[:, :, layer], "clip": _ring_path(ring),
+                        "outline": [_closed(ring)], "kind": kind,
+                        "inside": inside_notch,
+                    }
+                )  # fmt: skip
+        # walls: ring edges inside the solid, seen from inside the notch
+        interp = RegularGridInterpolator((xc, yc), V[:, :, i0:i1])
+        for p, q in zip(ring, np.roll(ring, -1, 0), strict=True):
+            if _on_sides(outer, p, tol) & _on_sides(outer, q, tol):
+                continue
+            d = q - p
+            if -d[1] * eye[0] + d[0] * eye[1] <= 0:  # inward normal faces away
+                continue
+            f = wall(p, q, interp, eE[i0 : i1 + 1])
+            f.update(outline=[_closed(_rectangle(f["eu"], E_notch))], kind="side")
+            faces.append(f)
+    # outer faces towards the viewer, with the notch cut out of them
+    if abs(eye[2]) > 1e-9:
+        top = eye[2] > 0
+        reaches = i1 == nE if top else i0 == 0
+        hole = ring if ring is not None and reaches else None
+        pieces = _minus_hole(outer, hole)
+        if pieces:
+
+            def inside(x, y, hole=hole):
+                return strictly_in(outer, x, y, -tol) and not (  # on the outline counts
+                    hole is not None and strictly_in(hole, x, y)
+                )
+
+            faces.append(
+                {
+                    "o": eE[-1 if top else 0] * ez, "du": ex, "dv": ey, "eu": e[0],
+                    "ev": e[1], "A": V[:, :, -1 if top else 0],
+                    "clip": _ring_path(*pieces),
+                    "outline": [_closed(r) for r in pieces],
+                    "kind": "up" if top else "down", "inside": inside,
+                }
+            )  # fmt: skip
+    full = RegularGridInterpolator((xc, yc), V)
+    for k, (p, q) in enumerate(zip(outer, np.roll(outer, -1, 0), strict=True)):
+        d = q - p
+        if d[1] * eye[0] - d[0] * eye[1] <= 1e-9 * np.hypot(*d):  # outward normal
+            continue
+        side = [a for a in range(2) if abs(d[a]) <= tol and
+                any(abs(p[a] - w) <= tol for w in (box[0, a], box[2, a]))]  # fmt: skip
+        if side:  # along a data edge: the outer pixel layer, on its own grid
+            a = side[0]
+            b = 1 - a
+            top_a = abs(p[a] - box[2, a]) <= tol
+            f = {"o": box[2 if top_a else 0, a] * unit[a], "du": unit[b], "dv": ez,
+                 "eu": e[b], "ev": eE,
+                 "A": V[-1 if top_a else 0] if a == 0 else V[:, -1 if top_a else 0]}  # fmt: skip
+            span = np.sort([p[b], q[b]])
+        else:  # a wall across the data
+            f = wall(p, q, full, eE)
+            span = f["eu"][[0, -1]]
+        along = [
+            np.hypot(*(r - p)) if not side else r[1 - side[0]]
+            for r in ([] if ring is None else ring)
+            if k in _on_sides(outer, r, tol)
+        ]
+        h = None
+        if len(along) > 1 and np.ptp(along) > tol:
+            h = _rectangle(np.array([min(along), max(along)]), E_notch)
+        pieces = _minus_hole(_rectangle(span, eE), h)
+        if not pieces:
+            continue  # the notch removes the whole face
+        f.update(
+            clip=_ring_path(*pieces), outline=[_closed(r) for r in pieces],
+            kind="side",
+        )  # fmt: skip
+        faces.append(f)
+    return faces
+
+
+def _box_as_polygon(notch, dims, lims):
+    """A block notch ``{dim: (lo, hi)}`` as a polygon notch."""
+    if unknown := set(notch) - set(dims):
+        raise ValueError(f"The notch has unknown dimensions {unknown}.")
+    (xa, xb), (ya, yb) = (
+        [lim if v is None else v for v, lim in zip(notch.get(d, (None, None)), lims[i], strict=True)]
+        for i, d in enumerate(dims[:2])
+    )  # fmt: skip
+    return {
+        "polygon": [(xa, ya), (xb, ya), (xb, yb), (xa, yb)],
+        "eV": notch.get("eV", (None, None)),
+    }
+
+
+def _convex_ring(poly, what):
+    """``poly`` as an anticlockwise ring, checked to be convex and not degenerate."""
+    poly = np.asarray(poly, float)
+    if poly.ndim != 2 or poly.shape[1] != 2 or len(poly) < 3:
+        raise ValueError(f"{what} needs three or more (x, y) vertices.")
+    if np.allclose(poly[0], poly[-1]):
+        poly = poly[:-1]
+    if _area(poly) < 0:
+        poly = poly[::-1]
+    turns = _cross2(np.roll(poly, -1, 0) - poly, np.roll(poly, -2, 0) - poly)
+    if _area(poly) <= 0 or (turns < -1e-12 * abs(turns).max()).any():
+        raise ValueError(f"{what} must be convex and not degenerate.")
+    return poly
+
+
+def _clip_convex(subject, clipper):
+    """The convex ring ``subject`` clipped to the anticlockwise convex ``clipper``."""
+    out = np.asarray(subject, float)
+    c = np.asarray(clipper, float)
+    for a, b in zip(c, np.roll(c, -1, 0), strict=True):
+        if not len(out):
+            break
+        s = _cross2(b - a, out - a)  # >= 0: inside, left of a -> b
+        pts = []
+        for p, q, sp, sq in zip(
+            out, np.roll(out, -1, 0), s, np.roll(s, -1), strict=True
+        ):
+            if sp >= 0:
+                pts.append(p)
+            if (sp >= 0) != (sq >= 0):
+                pts.append(p + (q - p) * sp / (sp - sq))
+        out = np.array(pts).reshape(-1, 2)
+    return out
+
+
+def _tidy_ring(ring, tol):
+    """``ring`` without repeated vertices or vertices on a straight edge."""
+    out = []
+    for v in ring:
+        if not out or np.hypot(*(v - out[-1])) > tol:
+            out.append(v)
+    while len(out) > 1 and np.hypot(*(out[0] - out[-1])) <= tol:
+        out.pop()
+    out = np.array(out).reshape(-1, 2)
+    if len(out) > 3:  # no wall bend there
+        turn = _cross2(np.roll(out, -1, 0) - out, out - np.roll(out, 1, 0))
+        out = out[abs(turn) > tol * np.ptp(out, axis=0).max()]
+    return out
+
+
+def _on_sides(ring, p, tol):
+    """Indices k of the edges ring[k] -> ring[k + 1] that pass through p."""
+    a = np.asarray(ring, float)
+    d = np.roll(a, -1, 0) - a
+    L = np.hypot(*d.T)
+    rel = np.asarray(p, float) - a
+    t = (rel * d).sum(1) / L
+    near = abs(_cross2(d, rel)) / L <= tol
+    return {k for k in range(len(a)) if near[k] and -tol <= t[k] <= L[k] + tol}
 
 
 def plot_fit(
