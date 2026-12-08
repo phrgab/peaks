@@ -488,13 +488,14 @@ def plot_3d_stack(
     outline : bool, optional
         Draw each slice's frame. Defaults to True.
     bz : array (N, 2) or list of arrays, optional
-        Polygon(s), e.g. a Brillouin zone, in the units of x and y, drawn on every
-        slice.
+        Polygon(s), e.g. a Brillouin zone from :func:`peaks.bz.utils.bz_corners`, in
+        the units of x and y, drawn on every slice.
     bz_clip : bool, optional
         Show the data only inside ``bz`` (inside any of them, if several).
     points : dict, optional
         ``{label: (x, y)}`` points marked and labelled on the top slice, e.g.
-        ``{"Γ": (0, 0)}``.
+        ``{"Γ": (0, 0)}``; high-symmetry points can be taken from
+        :func:`peaks.bz.utils.sym_points`.
     label_at : dict, optional
         ``{label: (dx, dy)}`` offsets of point labels from their points, in mm,
         right and up, e.g. to move a label off the data; the text is aligned away
@@ -643,16 +644,18 @@ def plot_cube(
         of the data on the drawn faces, e.g. ``vmax="99%"``. Default to the 0.5 and
         99.5 percentiles.
     bz : array (N, 2) or list of arrays, optional
-        Polygon(s), e.g. a Brillouin zone, in the units of x and y, drawn on the
-        upward faces (the top and the notch floor), with a vertical line where a
-        polygon crosses a side face or a wall of the notch.
+        Polygon(s), e.g. a Brillouin zone from :func:`peaks.bz.utils.bz_corners`, in
+        the units of x and y, drawn on the upward faces (the top and the notch
+        floor), with a vertical line where a polygon crosses a side face or a wall
+        of the notch.
     bz_clip : bool, optional
         Cut the box to the prism over ``bz`` (one convex polygon), so that its
         walls show the data on the zone boundary (interpolated linearly onto them).
         A notch is cut from the clipped solid. Defaults to False.
     points : dict, optional
         ``{label: (x, y)}`` points marked and labelled on the upward face below
-        them, e.g. ``{"Γ": (0, 0)}``.
+        them, e.g. ``{"Γ": (0, 0)}``; high-symmetry points can be taken from
+        :func:`peaks.bz.utils.sym_points`.
     ax : matplotlib.axes.Axes, optional
         2D axes to draw into. If not given, a new figure with a colour bar is made.
     figsize : tuple, optional
