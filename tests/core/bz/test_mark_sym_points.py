@@ -29,11 +29,10 @@ def test_map_points_from_sym_points_table():
         {"k_x": [0.0, 1.11], "k_y": [0.0, 0.64], "k_z": 0.0}, index=["G", "M"]
     )
     fig, ax = plt.subplots()
-    artists = mark_sym_points(table, ax=ax, mirror=True)
+    artists = mark_sym_points(table, ax=ax)
     dots = [a for a in artists if isinstance(a, matplotlib.lines.Line2D)]
-    # Γ once, M at +k and -k
-    assert len(dots) == 3
-    np.testing.assert_allclose(dots[2].get_xydata(), [[-1.11, -0.64]])
+    assert len(dots) == 2
+    np.testing.assert_allclose(dots[1].get_xydata(), [[1.11, 0.64]])
     assert {a.get_gid() for a in artists} == {"peaks-sym-point:G", "peaks-sym-point:M"}
     plt.close(fig)
 
@@ -120,15 +119,13 @@ def test_shift_on_map_and_errors():
     plt.close(fig)
 
 
-def test_mirrored_shift_and_latex_name():
+def test_latex_name():
     fig, ax = plt.subplots()
     name = r"$\overline{\mathrm{K}}_\mathrm{A}$"
-    _, k, _, mk = mark_sym_points(
-        {name: 1.5}, ax=ax, mirror=True, bar=True, shift={"-" + name: (-2, 0)}
+    _, k, _, k2 = mark_sym_points(
+        {name: 1.5, "K": 1.5}, ax=ax, bar=True, shift={name: (-2, 0)}
     )
-    assert k.get_text() == mk.get_text() == name  # used as it is, no added bar
-    np.testing.assert_allclose(np.subtract(mk.xyann, k.xyann), (-2, 0))
-    assert k.get_gid() == mk.get_gid() == SYM_POINT_GID + name
-    with pytest.raises(ValueError, match="needs mirror=True"):
-        mark_sym_points({"K": 1}, ax=ax, shift={"-K": (1, 0)})
+    assert k.get_text() == name  # used as it is, no added bar
+    np.testing.assert_allclose(np.subtract(k.xyann, k2.xyann), (-2, 0))
+    assert k.get_gid() == SYM_POINT_GID + name
     plt.close(fig)

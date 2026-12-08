@@ -297,7 +297,6 @@ def mark_sym_points(
     points,
     ax=None,
     bar=False,
-    mirror=False,
     axis="x",
     label_pos="above",
     shift=None,
@@ -326,9 +325,6 @@ def mark_sym_points(
         Axes to draw on. Defaults to the current axes.
     bar : bool, optional
         Put a bar over the labels, as for surface Brillouin zones. Defaults to False.
-    mirror : bool, optional
-        Also mark each point (other than Γ) at -k, with the same label. Defaults to
-        False. The marks of a mirrored point are tagged as the point itself.
     axis : {"x", "y"}, optional
         For single k values: the axis along which k runs. Defaults to "x".
     label_pos : {"above", "inside", "below"}, optional
@@ -339,9 +335,7 @@ def mark_sym_points(
         ``axis="y"``, "above" and "below" are right and left of the axes.
     shift : dict, optional
         Fine-tune label positions: ``{name: (dx, dy)}`` in points (1/72 inch), added
-        to the default position, e.g. ``{"K'": (-3, 0)}``. With ``mirror=True``,
-        ``"-<name>"`` shifts the label of the mirrored point, and ``"<name>"`` only
-        that of the point as given, e.g. ``{"K": (2, 0), "-K": (-2, 0)}``.
+        to the default position, e.g. ``{"K'": (-3, 0)}``.
     style : dict, optional
         Style updates: any of ``"marker"`` (dots), ``"line"`` (lines) and ``"text"``
         (labels), each a dict of matplotlib keyword arguments. They update the
@@ -382,11 +376,9 @@ def mark_sym_points(
     if hasattr(points, "iterrows"):  # a table from sym_points
         points = {name: (row["k_x"], row["k_y"]) for name, row in points.iterrows()}
     shift = shift or {}
-    names = set(points) | ({f"-{name}" for name in points} if mirror else set())
-    if set(shift) - names:
+    if set(shift) - set(points):
         raise ValueError(
-            f"shift has names that are not in points: {set(shift) - names}"
-            + ("." if mirror else ' ("-<name>" needs mirror=True).')
+            f"shift has names that are not in points: {set(shift) - set(points)}."
         )
     st = {part: dict(kwargs) for part, kwargs in _SYM_POINT_STYLE.items()}
     for updates in (opts.bz.sym_points, style):
@@ -401,13 +393,11 @@ def mark_sym_points(
         if k.shape not in ((), (2,)):
             raise ValueError(f"Point {name!r}: give a k value or (kx, ky), not {k}.")
         label, gid = sym_point_label(name, bar), SYM_POINT_GID + name
-        copies = [(k, name)] + ([(-k, f"-{name}")] if mirror and np.any(k) else [])
-        for kk, key in copies:
-            d = np.asarray(shift.get(key, (0, 0)), dtype=float)
-            if kk.ndim == 0:
-                artists += _mark_line(ax, float(kk), label, gid, axis, label_pos, d, st)
-            else:
-                artists += _mark_dot(ax, kk, label, gid, d, st)
+        d = np.asarray(shift.get(name, (0, 0)), dtype=float)
+        if k.ndim == 0:
+            artists += _mark_line(ax, float(k), label, gid, axis, label_pos, d, st)
+        else:
+            artists += _mark_dot(ax, k, label, gid, d, st)
     return artists
 
 

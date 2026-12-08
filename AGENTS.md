@@ -861,10 +861,9 @@ Functions in `peaks.bz` for computing and plotting Brillouin zones and high-symm
   - points: dict or pandas.DataFrame (required) — {name: (kx, ky)} or {name: k}, or the table from sym_points; a name containing $ is used as the label as given (own LaTeX)
   - ax: matplotlib.axes.Axes (optional, default=None) — axes to draw on; current axes if None
   - bar: bool (optional, default=False) — bar over the labels (surface zones)
-  - mirror: bool (optional, default=False) — also mark each point (other than Γ) at -k
   - axis: str (optional, default='x') — for single k values, the axis k runs along ('x' or 'y')
   - label_pos: str (optional, default='above') — for single k values, where labels go: 'above' (outside the top), 'inside' (inside the top, beside the line) or 'below' (outside the bottom; right/left of the axes for axis='y')
-  - shift: dict (optional, default=None) — {name: (dx, dy)} label offsets in points, to fine-tune positions; with mirror=True, "-<name>" shifts the mirrored label separately
+  - shift: dict (optional, default=None) — {name: (dx, dy)} label offsets in points, to fine-tune positions
   - style: dict (optional, default=None) — updates to the "marker", "line" and "text" matplotlib arguments; the user default is pks.opts.bz.sym_points
 - returns: list of matplotlib artists
 - when_to_use: Labelling Γ, K, M etc. on Fermi surface maps and dispersions
