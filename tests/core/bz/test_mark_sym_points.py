@@ -44,7 +44,7 @@ def test_dispersion_lines_and_style():
     )
     lines = [a for a in artists if isinstance(a, matplotlib.lines.Line2D)]
     assert [line.get_xdata()[0] for line in lines] == [0, 1.48, -1.48]
-    assert lines[0].get_color() == "r" and lines[0].get_linestyle() == "--"
+    assert lines[0].get_color() == "r" and lines[0].get_linestyle() == "-"
     texts = [a.get_text() for a in artists if isinstance(a, matplotlib.text.Text)]
     assert texts[2] == r"$\mathrm{K}'$"  # no bar by default
     plt.close(fig)
