@@ -549,7 +549,6 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
 - description: Plot the slices of a data cube (e.g. constant-energy maps) stacked along a vertical axis, as rasterised images in an orthographic projection on an ordinary 2D axes. Slices are drawn lowest first (exact occlusion), the two in-plane axes share one scale, and momentum axes with ticks and an energy axis are drawn.
 - function: xr.DataArray accessor .plot_3d_stack()
 - parameters:
-  - downsample: int (optional, default=1) — keep every n-th point along the in-plane dimensions
   - stack_dim: str (optional, default='eV') — dimension to stack along the vertical; every value is drawn
   - vmax: float (optional, default=None) — colour scale maximum; defaults to the 99.5 percentile
   - cmap: str (optional, default='Purples') — matplotlib colormap

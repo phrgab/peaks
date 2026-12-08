@@ -428,7 +428,6 @@ def _new_axes(ax, figsize):
 
 def plot_3d_stack(
     da,
-    downsample=1,
     stack_dim="eV",
     vmax=None,
     cmap="Purples",
@@ -460,9 +459,6 @@ def plot_3d_stack(
         3D data: the stack dimension plus two other dimensions (e.g. a stack of
         constant-energy maps with dimensions ``(eV, ky, kx)``). Every value of
         ``stack_dim`` is drawn: select the slices before plotting.
-    downsample : int, optional
-        Keep every ``downsample``-th point along the two in-plane dimensions.
-        Defaults to 1 (full resolution).
     stack_dim : str, optional
         The dimension to stack the data along. Defaults to 'eV'.
     vmax, vmin : float or str, optional
@@ -524,14 +520,17 @@ def plot_3d_stack(
     of ``da``. The view is orthographic: parallel lines stay parallel and sizes do
     not depend on depth.
     """
+    if "downsample" in kwargs:
+        raise TypeError(
+            "plot_3d_stack no longer takes downsample: slices are drawn at full "
+            "resolution. Bin the data first if needed, e.g. da.bin_data(kx=2, ky=2)."
+        )
     if stack_dim not in da.dims:
         raise ValueError(
             f"stack_dim '{stack_dim}' is not a dimension of the data array."
         )
     ydim, xdim = [d for d in da.dims if d != stack_dim]
-    da = _projection.prepare(da, (xdim, ydim, stack_dim)).isel(
-        {xdim: slice(None, None, downsample), ydim: slice(None, None, downsample)}
-    )
+    da = _projection.prepare(da, (xdim, ydim, stack_dim))
     E = da[stack_dim].values
     e_x, e_y = _projection.edges(da[xdim].values), _projection.edges(da[ydim].values)
     lims = [(e_x[0], e_x[-1]), (e_y[0], e_y[-1]), (E[0], E[-1])]

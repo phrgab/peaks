@@ -20,14 +20,16 @@ def fermi_stack():
 
 
 def test_old_arguments_still_work():
-    with pytest.warns(FutureWarning, match=r"height=0\.476 "):
+    with pytest.warns(FutureWarning, match=r"height=0\.488 "):
         meshes = fermi_stack().plot_3d_stack(
-            downsample=2, vmax=2, cmap="Purples", figsize=(4, 6), aspect=(1, 1, 5),
+            vmax=2, cmap="Purples", figsize=(4, 6), aspect=(1, 1, 5),
             elev=10.0, azim=-60.0, title="stack",
         )  # fmt: skip
     assert len(meshes) == 3 and all(isinstance(m, QuadMesh) for m in meshes)
     assert meshes[0].get_rasterized()
     assert meshes[0].axes.get_title() == "stack"
+    with pytest.raises(TypeError, match="bin_data"):
+        fermi_stack().plot_3d_stack(downsample=2)
     plt.close("all")
 
 
