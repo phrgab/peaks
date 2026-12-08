@@ -10,16 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `fit_gold` takes the polynomial order of the EF correction as `EF_correction_order` (0–7); `EF_correction_type` still works but is deprecated ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- `seed` option for `clusters` and `clusters_explore`, for reproducible clusters and cluster numbering ([PR#103](https://github.com/phrgab/peaks/pull/103))
+- The ML tools work on lazily loaded spatial maps that do not fit in memory: PCA is fitted block by block, and new `pca_method` and `kmeans_method` options select exact or incremental PCA and exact or mini-batch k-means ([pr#103](https://github.com/phrgab/peaks/pull/103))
 
 ### Fixed
 
 - Inner potential sign in kz conversion: `V0` is now the usual positive sign; if you passed a negative `V0` to compensate before, now flip its sign ([PR#96](https://github.com/phrgab/peaks/pull/96))
 - `fit_gold` now takes the sample temperature from the metadata (10 K with a warning if missing) instead of always assuming 10 K ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - Clear error for an unknown `EF_correction_type` in `fit_gold` ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- Fixes to ML tools (import errors and accessors registrations, vectorisation for speed-up, dimension-ordering fragility) ([PR#103](https://github.com/phrgab/peaks/pull/103))
 
 ### Changed
 
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- The ML tools are accessed via the `.ML` namespace, e.g. `data.ML.clusters(...)` rather than `data.clusters(...)`, and `clusters` no longer plots ([PR#103](https://github.com/phrgab/peaks/pull/103))
+- The ML tools (`ML_pre_proc`, `PCA_explore`, `clusters_explore`, `clusters`) normalise each spectrum by default (`norm=True`), and `norm` now divides by the mean of the spectrum rather than its maximum; pass `norm=False` for the previous default ([PR#103](https://github.com/phrgab/peaks/pull/103))
 
 ### Removed
 

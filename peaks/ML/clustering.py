@@ -1,25 +1,33 @@
-"""Unsupervised clustering functions."""
+"""PCA and k-means clustering of spatial maps, to find regions with similar spectra.
+
+Lazily loaded (dask) maps whose feature table (one row per position, one column per pixel of the spectrum) is
+larger than ``pks.opts.FileIO.lazy_size`` (1 GB by default, the size above which ``load`` loads files lazily) are
+processed in blocks of positions, so that the table is never held in memory as a whole: PCA is then fitted
+incrementally (scikit-learn's IncrementalPCA, a few times slower than PCA of the whole table), and k-means on the full
+table (``use_PCA=False``) uses mini-batches by default. Smaller tables are computed and processed as a whole. The
+``pca_method`` and ``kmeans_method`` options override this choice.
+"""
 
 # Brendan Edwards 31/10/2023
 
+from math import ceil
+
+import dask
+import dask.array as da
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import xarray as xr
-from IPython.display import clear_output
-from sklearn.cluster import KMeans
-from sklearn.decomposition import PCA
-from sklearn.preprocessing import StandardScaler
-from tqdm import tqdm
+from sklearn.cluster import KMeans, MiniBatchKMeans
+from sklearn.decomposition import PCA, IncrementalPCA
 
-from peaks.core.accessors.accessor_methods import register_accessor
 from peaks.core.display.plotting import plot_grid
-from peaks.utils import analysis_warning
+from peaks.core.options import opts
+from peaks.core.utils.misc import analysis_warning
 
 
-@register_accessor(xr.DataArray)
 def ML_pre_proc(
-    data, extract="dispersion", E=0, dE=0, k=0, dk=0, scale=False, norm=False
+    data, extract="dispersion", E=0, dE=0, k=0, dk=0, scale=False, norm=True
 ):
     """Represent spatial mapping data as a tabular pandas DataFrame where each spatial position is a feature.
     This DataFrame format is used to represent data in machine learning functions.
@@ -34,7 +42,6 @@ def ML_pre_proc(
             dispersion
             MDC
             EDC
-        Selecting MDC/EDC will rapidly increase calculation time.
 
     E : float, optional
         Energy of MDCs to extract. Defaults to 0.
@@ -53,7 +60,8 @@ def ML_pre_proc(
         standard deviation). Defaults to False.
 
     norm : bool, optional
-        Whether to normalise the data at each spatial position. Defaults to False.
+        Whether to divide the spectrum at each spatial position by its mean, so that positions are compared by spectral
+        shape rather than overall intensity (which can follow topography or focus). Defaults to True.
 
     Returns
     -------
@@ -69,65 +77,142 @@ def ML_pre_proc(
         SM = load('SM.ibw')
 
         # Get spatial mapping data in a tabular pandas dataframe format
-        SM_df1 = SM.ML_pre_proc()
+        SM_df1 = SM.ML.ML_pre_proc()
 
         # Get spatial mapping MDCs in a tabular pandas dataframe format
-        SM_df2 = SM.ML_pre_proc(extract='MDC', E=73.42, dE=0.02)
+        SM_df2 = SM.ML.ML_pre_proc(extract='MDC', E=73.42, dE=0.02)
 
     """
-    # List to store spatial mapping data
-    sample_data = []
+    X = _features(data, extract, E, dE, k, dk, scale, norm)
+    return pd.DataFrame(data=X.compute() if _is_lazy(X) else X)
 
-    # Loop through spatial positions
-    x1_vals = data.x1.data
-    x2_vals = data.x2.data
-    for i in range(len(x1_vals)):
-        for j in range(len(x2_vals)):
-            current_disp = data.isel(x1=i).isel(x2=j)
 
-            # Apply normalisation at each spatial position if requested
-            if norm:
-                current_disp = current_disp.norm()
+# Size of the blocks of positions that large lazy tables are processed in: IncrementalPCA does an SVD of each block,
+# so smaller blocks are faster and need less memory (32 MiB: ~130 MiB peak), down to where per-block overheads dominate
+_BLOCK_BYTES = 32 * 2**20
+# Mini-batch k-means: update steps over the data (at least 2 passes)
+_MINIBATCH_STEPS = 30
 
-            # If we want to represent each feature to be a full dispersion
-            if extract == "dispersion":
-                # Get total number of dimensions (pixels) of dispersion
-                dimensions = 1
-                for coord_dim in current_disp.shape:
-                    dimensions = dimensions * coord_dim
 
-                # Reshape current dispersion into tabular form and append row to data
-                reshaped_disp = current_disp.data.reshape(dimensions)
-                sample_data.append(reshaped_disp)
+def _is_lazy(X):
+    return isinstance(X, da.Array)
 
-            # If we want to represent each feature to be an MDC
-            elif extract == "MDC":
-                # Extract MDC from dispersion
-                current_MDC = current_disp.MDC(E=E, dE=dE)
-                sample_data.append(current_MDC.data)
 
-            # If we want to represent each feature to be an EDC
-            elif extract == "EDC":
-                # Extract EDC from dispersion
-                current_EDC = current_disp.EDC(k=k, dk=dk)
-                sample_data.append(current_EDC.data)
+def _features(data, extract, E, dE, k, dk, scale, norm):
+    """Feature table (positions x features) as an array: dask (lazy) if the data are lazy and it is larger than
+    opts.FileIO.lazy_size."""
+    if extract not in ("dispersion", "MDC", "EDC"):
+        raise ValueError("extract must be 'dispersion', 'MDC' or 'EDC'.")
 
-            # Else user has entered an invalid method argument
-            else:
-                raise Exception("Method must be dispersion, MDC or EDC.")
+    # Normalise each spectrum by its mean: less sensitive to noise than its maximum (one pixel)
+    if norm:
+        data = data.pint.dequantify()  # dimensionless after normalising anyway
+        mean = data.mean([d for d in data.dims if d not in ("x1", "x2")])
+        data = data / mean.where(
+            mean != 0, 1
+        )  # empty positions stay zero rather than NaN
 
-    # Create tabular pandas dataframe
-    df = pd.DataFrame(data=np.array(sample_data))
+    # Extract MDCs or EDCs at every spatial position at once
+    if extract == "MDC":
+        data = data.MDC(E=E, dE=dE)
+    elif extract == "EDC":
+        data = data.EDC(k=k, dk=dk)
+
+    # One row per spatial position (x2 fastest), one column per pixel of the spectrum
+    values = data.pint.dequantify().transpose("x1", "x2", ...).data
+    X = values.reshape(data.sizes["x1"] * data.sizes["x2"], -1)
+    if _is_lazy(X) and X.nbytes <= opts.FileIO.lazy_size:
+        X = X.compute()  # small enough to load: process it as a whole (exact, and several times faster)
 
     if scale:
-        # Apply optional standard scaling (center all values in each dimension around zero with unit standard deviation)
-        std_scaler = StandardScaler()
-        df = pd.DataFrame(data=std_scaler.fit_transform(df))
+        # Zero mean and unit standard deviation for each feature (as sklearn's StandardScaler), computed once
+        mean, std = X.mean(axis=0), X.std(axis=0)
+        if _is_lazy(X):
+            mean, std = dask.compute(mean, std)
+        X = (X - mean) / (std + (std == 0))
+    return X
 
-    return df
+
+def _block_edges(X, min_rows=1):
+    """Row (position) boundaries of blocks of X of about _BLOCK_BYTES, each at least min_rows rows."""
+    n = X.shape[0]
+    rows = max(min_rows, _BLOCK_BYTES // max(1, X.shape[1] * X.dtype.itemsize))
+    starts = list(range(0, n, rows))
+    if len(starts) > 1 and n - starts[-1] < min_rows:
+        starts.pop()  # merge a short last block into the one before
+    return list(zip(starts, starts[1:] + [n], strict=True))
 
 
-def perform_k_means(data, k=3, n_init="auto"):
+def _row_blocks(X, min_rows=1):
+    """Blocks of rows of X (see _block_edges) as numpy arrays, computed one at a time if X is lazy."""
+    for start, stop in _block_edges(X, min_rows):
+        block = X[start:stop]
+        yield block.compute() if _is_lazy(block) else block
+
+
+def _fit_pca(X, n_components, seed=None, method="auto"):
+    """PCA fitted to X (see pca_method in clusters), and X as used: loaded into memory for an exact fit."""
+    if method == "auto":
+        method = "incremental" if _is_lazy(X) else "exact"
+    if method == "exact":
+        X = X.compute() if _is_lazy(X) else X
+        return PCA(n_components=n_components, random_state=seed).fit(X), X
+    if method != "incremental":
+        raise ValueError("pca_method must be 'auto', 'exact' or 'incremental'.")
+    pca = IncrementalPCA(n_components=n_components)
+    for block in _row_blocks(X, n_components):
+        pca.partial_fit(block)
+    return pca, X
+
+
+def _pca_scores(pca, X):
+    """Principal component scores (positions x components) of X, as a numpy array."""
+    if not _is_lazy(X):
+        return pca.transform(X)
+    return np.concatenate([pca.transform(b) for b in _row_blocks(X, pca.n_components)])
+
+
+def _kmeans(X, ks, n_init, seed, method):
+    """k-means of the rows of X for each number of clusters in ks: a list of (model, labels, inertia)."""
+    if method == "auto":
+        method = "minibatch" if _is_lazy(X) else "exact"
+    if method == "exact":
+        X = X.compute() if _is_lazy(X) else X
+        fits = [perform_k_means(X, k, n_init, seed) for k in ks]
+        return [(model, labels, model.inertia_) for model, labels in fits]
+    if method != "minibatch":
+        raise ValueError("kmeans_method must be 'auto', 'exact' or 'minibatch'.")
+
+    # n_init restarts for each k, all updated from the same blocks, so each pass reads the data once
+    n_runs = 1 if n_init == "auto" else n_init
+    run_seeds = np.random.RandomState(seed).randint(2**31 - 1, size=n_runs)
+    models = {
+        k: [MiniBatchKMeans(n_clusters=k, n_init=1, random_state=s) for s in run_seeds]
+        for k in ks
+    }
+    n_blocks = len(_block_edges(X, max(ks)))
+    for _ in range(max(2, ceil(_MINIBATCH_STEPS / n_blocks))):
+        for block in _row_blocks(X, max(ks)):
+            for runs in models.values():
+                for model in runs:
+                    model.partial_fit(block)
+
+    # Final pass: labels and inertia of every run; keep the lowest-inertia run for each k
+    labels = {k: [[] for _ in runs] for k, runs in models.items()}
+    inertia = {k: np.zeros(len(runs)) for k, runs in models.items()}
+    for block in _row_blocks(X, max(ks)):
+        for k, runs in models.items():
+            for i, model in enumerate(runs):
+                labels[k][i].append(model.predict(block))
+                inertia[k][i] -= model.score(block)
+    result = []
+    for k, runs in models.items():
+        best = int(np.argmin(inertia[k]))
+        result.append((runs[best], np.concatenate(labels[k][best]), inertia[k][best]))
+    return result
+
+
+def perform_k_means(data, k=3, n_init=10, seed=None):
     """Perform k-means clustering using scikit-learn.
 
     Parameters
@@ -141,9 +226,12 @@ def perform_k_means(data, k=3, n_init="auto"):
     n_init : int, string, optional
         Number of times the k-means algorithm will be run with different centroid seeds. The final results will be the
         best output of n_init consecutive runs in terms of inertia. Required since the kmeans algorithm can fall into
-        local minima, so repeats are required to check for this. Defaults to 'auto' (note: if an outdated scikit-learn
-        package is installed where 'auto' is not yet implemented, an error will arise. In this case set n_init=10, or
-        similar).
+        local minima, so repeats are required to check for this. Defaults to 10; 'auto' uses scikit-learn's
+        default (a single run with k-means++ initialisation).
+
+    seed : int, optional
+        Seed for the starting cluster centres of k-means: any integer gives the same clusters, numbered the same way,
+        on every call. Defaults to None (a fresh seed each call).
 
     Returns
     -------
@@ -162,7 +250,7 @@ def perform_k_means(data, k=3, n_init="auto"):
         SM = load('SM.ibw')
 
         # Get spatial mapping data in a tabular pandas dataframe format
-        SM_df = SM.ML_pre_proc()
+        SM_df = SM.ML.ML_pre_proc()
 
         # Perform k-means clustering analysis for 3 clusters
         model1, labels1 = perform_k_means(SM_df)
@@ -172,23 +260,22 @@ def perform_k_means(data, k=3, n_init="auto"):
 
     """
     # Create a k-means clustering model
-    model = KMeans(n_clusters=k, n_init=n_init)
+    model = KMeans(n_clusters=k, n_init=n_init, random_state=seed)
 
-    # Fit the model to the sampling data
+    # Fit the model; labels_ holds the cluster of each sample
     model.fit(data)
 
-    # Predict the labels of the samples, i.e. which cluster they belong to
-    labels = model.predict(data)
-
-    return model, labels
+    return model, model.labels_
 
 
-@register_accessor(xr.DataArray)
 def clusters_explore(
     data,
     cluster_range=None,
-    n_init="auto",
+    n_init=10,
+    seed=None,
+    kmeans_method="auto",
     use_PCA=True,
+    pca_method="auto",
     PCs=3,
     extract="dispersion",
     E=0,
@@ -196,7 +283,7 @@ def clusters_explore(
     k=0,
     dk=0,
     scale=False,
-    norm=False,
+    norm=True,
 ):
     """Perform an exploratory k-means clustering analysis on a spatial map for a range of number of clusters.
 
@@ -211,12 +298,32 @@ def clusters_explore(
     n_init : int, string, optional
         Number of times the k-means algorithm will be run with different centroid seeds. The final results will be the
         best output of n_init consecutive runs in terms of inertia. Required since the kmeans algorithm can fall into
-        local minima, so repeats are required to check for this. Defaults to 'auto' (note: if an outdated scikit-learn
-        package is installed where 'auto' is not yet implemented, an error will arise. In this case set n_init=10, or
-        similar).
+        local minima, so repeats are required to check for this. Defaults to 10; 'auto' uses scikit-learn's
+        default (a single run with k-means++ initialisation).
+
+    seed : int, optional
+        Seed for the random choices: the starting cluster centres of k-means (and the randomised PCA solver used for
+        large tables). Any integer gives the same clusters, numbered the same way, on every call with the same data and
+        options; the value itself has no meaning. Defaults to None: a fresh seed each call, so the numbering of the
+        clusters, and positions near the boundaries between them, can change between calls.
+
+    kmeans_method : {"auto", "exact", "minibatch"}, optional
+        k-means algorithm. "exact" runs scikit-learn's KMeans on the whole table of features (or of principal
+        component scores), loading it into memory if the data are lazy. "minibatch" updates the clusters from one block
+        of positions at a time (MiniBatchKMeans), so the table is never held in memory as a whole; it is an
+        approximation, usually very close to the exact result. Defaults to "auto": "exact", unless the table is lazy and
+        larger than ``pks.opts.FileIO.lazy_size`` (1 GB by default), which happens only for large lazily loaded data
+        with ``use_PCA=False``.
 
     use_PCA : bool, optional
         Whether to apply a principal component analysis to the data. Defaults to True.
+
+    pca_method : {"auto", "exact", "incremental"}, optional
+        PCA algorithm. "exact" fits scikit-learn's PCA to the whole table of features, loading it into memory if the
+        data are lazy. "incremental" fits IncrementalPCA to one block of positions at a time, so the table is never
+        held in memory as a whole; it is several times slower, and its components that describe the signal agree
+        closely with the exact ones. Defaults to "auto": "incremental" if the data are lazy and the table is larger
+        than ``pks.opts.FileIO.lazy_size`` (1 GB by default), otherwise "exact".
 
     PCs: int, optional
         Number of principal components. Defaults to 3.
@@ -226,7 +333,6 @@ def clusters_explore(
             dispersion
             MDC
             EDC
-        Selecting MDC/EDC will rapidly increase calculation time.
 
     E : float, optional
         Energy of MDCs to extract. Defaults to 0.
@@ -245,7 +351,8 @@ def clusters_explore(
         standard deviation). Defaults to False.
 
     norm : bool, optional
-        Whether to normalise the data at each spatial position. Defaults to False.
+        Whether to divide the spectrum at each spatial position by its mean, so that positions are compared by spectral
+        shape rather than overall intensity. Defaults to True.
 
     Examples
     --------
@@ -257,53 +364,34 @@ def clusters_explore(
 
         # Perform an exploratory k-means clustering analysis for numbers of clusters ranging from 1 to 6, applying a
         # principal component analysis to the spatial mapping data using 3 principal components
-        SM.clusters_explore()
+        SM.ML.clusters_explore()
 
         # Perform an exploratory k-means clustering analysis on spatial mapping MDCs for numbers of clusters ranging
         # from 1 to 10
-        SM.clusters_explore(cluster_range=range(1,11), use_PCA=False, extract='MDC', E=73.42, dE=0.02)
+        SM.ML.clusters_explore(cluster_range=range(1,11), use_PCA=False, extract='MDC', E=73.42, dE=0.02)
 
     """
     if cluster_range is None:
         # Default range of number of clusters to test
         cluster_range = range(1, 7)
 
-    # Prevent unwanted overwriting of original data
-    data = data.copy(deep=True)
-
-    # Represent spatial mapping data as a tabular pandas dataframe
-    df = data.ML_pre_proc(
-        extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
-    )
-
-    # Perform principal component analysis if PCA is True
+    X = _features(data, extract, E, dE, k, dk, scale, norm)
     if use_PCA:
-        pca = PCA(n_components=PCs)  # Define PCA model
-        principal_components = pca.fit_transform(
-            df
-        )  # Fit PCA model to data and get principal components
-        df = pd.DataFrame(
-            data=principal_components
-        )  # Get principal components in tabular pandas dataframe format
+        pca, X = _fit_pca(X, PCs, seed, pca_method)
+        X = _pca_scores(pca, X)
 
     # Perform k-means clustering analysis for the range of number of clusters (k) requested
     k_titles = ["k=" + str(k) for k in cluster_range]  # Titles for plots
-    inertias = []  # Empty list to store model inertias (a metric that defines spread of a cluster)
-    classification_maps = []  # Empty list to store classification maps (spatial maps of cluster labels)
-    for num_clusters in tqdm(cluster_range, desc="Calculating", colour="CYAN"):
-        model, labels = perform_k_means(
-            data=df, k=num_clusters, n_init=n_init
-        )  # Perform k-means clustering
-        inertias.append(model.inertia_)
-        classification_map_data = labels.reshape(
-            len(data.x1), len(data.x2)
-        )  # Reshape 1D labels to 2D
-        classification_map = xr.DataArray(
-            classification_map_data,
+    fits = _kmeans(X, list(cluster_range), n_init, seed, kmeans_method)
+    inertias = [inertia for _, _, inertia in fits]
+    classification_maps = [
+        xr.DataArray(
+            labels.reshape(len(data.x1), len(data.x2)),
             dims=("x1", "x2"),
             coords={"x1": data.x1, "x2": data.x2},
         )
-        classification_maps.append(classification_map)
+        for _, labels, _ in fits
+    ]
 
     inertias_xarray = xr.DataArray(
         inertias, dims="num_clusters", coords={"num_clusters": cluster_range}
@@ -319,9 +407,6 @@ def clusters_explore(
         else:
             recommended_num_clusters = int(item.num_clusters)
 
-    # Remove progress bar
-    clear_output()
-
     # Plot model inertia against number of clusters, and indicate recommended number of clusters
     inertias_xarray.plot(marker="o", figsize=(15, 4))
     plt.xlabel("Number of clusters (k)")
@@ -335,12 +420,14 @@ def clusters_explore(
     plt.show()
 
 
-@register_accessor(xr.DataArray)
 def clusters(
     data,
     num_clusters=3,
-    n_init="auto",
+    n_init=10,
+    seed=None,
+    kmeans_method="auto",
     use_PCA=True,
+    pca_method="auto",
     PCs=3,
     extract="dispersion",
     E=0,
@@ -348,12 +435,10 @@ def clusters(
     k=0,
     dk=0,
     scale=False,
-    norm=False,
-    robust=False,
-    vmin=None,
-    vmax=None,
+    norm=True,
 ):
-    """Perform a k-means clustering analysis on a spatial map.
+    """Perform a k-means clustering analysis on a spatial map. Nothing is plotted: the returned cluster map gives the
+    average dispersion of each cluster with ``groupby`` (see the examples).
 
     Parameters
     ----------
@@ -366,12 +451,32 @@ def clusters(
     n_init : int, string, optional
         Number of times the k-means algorithm will be run with different centroid seeds. The final results will be the
         best output of n_init consecutive runs in terms of inertia. Required since the kmeans algorithm can fall into
-        local minima, so repeats are required to check for this. Defaults to 'auto' (note: if an outdated scikit-learn
-        package is installed where 'auto' is not yet implemented, an error will arise. In this case set n_init=10, or
-        similar).
+        local minima, so repeats are required to check for this. Defaults to 10; 'auto' uses scikit-learn's
+        default (a single run with k-means++ initialisation).
+
+    seed : int, optional
+        Seed for the random choices: the starting cluster centres of k-means (and the randomised PCA solver used for
+        large tables). Any integer gives the same clusters, numbered the same way, on every call with the same data and
+        options; the value itself has no meaning. Defaults to None: a fresh seed each call, so the numbering of the
+        clusters, and positions near the boundaries between them, can change between calls.
+
+    kmeans_method : {"auto", "exact", "minibatch"}, optional
+        k-means algorithm. "exact" runs scikit-learn's KMeans on the whole table of features (or of principal
+        component scores), loading it into memory if the data are lazy. "minibatch" updates the clusters from one block
+        of positions at a time (MiniBatchKMeans), so the table is never held in memory as a whole; it is an
+        approximation, usually very close to the exact result. Defaults to "auto": "exact", unless the table is lazy and
+        larger than ``pks.opts.FileIO.lazy_size`` (1 GB by default), which happens only for large lazily loaded data
+        with ``use_PCA=False``.
 
     use_PCA : bool, optional
         Whether to apply a principal component analysis to the data. Defaults to True.
+
+    pca_method : {"auto", "exact", "incremental"}, optional
+        PCA algorithm. "exact" fits scikit-learn's PCA to the whole table of features, loading it into memory if the
+        data are lazy. "incremental" fits IncrementalPCA to one block of positions at a time, so the table is never
+        held in memory as a whole; it is several times slower, and its components that describe the signal agree
+        closely with the exact ones. Defaults to "auto": "incremental" if the data are lazy and the table is larger
+        than ``pks.opts.FileIO.lazy_size`` (1 GB by default), otherwise "exact".
 
     PCs: int, optional
         Number of principal components. Defaults to 3.
@@ -381,7 +486,6 @@ def clusters(
             dispersion
             MDC
             EDC
-        Selecting MDC/EDC will rapidly increase calculation time.
 
     E : float, optional
         Energy of MDCs to extract. Defaults to 0.
@@ -400,24 +504,16 @@ def clusters(
         standard deviation). Defaults to False.
 
     norm : bool, optional
-        Whether to normalise the data at each spatial position. Defaults to False.
-
-    robust : bool, optional
-        Whether the argument robust=True is passed to the plots. Defaults to False.
-
-    vmin : float, optional
-        Matplotlib vmin value used in plots of dispersions. Defaults to None.
-
-    vmax : float, optional
-        Matplotlib vmax value used in plots of dispersions. Defaults to None.
+        Whether to divide the spectrum at each spatial position by its mean, so that positions are compared by spectral
+        shape rather than overall intensity (which can follow topography or focus). Defaults to True.
 
     Returns
     -------
-    classification_map : xarray.DataArray
-        Spatial map of cluster labels.
-
-    cluster_center_disps : list
-        Dispersions for each cluster center.
+    labels : xarray.DataArray
+        Spatial map of cluster labels (integers from 0 to ``num_clusters - 1``) over ``x1`` and ``x2``, named
+        ``cluster``. Group the data by it for the average of each cluster, ``data.groupby(labels).mean()`` (a
+        DataArray with a ``cluster`` dimension), or select the positions of one cluster with
+        ``data.where(labels == i)``.
 
     Examples
     --------
@@ -429,197 +525,35 @@ def clusters(
 
         # Perform a k-means clustering analysis using 3 clusters, applying a principal component analysis to the spatial
         # mapping data using 4 principal components
-        cluster_map1, cluster_disps1 = SM.clusters(num_clusters=3, PCs=4)
+        labels = SM.ML.clusters(num_clusters=3, PCs=4)
+
+        # Average dispersion of each cluster (with a cluster dimension), and a plot of them and of the cluster map
+        cluster_disps = SM.groupby(labels).mean()
+        cluster_disps.plot(col='cluster', y='eV')
+        labels.plot(y='x2', cmap='cividis')
+
+        # Spectra of the positions in cluster 0 (the others become NaN)
+        SM_cluster0 = SM.where(labels == 0)
 
         # Perform a k-means clustering analysis using 3 clusters on spatial mapping MDCs
-        cluster_map2, cluster_disps2 = SM.clusters(num_clusters=3, use_PCA=False, extract='MDC', E=73.42, dE=0.02)
+        labels2 = SM.ML.clusters(num_clusters=3, use_PCA=False, extract='MDC', E=73.42, dE=0.02)
 
     """
-    # Prevent unwanted overwriting of original data
-    data = data.copy(deep=True)
-
-    # Represent spatial mapping data as a tabular pandas dataframe
-    df = data.ML_pre_proc(
-        extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
-    )
-
-    # Perform principal component analysis if PCA is True
+    X = _features(data, extract, E, dE, k, dk, scale, norm)
     if use_PCA:
-        pca = PCA(n_components=PCs)  # Define PCA model
-        principal_components = pca.fit_transform(
-            df
-        )  # Fit PCA model to data and get principal components
-        df = pd.DataFrame(
-            data=principal_components
-        )  # Get principal components in tabular pandas dataframe format
+        pca, X = _fit_pca(X, PCs, seed, pca_method)
+        X = _pca_scores(pca, X)
 
     # Perform k-means clustering analysis for the number of clusters (k) requested
-    model, labels = perform_k_means(data=df, k=num_clusters, n_init=n_init)
-    classification_map_data = labels.reshape(
-        len(data.x1), len(data.x2)
-    )  # Reshape 1D labels to 2D
-    classification_map = xr.DataArray(
-        classification_map_data,
+    _, labels, _ = _kmeans(X, [num_clusters], n_init, seed, kmeans_method)[0]
+    return xr.DataArray(
+        labels.reshape(len(data.x1), len(data.x2)),
         dims=("x1", "x2"),
         coords={"x1": data.x1, "x2": data.x2},
+        name="cluster",
     )
 
-    # Extract cluster center of each cluster (not done using cluster centers so that we can get dispersions if MDC/EDC
-    # extraction is used)
-    cluster_average_disps = []  # Empty list to store average dispersions
-    # Loop through cluster labels
-    for cluster in range(num_clusters):
-        current_disps = []
-        # Loop through spatial positions
-        for i in range(len(data.x1)):
-            for j in range(len(data.x2)):
-                # If current spatial position is assigned to current cluster
-                if float(classification_map.isel(x1=i).isel(x2=j)) == cluster:
-                    current_disps.append(data.isel(x1=i).isel(x2=j).copy(deep=True))
-        # Sum dispersions with the same cluster label
-        total_disp = current_disps[0]
-        for i in range(1, len(current_disps)):
-            total_disp += current_disps[i]
-        cluster_average_disps.append(total_disp / len(current_disps))
 
-    # Find maximum vmax of the averaged cluster dispersions so intensity variations between terminations can be observed
-    if not robust and not vmax:
-        max_cluster_disps_vmax = 0
-        for disp in cluster_average_disps:
-            if float(disp.max()) > max_cluster_disps_vmax:
-                max_cluster_disps_vmax = float(disp.max())
-
-    # Plot integrated spectral weight and k-means clustering labels spatial maps
-    fig, axes = plt.subplots(figsize=(12, 5), ncols=2)
-    data.tot().plot(
-        ax=axes[0], cmap="cividis", y="x2", cbar_kwargs={"label": "Intensity"}
-    )
-    classification_map.plot(
-        ax=axes[1],
-        cmap="cividis",
-        y="x2",
-        cbar_kwargs={"ticks": range(num_clusters), "label": "Cluster"},
-    )
-    axes[0].set_title("Integrated spectral weight")
-    axes[1].set_title("k-means clustering (k=" + str(num_clusters) + ")")
-    plt.tight_layout()
-    plt.show()
-
-    # Plot average dispersion of each cluster
-    cluster_average_titles = [
-        "Cluster " + str(i) for i in range(num_clusters)
-    ]  # Titles for plots
-    if vmax:
-        plot_grid(
-            cluster_average_disps,
-            titles=cluster_average_titles,
-            cmap="binary",
-            y="eV",
-            ncols=num_clusters,
-            vmin=vmin,
-            vmax=vmax,
-            cbar_kwargs={"label": None},
-        )
-    else:
-        if not robust:
-            plot_grid(
-                cluster_average_disps,
-                titles=cluster_average_titles,
-                cmap="binary",
-                y="eV",
-                ncols=num_clusters,
-                vmin=vmin,
-                vmax=max_cluster_disps_vmax,
-                cbar_kwargs={"label": None},
-            )
-        else:
-            plot_grid(
-                cluster_average_disps,
-                titles=cluster_average_titles,
-                cmap="binary",
-                y="eV",
-                ncols=num_clusters,
-                robust=True,
-                cbar_kwargs={"label": None},
-            )
-    plt.tight_layout()
-    plt.show()
-
-    # If a PCA was used on full dispersions, plot also the reconstructed cluster centers
-    if use_PCA and extract == "dispersion":
-        # Get non-spatial coordinates
-        coords = list(data.dims)
-        coords.remove("x1")
-        coords.remove("x2")
-
-        # Get reconstructed cluster center dispersions from reduced dimensionality dataset
-        reconstructed_cluster_centers = pca.inverse_transform(
-            model.cluster_centers_
-        ).reshape(num_clusters, len(data.coords[coords[0]]), len(data.coords[coords[1]]))
-        reconstructed_cluster_centers_disps = []
-        for center in reconstructed_cluster_centers:
-            disp_xarray = xr.DataArray(
-                center,
-                dims=(coords[0], coords[1]),
-                coords={
-                    coords[0]: data.coords[coords[0]],
-                    coords[1]: data.coords[coords[1]],
-                },
-            )
-            reconstructed_cluster_centers_disps.append(disp_xarray)
-
-        # Find maximum vmax of the reconstructed cluster center dispersions so intensity variations between
-        # terminations can be observed
-        if not robust and not vmax:
-            max_reconstructed_cluster_disps_vmax = 0
-            for disp in reconstructed_cluster_centers_disps:
-                if float(disp.max()) > max_reconstructed_cluster_disps_vmax:
-                    max_reconstructed_cluster_disps_vmax = float(disp.max())
-
-        # reconstructed cluster center dispersions
-        reconstructed_cluster_centers_titles = [
-            "Cluster " + str(i) + " (reconstructed)" for i in range(num_clusters)
-        ]  # Titles for plots
-        if vmax:
-            plot_grid(
-                reconstructed_cluster_centers_disps,
-                titles=reconstructed_cluster_centers_titles,
-                cmap="binary",
-                y="eV",
-                ncols=num_clusters,
-                vmin=vmin,
-                vmax=vmax,
-                cbar_kwargs={"label": None},
-            )
-        else:
-            if not robust:
-                plot_grid(
-                    reconstructed_cluster_centers_disps,
-                    titles=reconstructed_cluster_centers_titles,
-                    cmap="binary",
-                    y="eV",
-                    ncols=num_clusters,
-                    vmin=vmin,
-                    vmax=max_reconstructed_cluster_disps_vmax,
-                    cbar_kwargs={"label": None},
-                )
-            else:
-                plot_grid(
-                    reconstructed_cluster_centers_disps,
-                    titles=reconstructed_cluster_centers_titles,
-                    cmap="binary",
-                    y="eV",
-                    ncols=num_clusters,
-                    robust=True,
-                    cbar_kwargs={"label": None},
-                )
-        plt.tight_layout()
-        plt.show()
-
-    return classification_map, cluster_average_disps
-
-
-@register_accessor(xr.DataArray)
 def PCA_explore(
     data,
     PCs_range=None,
@@ -630,7 +564,8 @@ def PCA_explore(
     k=0,
     dk=0,
     scale=False,
-    norm=False,
+    norm=True,
+    pca_method="auto",
 ):
     """Perform an exploratory principal component analysis on a spatial map for a range of principal components.
 
@@ -650,7 +585,6 @@ def PCA_explore(
             dispersion
             MDC
             EDC
-        Selecting MDC/EDC will rapidly increase calculation time.
 
     E : float, optional
         Energy of MDCs to extract. Defaults to 0.
@@ -669,7 +603,15 @@ def PCA_explore(
         standard deviation). Defaults to False.
 
     norm : bool, optional
-        Whether to normalise the data at each spatial position. Defaults to False.
+        Whether to divide the spectrum at each spatial position by its mean, so that positions are compared by spectral
+        shape rather than overall intensity (which can follow topography or focus). Defaults to True.
+
+    pca_method : {"auto", "exact", "incremental"}, optional
+        PCA algorithm. "exact" fits scikit-learn's PCA to the whole table of features, loading it into memory if the
+        data are lazy. "incremental" fits IncrementalPCA to one block of positions at a time, so the table is never
+        held in memory as a whole; it is several times slower, and its components that describe the signal agree
+        closely with the exact ones. Defaults to "auto": "incremental" if the data are lazy and the table is larger
+        than ``pks.opts.FileIO.lazy_size`` (1 GB by default), otherwise "exact".
 
     Examples
     --------
@@ -680,35 +622,21 @@ def PCA_explore(
         SM = load('SM.ibw')
 
         # Perform an exploratory PCA on spatial mapping data for numbers of principal components ranging from 1 to 5
-        SM.PCA_explore()
+        SM.ML.PCA_explore()
 
         # Perform an exploratory PCA on spatial mapping MDCs for numbers of principal components ranging from 1 to 10
-        SM.PCA_explore(PCs_range=range(1,11), extract='MDC', E=73.42, dE=0.02)
+        SM.ML.PCA_explore(PCs_range=range(1,11), extract='MDC', E=73.42, dE=0.02)
 
     """
     if PCs_range is None:
         # Default range of principal components to test
         PCs_range = range(1, 6)
 
-    # Prevent unwanted overwriting of original data
-    data = data.copy(deep=True)
-
-    # Represent spatial mapping data as a tabular pandas dataframes
-    df = data.ML_pre_proc(
-        extract=extract, E=E, dE=dE, k=k, dk=dk, scale=scale, norm=norm
-    )
-
-    summed_var_ratio = []  # Empty list to store explained variance fractions
-
-    # Loop through the range of principal components to test, and perform PCA at each
-    for num_principal_components in tqdm(PCs_range, desc="Calculating", colour="CYAN"):
-        model = PCA(n_components=num_principal_components)  # Define PCA model
-        model.fit(df)  # Fit PCA model to dataset
-        summed_var_ratio.append(
-            np.sum(model.explained_variance_ratio_)
-        )  # Append the total explained variance fractions of each model
-    clear_output()  # Remove progress bar
-
+    # One fit with the most components gives the explained variance of every smaller number of them
+    X = _features(data, extract, E, dE, k, dk, scale, norm)
+    model, _ = _fit_pca(X, max(PCs_range), method=pca_method)
+    cumulative = np.cumsum(model.explained_variance_ratio_)
+    summed_var_ratio = [cumulative[n - 1] for n in PCs_range]
     # Check minimum number of principal axes required to exceed explained variance fraction threshold
     num_principal_axes = "Unknown"
     for i, item in enumerate(summed_var_ratio):

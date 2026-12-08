@@ -1,6 +1,7 @@
 """Build a page listing all `peaks` added xarray accessors based on the
 `functions_to_register` dictionary defined in `peaks.core.accessors.dataarray_accessors`
-plus the methods on the `.tr` namespace accessor in `peaks.time_resolved.accessors`
+plus the methods on the `.tr` namespace accessor in `peaks.time_resolved.accessors` and the
+`.ML` namespace accessor in `peaks.core.accessors.dataarray_accessors`
 
 Write to `docs/source/explanations/peaks_accessors.md`
 """
@@ -76,6 +77,14 @@ def _tr_rows() -> list[tuple[str, str]]:
     return rows
 
 
+# ML accessors: listed from their registry, without importing the optional ML modules
+def _ml_rows() -> list[tuple[str, str]]:
+    mod = importlib.import_module("peaks.core.accessors.dataarray_accessors")
+    return [
+        (f"ML.{name}", f"{module}.{name}") for name, module in mod.ml_functions.items()
+    ]
+
+
 # assemble the full page content
 def _build_page() -> str:
     intro = dedent(
@@ -138,6 +147,17 @@ def _build_page() -> str:
         """
     )
 
+    ml_heading = dedent(
+        """\
+
+        ## Machine learning accessors (`.ML` namespace)
+
+        Accessed via the `.ML` namespace, e.g. `da.ML.clusters(...)`, for spatial maps. These need the optional
+        `scikit-learn` (`pip install "peaks-arpes[ML]"`).
+
+        """
+    )
+
     tr_rows = _tr_rows()
     tr_section = _format_table(tr_rows) if tr_rows else "_None detected._\n"
 
@@ -152,6 +172,8 @@ def _build_page() -> str:
         + _format_table(_datatree_iter_rows())
         + tr_heading
         + tr_section
+        + ml_heading
+        + _format_table(_ml_rows())
     )
 
 

@@ -842,12 +842,12 @@ Functions in `peaks.bz` for computing and plotting Brillouin zones and high-symm
 
 ## Machine learning tools
 
-Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatial mapping data. All accessor methods operate on 4D spatial-mapping DataArrays with dimensions `(x1, x2, eV, theta_par/k_par)`. Require `scikit-learn`. **`scikit-learn` is an optional dependency** — install with `pip install scikit-learn`.
+Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatial mapping data, accessed via the `.ML` namespace (e.g. `data.ML.clusters(...)`). All accessor methods operate on 4D spatial-mapping DataArrays with dimensions `(x1, x2, eV, theta_par/k_par)`. Lazily loaded (dask) maps need not fit in memory: when the feature table is lazy and larger than `pks.opts.FileIO.lazy_size` (1 GB by default), PCA is fitted block by block (IncrementalPCA; a few times slower) and k-means without PCA uses mini-batches. Require `scikit-learn`. **`scikit-learn` is an optional dependency** — install with `pip install scikit-learn`.
 
 ### ML_pre_proc
 
-- description: Convert a 4D spatial-mapping DataArray into a flat `pandas.DataFrame` where each row is a spatial position and each column is a spectral feature (full dispersion, MDC, or EDC). This is the required input format for all other ML tools.
-- function: xr.DataArray accessor .ML_pre_proc()
+- description: Convert a 4D spatial-mapping DataArray into a flat `pandas.DataFrame` where each row is a spatial position and each column is a spectral feature (full dispersion, MDC, or EDC), held in memory. The other ML tools build the same table internally (block by block for large lazy data), so this is only needed for custom scikit-learn pipelines.
+- function: xr.DataArray accessor .ML.ML_pre_proc()
 - parameters:
   - extract: str (optional, default='dispersion') — what to use as features per spatial position: 'dispersion' (full 2D spectrum flattened), 'MDC', or 'EDC'
   - E: float (optional, default=0) — energy value for MDC extraction
@@ -855,9 +855,9 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - k: float (optional, default=0) — momentum/angle value for EDC extraction
   - dk: float (optional, default=0) — EDC integration window (total width, integrates ±dk/2)
   - scale: bool (optional, default=False) — apply StandardScaler (zero-mean, unit-variance) to features
-  - norm: bool (optional, default=False) — normalise the spectrum at each spatial position before feature extraction
+  - norm: bool (optional, default=True) — divide each spectrum by its mean before feature extraction, to compare spectral shape rather than intensity
 - returns: pandas.DataFrame — shape (n_spatial_positions, n_features)
-- when_to_use: Always call first before `perform_k_means`, `clusters`, `clusters_explore`, or `PCA_explore`; also useful for custom scikit-learn pipelines on spatial mapping data
+- when_to_use: Custom scikit-learn pipelines on spatial mapping data that fits in memory
 - family: ml
 - strategy: feature_extraction
 - cost: medium
@@ -865,9 +865,10 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 ### SM_PCA
 
 - description: Denoise a 4D spatial-mapping DataArray using PCA: flatten the data, reduce to N principal components, then reconstruct. Noise is suppressed because it is distributed across many low-variance components that are discarded. Lower `PCs` gives stronger denoising but may oversimplify the data.
-- function: xr.DataArray accessor .SM_PCA()
+- function: xr.DataArray accessor .ML.SM_PCA()
 - parameters:
   - PCs: int (optional, default=10) — number of principal components to retain for reconstruction
+  - pca_method: str (optional, default='auto') — 'exact' (PCA of the whole table, loaded into memory if lazy), 'incremental' (IncrementalPCA over blocks of positions; slower, signal components agree closely) or 'auto' (incremental if the data are lazy and the table is > `pks.opts.FileIO.lazy_size`, else exact)
 - returns: xr.DataArray — reconstructed spatial map with the same dimensions and coordinates as the input
 - when_to_use: Noisy nanoARPES spatial maps; before clustering or visualisation to improve SNR; use `PCA_explore` first to choose an appropriate number of PCs
 - addresses: noise, large_dataset
@@ -879,7 +880,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 ### PCA_explore
 
 - description: Scan over a range of numbers of principal components and plot the cumulative explained variance fraction vs number of PCs, with a threshold line. Helps determine the minimum number of PCs needed to capture a given fraction of the variance in the spatial map before denoising or clustering.
-- function: xr.DataArray accessor .PCA_explore()
+- function: xr.DataArray accessor .ML.PCA_explore()
 - parameters:
   - PCs_range: range (optional, default=range(1,6)) — range of PC counts to test
   - threshold: float (optional, default=0.95) — target explained variance fraction; a vertical line is drawn at the minimum PC count that reaches this threshold
@@ -889,7 +890,8 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - k: float (optional, default=0) — momentum for EDC extraction
   - dk: float (optional, default=0) — EDC integration window
   - scale: bool (optional, default=False) — apply StandardScaler before PCA
-  - norm: bool (optional, default=False) — normalise each spectrum before feature extraction
+  - norm: bool (optional, default=True) — divide each spectrum by its mean before feature extraction, to compare spectral shape rather than intensity
+  - pca_method: str (optional, default='auto') — 'exact' (PCA of the whole table, loaded into memory if lazy), 'incremental' (IncrementalPCA over blocks of positions; slower, signal components agree closely) or 'auto' (incremental if the data are lazy and the table is > `pks.opts.FileIO.lazy_size`, else exact)
 - returns: None (renders a matplotlib figure)
 - when_to_use: Before `SM_PCA` to choose the number of PCs; before `clusters` or `clusters_explore` to decide whether to use PCA pre-processing and how many components to retain
 - family: ml
@@ -899,10 +901,12 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 ### clusters_explore
 
 - description: Run k-means clustering over a range of cluster counts on a spatial map and plot both the elbow curve (inertia vs k) and a grid of spatial cluster-label maps. Automatically suggests the optimal k using the elbow heuristic. Optionally applies PCA dimensionality reduction before clustering.
-- function: xr.DataArray accessor .clusters_explore()
+- function: xr.DataArray accessor .ML.clusters_explore()
 - parameters:
   - cluster_range: range (optional, default=range(1,7)) — range of cluster counts to test
-  - n_init: int or str (optional, default='auto') — number of k-means restarts per k; 'auto' uses scikit-learn's default
+  - n_init: int or str (optional, default=10) — number of k-means restarts per k, keeping the lowest-inertia result; 'auto' uses scikit-learn's default (one run)
+  - seed: int (optional, default=None) — seed for the random starts of k-means (and PCA): any integer gives reproducible clusters and numbering
+  - kmeans_method: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > `pks.opts.FileIO.lazy_size`, i.e. large lazy data with use_PCA=False)
   - use_PCA: bool (optional, default=True) — apply PCA before clustering
   - PCs: int (optional, default=3) — number of principal components for PCA pre-processing
   - extract: str (optional, default='dispersion') — feature type: 'dispersion', 'MDC', or 'EDC'
@@ -911,7 +915,8 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - k: float (optional, default=0) — momentum for EDC extraction
   - dk: float (optional, default=0) — EDC integration window
   - scale: bool (optional, default=False) — apply StandardScaler before clustering
-  - norm: bool (optional, default=False) — normalise each spectrum before feature extraction
+  - norm: bool (optional, default=True) — divide each spectrum by its mean before feature extraction, to compare spectral shape rather than intensity
+  - pca_method: str (optional, default='auto') — 'exact' (PCA of the whole table, loaded into memory if lazy), 'incremental' (IncrementalPCA over blocks of positions; slower, signal components agree closely) or 'auto' (incremental if the data are lazy and the table is > `pks.opts.FileIO.lazy_size`, else exact)
 - returns: None (renders matplotlib figures)
 - when_to_use: First step of a clustering workflow to identify the optimal number of clusters; before calling `clusters` with a chosen k
 - family: ml
@@ -920,11 +925,13 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 
 ### clusters
 
-- description: Perform k-means clustering on a spatial map for a specified number of clusters, plot the spatial cluster-label map alongside the integrated spectral weight map, and plot the average dispersion for each cluster. Optionally applies PCA before clustering and plots the PCA-reconstructed cluster centres.
-- function: xr.DataArray accessor .clusters()
+- description: Perform k-means clustering on a spatial map for a specified number of clusters, optionally after PCA. Returns the cluster-label map (named `cluster`) and plots nothing; `data.groupby(labels).mean()` gives the average dispersion of each cluster (with a `cluster` dim), `data.where(labels == i)` the spectra of one cluster.
+- function: xr.DataArray accessor .ML.clusters()
 - parameters:
   - num_clusters: int (optional, default=3) — number of clusters
-  - n_init: int or str (optional, default='auto') — number of k-means restarts
+  - n_init: int or str (optional, default=10) — number of k-means restarts, keeping the lowest-inertia result
+  - seed: int (optional, default=None) — seed for the random starts of k-means (and PCA): any integer gives reproducible clusters and numbering
+  - kmeans_method: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > `pks.opts.FileIO.lazy_size`, i.e. large lazy data with use_PCA=False)
   - use_PCA: bool (optional, default=True) — apply PCA before clustering
   - PCs: int (optional, default=3) — number of principal components for PCA pre-processing
   - extract: str (optional, default='dispersion') — feature type: 'dispersion', 'MDC', or 'EDC'
@@ -933,11 +940,9 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - k: float (optional, default=0) — momentum for EDC extraction
   - dk: float (optional, default=0) — EDC integration window
   - scale: bool (optional, default=False) — apply StandardScaler before clustering
-  - norm: bool (optional, default=False) — normalise each spectrum before feature extraction
-  - robust: bool (optional, default=False) — use robust colour scaling in dispersion plots
-  - vmin: float (optional, default=None) — colour scale minimum for dispersion plots
-  - vmax: float (optional, default=None) — colour scale maximum for dispersion plots
-- returns: tuple of (xr.DataArray, list) — (spatial cluster-label map with dims (x1, x2), list of average dispersions per cluster)
+  - norm: bool (optional, default=True) — divide each spectrum by its mean before feature extraction, to compare spectral shape rather than intensity
+  - pca_method: str (optional, default='auto') — 'exact' (PCA of the whole table, loaded into memory if lazy), 'incremental' (IncrementalPCA over blocks of positions; slower, signal components agree closely) or 'auto' (incremental if the data are lazy and the table is > `pks.opts.FileIO.lazy_size`, else exact)
+- returns: xr.DataArray — integer cluster labels with dims (x1, x2), named `cluster`
 - when_to_use: Identifying spatially distinct electronic phases or terminations in nanoARPES; separating contributions from different domains; use after `clusters_explore` to confirm the cluster count
 - family: ml
 - strategy: kmeans

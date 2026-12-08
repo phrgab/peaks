@@ -1,15 +1,13 @@
-"""Functions that utilise machine learning techniques to denoise data."""
+"""PCA denoising of spatial maps."""
 
 # Brendan Edwards 31/10/2023
 
-import xarray as xr
-from sklearn.decomposition import PCA
+import dask.array as da
 
-from peaks.core.accessors.accessor_methods import register_accessor
+from peaks.ML.clustering import _features, _fit_pca, _is_lazy, _pca_scores
 
 
-@register_accessor(xr.DataArray)
-def SM_PCA(data, PCs=10):
+def SM_PCA(data, PCs=10, pca_method="auto"):
     """Perform a principal component analysis on a spatial map, and then reconstruct the spatial map using the reduced
     dimensionality dataset and PCA eigenvectors. Results in a reduction in the information retained by the spatial map,
     but this lost information can just be noise. Thus, this function can act to markedly denoise spatial mapping data.
@@ -23,10 +21,19 @@ def SM_PCA(data, PCs=10):
     PCs : int, optional
         The number of principal components used to perform PCA. Defaults to 10.
 
+    pca_method : {"auto", "exact", "incremental"}, optional
+        PCA algorithm. "exact" fits scikit-learn's PCA to the whole table of features, loading it into memory if the
+        data are lazy. "incremental" fits IncrementalPCA to one block of positions at a time, so the table is never
+        held in memory as a whole; it is several times slower, and its components that describe the signal agree
+        closely with the exact ones. Defaults to "auto": "incremental" if the data are lazy and the table is larger
+        than ``pks.opts.FileIO.lazy_size`` (1 GB by default), otherwise "exact".
+
     Returns
     -------
     Reconstructed_SM : xarray.DataArray
-        The reconstructed spatial map.
+        The reconstructed spatial map, with the units of the data in its attributes. Lazy (dask) for lazily loaded data
+        whose feature table is larger than ``pks.opts.FileIO.lazy_size`` (1 GB by default), unless
+        ``pca_method="exact"``: the PCA is then fitted block by block, and the map is reconstructed when computed.
 
     Examples
     --------
@@ -37,41 +44,23 @@ def SM_PCA(data, PCs=10):
         SM = load('SM.ibw')
 
         # Use a 10 principal components PCA to reduce the information contained a spatial map, effectively denoising it
-        reconstructed_SM1 = SM.SM_PCA()
+        reconstructed_SM1 = SM.ML.SM_PCA()
 
         # Use a 30 principal components PCA to reduce the information contained a spatial map, effectively denoising it
-        reconstructed_SM2 = SM.SM_PCA(PCs=30)
+        reconstructed_SM2 = SM.ML.SM_PCA(PCs=30)
 
     """
-    # Prevent unwanted overwriting of original data
-    data = data.copy(deep=True)
+    # Positions first, so the reconstruction reshapes straight back to these dims, whatever their input order
+    ordered = data.transpose("x1", "x2", ...)
 
-    # Represent spatial mapping data as a tabular pandas DataFrame
-    df = data.ML_pre_proc(extract="dispersion", scale=False)
+    # Fit the PCA, and reconstruct the spatial map from the principal component scores and eigenvectors
+    X = _features(ordered, "dispersion", 0, 0, 0, 0, scale=False, norm=False)
+    pca, X = _fit_pca(X, PCs, method=pca_method)
+    scores = _pca_scores(pca, X)
+    if _is_lazy(X):
+        scores = da.from_array(scores, chunks=(X.chunks[0], -1))
+    reconstructed = (scores @ pca.components_ + pca.mean_).astype(X.dtype)
 
-    # Perform PCA
-    pca = PCA(n_components=PCs)
-    principal_components = pca.fit_transform(df)
-
-    # Reconstruct the spatial map using the reduced dimensionality dataset and PCA eigenvectors
-    reconstructed_data = pca.inverse_transform(principal_components).reshape(
-        len(data.x1), len(data.x2), data.shape[2], data.shape[3]
-    )
-
-    # Represent reconstructed data using xarray format
-    coords = (
-        data.dims
-    )  # Used so function works for any eV/k_par/theta_par combination/order
-    reconstructed_SM = xr.DataArray(
-        reconstructed_data,
-        dims=("x1", "x2", coords[2], coords[3]),
-        coords={
-            "x1": data.x1,
-            "x2": data.x2,
-            coords[2]: data.coords[coords[2]],
-            coords[3]: data.coords[coords[3]],
-        },
-    )
-    reconstructed_SM.attrs = data.attrs
-
-    return reconstructed_SM
+    # Same dims, coords and attrs as the input, in its dim order
+    reconstructed = reconstructed.reshape(ordered.shape)
+    return ordered.pint.dequantify().copy(data=reconstructed).transpose(*data.dims)

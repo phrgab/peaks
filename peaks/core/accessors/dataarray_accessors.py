@@ -1,6 +1,9 @@
 import xarray as xr
 
-from peaks.core.accessors.accessor_methods import register_lazy_accessor
+from peaks.core.accessors.accessor_methods import (
+    PeaksDirectCallAccessor,
+    register_lazy_accessor,
+)
 
 # List of function names and the module they belong to
 functions_to_register = {
@@ -63,3 +66,33 @@ for module_name, func_names in functions_to_register.items():
         accessor_property = register_lazy_accessor(
             func_name, f"peaks.core.{module_name}", xr.DataArray
         )
+
+# The ML tools (optional ML extra, needs scikit-learn), in the .ML namespace, e.g. da.ML.clusters():
+# each module is only imported when one of its functions is called
+ml_functions = {
+    "ML_pre_proc": "peaks.ML.clustering",
+    "PCA_explore": "peaks.ML.clustering",
+    "clusters_explore": "peaks.ML.clustering",
+    "clusters": "peaks.ML.clustering",
+    "SM_PCA": "peaks.ML.denoise",
+}
+
+
+@xr.register_dataarray_accessor("ML")
+class MLAccessor:
+    """Machine learning tools for spatial maps (PCA and k-means clustering), e.g.
+    ``da.ML.clusters(...)``. They need scikit-learn (``pip install 'peaks-arpes[ML]'``).
+    """
+
+    def __init__(self, xarray_obj):
+        self._obj = xarray_obj
+
+
+for _name, _module in ml_functions.items():
+    # As the other lazy accessors (docstring of the function), acting on the DataArray of the namespace
+    register_lazy_accessor(
+        _name,
+        _module,
+        MLAccessor,
+        lambda ml, module, name: PeaksDirectCallAccessor(ml._obj, module, name),
+    )
