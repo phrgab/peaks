@@ -40,6 +40,6 @@ jobs:
           python-version: "3.13"
           cache: "pip"
       - name: Install peaks with dev dependencies
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev,structure]"
       - name: Run unit tests with pytest
         run: pytest

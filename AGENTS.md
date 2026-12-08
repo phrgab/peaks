@@ -832,10 +832,57 @@ Functions in `peaks.bz` for computing and plotting Brillouin zones and high-symm
   - structure_or_lattice: ase.Atoms or ase.lattice.BravaisLattice (required) — crystal structure or Bravais lattice
   - surface: tuple, list, or np.ndarray (optional, default=None) — Miller indices (h, k, l) for a surface BZ; None gives bulk points
   - hv: float (optional, default=None) — photon energy in eV; if given, adds a column with the angle-along-slit for each k-point (assumes 4.5 eV work function)
+  - rotate: float or list (optional, default=0) — rotation in degrees about z (or a rotation vector), as in plot_bz, so the points match a zone plotted or calculated with the same rotate
 - returns: pandas.DataFrame with columns k_x, k_y, k_z, |k|, and optionally angle-along-slit
 - when_to_use: Identifying the positions of Γ, X, M, K etc. in Å^-1 for k-conversion validation; finding the expected slit angle for a high-symmetry point at a given photon energy before the measurement; annotating Fermi surface maps
 - family: structure
 - strategy: symmetry_points
+- cost: low
+
+### bz_corners
+
+- description: Return the corners of the surface Brillouin zone in Å^-1, calculated by ase, in the same orientation as plot_bz and sym_points with the same surface and rotate.
+- function: peaks.bz.utils:bz_corners
+- parameters:
+  - structure_or_lattice: ase.Atoms or ase.lattice.BravaisLattice (required) — crystal structure or Bravais lattice
+  - surface: tuple of int (optional, default=(0,0,1)) — Miller indices (h, k, l) of the surface, with respect to the given cell
+  - rotate: float (optional, default=0) — anticlockwise rotation in degrees
+- returns: numpy.ndarray (N, 2) of (k_x, k_y) corners, anticlockwise
+- when_to_use: Drawing the surface zone on a Fermi surface map (`ax.fill(*corners.T, fill=False)`) or passing it as `bz` to plot_3d_stack/plot_cube
+- family: structure
+- strategy: bz_geometry
+- cost: low
+
+### mark_sym_points
+
+- description: Mark high-symmetry points on an existing plot: a dot and label for (kx, ky) points (Fermi surface maps), or a line and label for single k values (dispersions). Positions are given by the user, e.g. from sym_points. Labels are formatted ('G' → Γ, "K'" → K'), with a bar if bar=True. Each artist is tagged with gid "peaks-sym-point:<name>". Works without ase installed.
+- function: peaks.bz.plotting:mark_sym_points
+- parameters:
+  - points: dict or pandas.DataFrame (required) — {name: (kx, ky)} or {name: k}, or the table from sym_points; a name containing $ is used as the label as given (own LaTeX)
+  - ax: matplotlib.axes.Axes (optional, default=None) — axes to draw on; current axes if None
+  - bar: bool (optional, default=False) — bar over the labels (surface zones)
+  - axis: str (optional, default='x') — for single k values, the axis k runs along ('x' or 'y')
+  - label_pos: str (optional, default='above') — for single k values, where labels go: 'above' (outside the top), 'inside' (inside the top, beside the line) or 'below' (outside the bottom; right/left of the axes for axis='y')
+  - shift: dict (optional, default=None) — {name: (dx, dy)} label offsets in points, to fine-tune positions
+  - style: dict (optional, default=None) — updates to the "marker", "line" and "text" matplotlib arguments; the user default is pks.opts.bz.sym_points
+- returns: list of matplotlib artists
+- when_to_use: Labelling Γ, K, M etc. on Fermi surface maps and dispersions
+- family: display
+- strategy: annotation
+- cost: low
+
+### clip_to_bz
+
+- description: Show the images in an axes (pcolormesh, imshow) only inside a Brillouin zone or other polygon, and fit the axis limits to it (and to any lines, e.g. marks). Works without ase installed.
+- function: peaks.bz.plotting:clip_to_bz
+- parameters:
+  - bz: array (N, 2) or list of them (required) — polygon corners in plot units, e.g. from bz_corners
+  - artists: list (optional, default=None) — what to clip; every image in ax if None
+  - ax: matplotlib.axes.Axes (optional, default=None) — axes to clip; current axes if None
+- returns: matplotlib.path.Path — the clip path in data coordinates
+- when_to_use: Showing a Fermi surface map only within the first Brillouin zone
+- family: display
+- strategy: clip_path
 - cost: low
 
 ---
