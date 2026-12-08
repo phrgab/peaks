@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `fit_gold` takes the polynomial order of the EF correction as `EF_correction_order` (0–7); `EF_correction_type` still works but is deprecated ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- `reference` option for `degrid`, to extract the mesh pattern from a 2D image, e.g. the mean of a map over its scan dimension ([PR#102](https://github.com/phrgab/peaks/pull/102))
 
 ### Fixed
 
@@ -64,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Interpolation-based tools (`k_convert`, `rotate`, `sym_nfold`, `radial_cuts`, `extract_cut`) return float32 for float32 data rather than promoting to float64, halving the output size ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Small updates to tutorials ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Shirley background defaults: `max_iterations` raised from 10 to 50 and `num_avg` from 1 to 3 ([PR#99](https://github.com/phrgab/peaks/pull/99))
+- `degrid` now filters the log of the data, finds mesh peaks relative to the local FFT background and predicts their harmonics, reducing ringing at sharp features; `cutoff` is now a multiple of that background ([PR#102](https://github.com/phrgab/peaks/pull/102))
 
 ### Removed
 
