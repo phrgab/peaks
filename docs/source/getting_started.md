@@ -16,6 +16,8 @@
 
 :::
 
+(optional-dependencies)=
+
 ```{include} ../../README.md
 :start-after: <!-- extras-installation-start -->
 :end-before: <!-- extras-installation-end -->

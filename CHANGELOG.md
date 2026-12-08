@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `fit_gold` takes the polynomial order of the EF correction as `EF_correction_order` (0–7); `EF_correction_type` still works but is deprecated ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - `reference` option for `degrid`, to extract the mesh pattern from a 2D image, e.g. the mean of a map over its scan dimension ([PR#102](https://github.com/phrgab/peaks/pull/102))
+- `seed` option for `clusters` and `clusters_explore`, for reproducible clusters and cluster numbering ([PR#103](https://github.com/phrgab/peaks/pull/103))
+- The ML tools work on lazily loaded spatial maps that do not fit in memory: PCA is fitted block by block, and new `pca_method` and `kmeans_method` options select exact or incremental PCA and exact or mini-batch k-means ([pr#103](https://github.com/phrgab/peaks/pull/103))
 
 ### Fixed
 
@@ -55,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `estimate_EF` (and so `k_convert`) reading a lazily loaded hv scan from file once per photon energy ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Sign error in the Shirley background (`bgs("Shirley")`), which gave the wrong background ([PR#99](https://github.com/phrgab/peaks/pull/99))
 - `plot_DCs` with `ax=` labelled and resized pyplot's current figure instead of the given axes ([PR#101](https://github.com/phrgab/peaks/pull/101))
+- Fixes to ML tools (import errors and accessors registrations, vectorisation for speed-up, dimension-ordering fragility) ([PR#103](https://github.com/phrgab/peaks/pull/103))
 
 ### Changed
 
@@ -66,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Small updates to tutorials ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Shirley background defaults: `max_iterations` raised from 10 to 50 and `num_avg` from 1 to 3 ([PR#99](https://github.com/phrgab/peaks/pull/99))
 - `degrid` now filters the log of the data, finds mesh peaks relative to the local FFT background and predicts their harmonics, reducing ringing at sharp features; `cutoff` is now a multiple of that background ([PR#102](https://github.com/phrgab/peaks/pull/102))
+- The ML tools are accessed via the `.ML` namespace, e.g. `data.ML.clusters(...)` rather than `data.clusters(...)`, and `clusters` no longer plots ([PR#103](https://github.com/phrgab/peaks/pull/103))
+- The ML tools (`ML_pre_proc`, `PCA_explore`, `clusters_explore`, `clusters`) normalise each spectrum by default (`norm=True`), and `norm` now divides by the mean of the spectrum rather than its maximum; pass `norm=False` for the previous default ([PR#103](https://github.com/phrgab/peaks/pull/103))
 
 ### Removed
 
