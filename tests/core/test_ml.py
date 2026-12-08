@@ -96,13 +96,13 @@ def test_sm_pca_keeps_dims_and_reconstructs_exactly(order):
     np.testing.assert_allclose(result, da)
 
 
-def test_clusters_reproducible_with_random_state(monkeypatch):
+def test_clusters_reproducible_with_seed(monkeypatch):
     import matplotlib.pyplot as plt
 
     monkeypatch.setattr(plt, "show", lambda: None)
     da = spatial_map()
-    first = da.ML.clusters(num_clusters=3, PCs=2, random_state=1)
-    second = da.ML.clusters(num_clusters=3, PCs=2, random_state=1)
+    first = da.ML.clusters(num_clusters=3, PCs=2, seed=1)
+    second = da.ML.clusters(num_clusters=3, PCs=2, seed=1)
     xr.testing.assert_equal(first, second)
     plt.close("all")
 
@@ -148,7 +148,7 @@ def small_blocks(monkeypatch):
 def test_clusters_of_lazy_data_in_blocks(small_blocks, use_PCA):
     da, region = two_region_map()
     lazy = da.chunk({"x1": 3})
-    labels = lazy.ML.clusters(num_clusters=2, PCs=2, use_PCA=use_PCA, random_state=0)
+    labels = lazy.ML.clusters(num_clusters=2, PCs=2, use_PCA=use_PCA, seed=0)
     assert same_partition(labels, region)
 
 
@@ -156,7 +156,7 @@ def test_clusters_of_lazy_data_in_blocks(small_blocks, use_PCA):
 def test_clusters_kmeans_method(small_blocks, kmeans_method):
     da, region = two_region_map()
     labels = da.ML.clusters(
-        num_clusters=2, use_PCA=False, kmeans_method=kmeans_method, random_state=0
+        num_clusters=2, use_PCA=False, kmeans_method=kmeans_method, seed=0
     )
     assert same_partition(labels, region)
     with pytest.raises(ValueError, match="kmeans_method must be"):
@@ -192,9 +192,7 @@ def test_pca_method_overrides_auto(small_blocks):
     np.testing.assert_allclose(
         da.ML.SM_PCA(PCs=1, pca_method="incremental"), exact, atol=0.01
     )
-    labels = da.ML.clusters(
-        num_clusters=2, PCs=1, pca_method="incremental", random_state=0
-    )
+    labels = da.ML.clusters(num_clusters=2, PCs=1, pca_method="incremental", seed=0)
     assert same_partition(labels, region)
     with pytest.raises(ValueError, match="pca_method must be"):
         da.ML.PCA_explore(pca_method="fast")

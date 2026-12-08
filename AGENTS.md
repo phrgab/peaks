@@ -905,7 +905,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 - parameters:
   - cluster_range: range (optional, default=range(1,7)) — range of cluster counts to test
   - n_init: int or str (optional, default=10) — number of k-means restarts per k, keeping the lowest-inertia result; 'auto' uses scikit-learn's default (one run)
-  - random_state: int (optional, default=None) — seed for k-means (and PCA) for reproducible clusters and numbering
+  - seed: int (optional, default=None) — seed for the random starts of k-means (and PCA): any integer gives reproducible clusters and numbering
   - kmeans_method: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > `pks.opts.FileIO.lazy_size`, i.e. large lazy data with use_PCA=False)
   - use_PCA: bool (optional, default=True) — apply PCA before clustering
   - PCs: int (optional, default=3) — number of principal components for PCA pre-processing
@@ -930,7 +930,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 - parameters:
   - num_clusters: int (optional, default=3) — number of clusters
   - n_init: int or str (optional, default=10) — number of k-means restarts, keeping the lowest-inertia result
-  - random_state: int (optional, default=None) — seed for k-means (and PCA) for reproducible clusters and numbering
+  - seed: int (optional, default=None) — seed for the random starts of k-means (and PCA): any integer gives reproducible clusters and numbering
   - kmeans_method: str (optional, default='auto') — 'exact' (KMeans on the whole table, loaded into memory if lazy), 'minibatch' (MiniBatchKMeans over blocks of positions; approximate) or 'auto' (exact unless the table is lazy and > `pks.opts.FileIO.lazy_size`, i.e. large lazy data with use_PCA=False)
   - use_PCA: bool (optional, default=True) — apply PCA before clustering
   - PCs: int (optional, default=3) — number of principal components for PCA pre-processing

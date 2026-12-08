@@ -150,13 +150,13 @@ def _row_blocks(X, min_rows=1):
         yield block.compute() if _is_lazy(block) else block
 
 
-def _fit_pca(X, n_components, random_state=None, method="auto"):
+def _fit_pca(X, n_components, seed=None, method="auto"):
     """PCA fitted to X (see pca_method in clusters), and X as used: loaded into memory for an exact fit."""
     if method == "auto":
         method = "incremental" if _is_lazy(X) else "exact"
     if method == "exact":
         X = X.compute() if _is_lazy(X) else X
-        return PCA(n_components=n_components, random_state=random_state).fit(X), X
+        return PCA(n_components=n_components, random_state=seed).fit(X), X
     if method != "incremental":
         raise ValueError("pca_method must be 'auto', 'exact' or 'incremental'.")
     pca = IncrementalPCA(n_components=n_components)
@@ -172,22 +172,22 @@ def _pca_scores(pca, X):
     return np.concatenate([pca.transform(b) for b in _row_blocks(X, pca.n_components)])
 
 
-def _kmeans(X, ks, n_init, random_state, method):
+def _kmeans(X, ks, n_init, seed, method):
     """k-means of the rows of X for each number of clusters in ks: a list of (model, labels, inertia)."""
     if method == "auto":
         method = "minibatch" if _is_lazy(X) else "exact"
     if method == "exact":
         X = X.compute() if _is_lazy(X) else X
-        fits = [perform_k_means(X, k, n_init, random_state) for k in ks]
+        fits = [perform_k_means(X, k, n_init, seed) for k in ks]
         return [(model, labels, model.inertia_) for model, labels in fits]
     if method != "minibatch":
         raise ValueError("kmeans_method must be 'auto', 'exact' or 'minibatch'.")
 
     # n_init restarts for each k, all updated from the same blocks, so each pass reads the data once
     n_runs = 1 if n_init == "auto" else n_init
-    seeds = np.random.RandomState(random_state).randint(2**31 - 1, size=n_runs)
+    run_seeds = np.random.RandomState(seed).randint(2**31 - 1, size=n_runs)
     models = {
-        k: [MiniBatchKMeans(n_clusters=k, n_init=1, random_state=seed) for seed in seeds]
+        k: [MiniBatchKMeans(n_clusters=k, n_init=1, random_state=s) for s in run_seeds]
         for k in ks
     }
     n_blocks = len(_block_edges(X, max(ks)))
@@ -212,7 +212,7 @@ def _kmeans(X, ks, n_init, random_state, method):
     return result
 
 
-def perform_k_means(data, k=3, n_init=10, random_state=None):
+def perform_k_means(data, k=3, n_init=10, seed=None):
     """Perform k-means clustering using scikit-learn.
 
     Parameters
@@ -229,9 +229,9 @@ def perform_k_means(data, k=3, n_init=10, random_state=None):
         local minima, so repeats are required to check for this. Defaults to 10; 'auto' uses scikit-learn's
         default (a single run with k-means++ initialisation).
 
-    random_state : int, optional
-        Seed for the random starts of k-means (and of the randomised PCA solver), for reproducible clusters and
-        cluster numbering. Defaults to None (different on each call).
+    seed : int, optional
+        Seed for the starting cluster centres of k-means: any integer gives the same clusters, numbered the same way,
+        on every call. Defaults to None (a fresh seed each call).
 
     Returns
     -------
@@ -260,7 +260,7 @@ def perform_k_means(data, k=3, n_init=10, random_state=None):
 
     """
     # Create a k-means clustering model
-    model = KMeans(n_clusters=k, n_init=n_init, random_state=random_state)
+    model = KMeans(n_clusters=k, n_init=n_init, random_state=seed)
 
     # Fit the model; labels_ holds the cluster of each sample
     model.fit(data)
@@ -272,7 +272,7 @@ def clusters_explore(
     data,
     cluster_range=None,
     n_init=10,
-    random_state=None,
+    seed=None,
     kmeans_method="auto",
     use_PCA=True,
     pca_method="auto",
@@ -301,9 +301,11 @@ def clusters_explore(
         local minima, so repeats are required to check for this. Defaults to 10; 'auto' uses scikit-learn's
         default (a single run with k-means++ initialisation).
 
-    random_state : int, optional
-        Seed for the random starts of k-means (and of the randomised PCA solver), for reproducible clusters and
-        cluster numbering. Defaults to None (different on each call).
+    seed : int, optional
+        Seed for the random choices: the starting cluster centres of k-means (and the randomised PCA solver used for
+        large tables). Any integer gives the same clusters, numbered the same way, on every call with the same data and
+        options; the value itself has no meaning. Defaults to None: a fresh seed each call, so the numbering of the
+        clusters, and positions near the boundaries between them, can change between calls.
 
     kmeans_method : {"auto", "exact", "minibatch"}, optional
         k-means algorithm. "exact" runs scikit-learn's KMeans on the whole table of features (or of principal
@@ -375,12 +377,12 @@ def clusters_explore(
 
     X = _features(data, extract, E, dE, k, dk, scale, norm)
     if use_PCA:
-        pca, X = _fit_pca(X, PCs, random_state, pca_method)
+        pca, X = _fit_pca(X, PCs, seed, pca_method)
         X = _pca_scores(pca, X)
 
     # Perform k-means clustering analysis for the range of number of clusters (k) requested
     k_titles = ["k=" + str(k) for k in cluster_range]  # Titles for plots
-    fits = _kmeans(X, list(cluster_range), n_init, random_state, kmeans_method)
+    fits = _kmeans(X, list(cluster_range), n_init, seed, kmeans_method)
     inertias = [inertia for _, _, inertia in fits]
     classification_maps = [
         xr.DataArray(
@@ -422,7 +424,7 @@ def clusters(
     data,
     num_clusters=3,
     n_init=10,
-    random_state=None,
+    seed=None,
     kmeans_method="auto",
     use_PCA=True,
     pca_method="auto",
@@ -452,9 +454,11 @@ def clusters(
         local minima, so repeats are required to check for this. Defaults to 10; 'auto' uses scikit-learn's
         default (a single run with k-means++ initialisation).
 
-    random_state : int, optional
-        Seed for the random starts of k-means (and of the randomised PCA solver), for reproducible clusters and
-        cluster numbering. Defaults to None (different on each call).
+    seed : int, optional
+        Seed for the random choices: the starting cluster centres of k-means (and the randomised PCA solver used for
+        large tables). Any integer gives the same clusters, numbered the same way, on every call with the same data and
+        options; the value itself has no meaning. Defaults to None: a fresh seed each call, so the numbering of the
+        clusters, and positions near the boundaries between them, can change between calls.
 
     kmeans_method : {"auto", "exact", "minibatch"}, optional
         k-means algorithm. "exact" runs scikit-learn's KMeans on the whole table of features (or of principal
@@ -537,11 +541,11 @@ def clusters(
     """
     X = _features(data, extract, E, dE, k, dk, scale, norm)
     if use_PCA:
-        pca, X = _fit_pca(X, PCs, random_state, pca_method)
+        pca, X = _fit_pca(X, PCs, seed, pca_method)
         X = _pca_scores(pca, X)
 
     # Perform k-means clustering analysis for the number of clusters (k) requested
-    _, labels, _ = _kmeans(X, [num_clusters], n_init, random_state, kmeans_method)[0]
+    _, labels, _ = _kmeans(X, [num_clusters], n_init, seed, kmeans_method)[0]
     return xr.DataArray(
         labels.reshape(len(data.x1), len(data.x2)),
         dims=("x1", "x2"),
