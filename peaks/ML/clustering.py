@@ -77,10 +77,10 @@ def ML_pre_proc(
         SM = load('SM.ibw')
 
         # Get spatial mapping data in a tabular pandas dataframe format
-        SM_df1 = SM.ML_pre_proc()
+        SM_df1 = SM.ML.ML_pre_proc()
 
         # Get spatial mapping MDCs in a tabular pandas dataframe format
-        SM_df2 = SM.ML_pre_proc(extract='MDC', E=73.42, dE=0.02)
+        SM_df2 = SM.ML.ML_pre_proc(extract='MDC', E=73.42, dE=0.02)
 
     """
     X = _features(data, extract, E, dE, k, dk, scale, norm)
@@ -250,7 +250,7 @@ def perform_k_means(data, k=3, n_init=10, random_state=None):
         SM = load('SM.ibw')
 
         # Get spatial mapping data in a tabular pandas dataframe format
-        SM_df = SM.ML_pre_proc()
+        SM_df = SM.ML.ML_pre_proc()
 
         # Perform k-means clustering analysis for 3 clusters
         model1, labels1 = perform_k_means(SM_df)
@@ -362,11 +362,11 @@ def clusters_explore(
 
         # Perform an exploratory k-means clustering analysis for numbers of clusters ranging from 1 to 6, applying a
         # principal component analysis to the spatial mapping data using 3 principal components
-        SM.clusters_explore()
+        SM.ML.clusters_explore()
 
         # Perform an exploratory k-means clustering analysis on spatial mapping MDCs for numbers of clusters ranging
         # from 1 to 10
-        SM.clusters_explore(cluster_range=range(1,11), use_PCA=False, extract='MDC', E=73.42, dE=0.02)
+        SM.ML.clusters_explore(cluster_range=range(1,11), use_PCA=False, extract='MDC', E=73.42, dE=0.02)
 
     """
     if cluster_range is None:
@@ -532,10 +532,10 @@ def clusters(
 
         # Perform a k-means clustering analysis using 3 clusters, applying a principal component analysis to the spatial
         # mapping data using 4 principal components
-        cluster_map1, cluster_disps1 = SM.clusters(num_clusters=3, PCs=4)
+        cluster_map1, cluster_disps1 = SM.ML.clusters(num_clusters=3, PCs=4)
 
         # Perform a k-means clustering analysis using 3 clusters on spatial mapping MDCs
-        cluster_map2, cluster_disps2 = SM.clusters(num_clusters=3, use_PCA=False, extract='MDC', E=73.42, dE=0.02)
+        cluster_map2, cluster_disps2 = SM.ML.clusters(num_clusters=3, use_PCA=False, extract='MDC', E=73.42, dE=0.02)
 
     """
     X = _features(data, extract, E, dE, k, dk, scale, norm)
@@ -775,10 +775,10 @@ def PCA_explore(
         SM = load('SM.ibw')
 
         # Perform an exploratory PCA on spatial mapping data for numbers of principal components ranging from 1 to 5
-        SM.PCA_explore()
+        SM.ML.PCA_explore()
 
         # Perform an exploratory PCA on spatial mapping MDCs for numbers of principal components ranging from 1 to 10
-        SM.PCA_explore(PCs_range=range(1,11), extract='MDC', E=73.42, dE=0.02)
+        SM.ML.PCA_explore(PCs_range=range(1,11), extract='MDC', E=73.42, dE=0.02)
 
     """
     if PCs_range is None:

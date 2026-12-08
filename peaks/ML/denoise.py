@@ -44,10 +44,10 @@ def SM_PCA(data, PCs=10, pca_method="auto"):
         SM = load('SM.ibw')
 
         # Use a 10 principal components PCA to reduce the information contained a spatial map, effectively denoising it
-        reconstructed_SM1 = SM.SM_PCA()
+        reconstructed_SM1 = SM.ML.SM_PCA()
 
         # Use a 30 principal components PCA to reduce the information contained a spatial map, effectively denoising it
-        reconstructed_SM2 = SM.SM_PCA(PCs=30)
+        reconstructed_SM2 = SM.ML.SM_PCA(PCs=30)
 
     """
     # Positions first, so the reconstruction reshapes straight back to these dims, whatever their input order

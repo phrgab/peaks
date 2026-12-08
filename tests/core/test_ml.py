@@ -22,7 +22,7 @@ def spatial_map():
 @pytest.mark.parametrize("norm", [False, True])
 def test_ml_pre_proc_one_row_per_position(norm):
     da = spatial_map()
-    df = da.ML_pre_proc(norm=norm)
+    df = da.ML.ML_pre_proc(norm=norm)
     assert df.shape == (6, 20)
     # rows run over x1, then x2 fastest; columns over the spectrum in its dim order
     for row, (i, j) in enumerate((i, j) for i in range(2) for j in range(3)):
@@ -38,17 +38,23 @@ def test_norm_leaves_empty_positions_zero(units):
     da[{"x1": 0, "x2": 1}] = 0
     if units:
         da = da.pint.quantify(units)
-    df = da.ML_pre_proc()
+    df = da.ML.ML_pre_proc()
     assert np.isfinite(df.values).all()
     assert (df.iloc[1] == 0).all()
 
 
+def test_ml_tools_only_in_ml_namespace():
+    for name in ("ML_pre_proc", "PCA_explore", "clusters_explore", "clusters", "SM_PCA"):
+        assert callable(getattr(xr.DataArray.ML, name))
+        assert not hasattr(xr.DataArray, name)
+
+
 def test_ml_pre_proc_edc_and_bad_extract():
     da = spatial_map()
-    df = da.ML_pre_proc(extract="EDC", k=0, norm=False)
+    df = da.ML.ML_pre_proc(extract="EDC", k=0, norm=False)
     np.testing.assert_allclose(df.iloc[1].values, da.isel(x1=0, x2=1).sel(theta_par=0))
     with pytest.raises(ValueError, match="extract must be"):
-        da.ML_pre_proc(extract="FS")
+        da.ML.ML_pre_proc(extract="FS")
 
 
 def test_clusters_average_each_cluster(monkeypatch):
@@ -56,7 +62,7 @@ def test_clusters_average_each_cluster(monkeypatch):
 
     monkeypatch.setattr(plt, "show", lambda: None)
     da = spatial_map()
-    labels, averages = da.clusters(num_clusters=2, use_PCA=False, n_init=1)
+    labels, averages = da.ML.clusters(num_clusters=2, use_PCA=False, n_init=1)
     for cluster, average in enumerate(averages):
         members = [
             da.sel(x1=x1, x2=x2)
@@ -66,7 +72,7 @@ def test_clusters_average_each_cluster(monkeypatch):
         ]
         np.testing.assert_allclose(average, sum(members) / len(members))
     quantified = da.pint.quantify("count/s")
-    _, averages = quantified.clusters(num_clusters=2, use_PCA=False)
+    _, averages = quantified.ML.clusters(num_clusters=2, use_PCA=False)
     assert all(average.pint.units == quantified.pint.units for average in averages)
     plt.close("all")
 
@@ -74,7 +80,7 @@ def test_clusters_average_each_cluster(monkeypatch):
 @pytest.mark.parametrize("order", [None, ("eV", "theta_par", "x2", "x1")])
 def test_sm_pca_keeps_dims_and_reconstructs_exactly(order):
     da = spatial_map() if order is None else spatial_map().transpose(*order)
-    result = da.SM_PCA(PCs=6)  # as many components as positions: exact
+    result = da.ML.SM_PCA(PCs=6)  # as many components as positions: exact
     assert result.dims == da.dims
     np.testing.assert_allclose(result, da)
 
@@ -84,8 +90,8 @@ def test_clusters_reproducible_with_random_state(monkeypatch):
 
     monkeypatch.setattr(plt, "show", lambda: None)
     da = spatial_map()
-    first, _ = da.clusters(num_clusters=3, PCs=2, random_state=1)
-    second, _ = da.clusters(num_clusters=3, PCs=2, random_state=1)
+    first, _ = da.ML.clusters(num_clusters=3, PCs=2, random_state=1)
+    second, _ = da.ML.clusters(num_clusters=3, PCs=2, random_state=1)
     xr.testing.assert_equal(first, second)
     plt.close("all")
 
@@ -131,7 +137,7 @@ def small_blocks(monkeypatch):
 def test_clusters_of_lazy_data_in_blocks(small_blocks, use_PCA):
     da, region = two_region_map()
     lazy = da.chunk({"x1": 3})
-    labels, averages = lazy.clusters(
+    labels, averages = lazy.ML.clusters(
         num_clusters=2, PCs=2, use_PCA=use_PCA, random_state=0
     )
     assert same_partition(labels, region)
@@ -144,12 +150,12 @@ def test_clusters_of_lazy_data_in_blocks(small_blocks, use_PCA):
 @pytest.mark.parametrize("kmeans_method", ["exact", "minibatch"])
 def test_clusters_kmeans_method(small_blocks, kmeans_method):
     da, region = two_region_map()
-    labels, _ = da.clusters(
+    labels, _ = da.ML.clusters(
         num_clusters=2, use_PCA=False, kmeans_method=kmeans_method, random_state=0
     )
     assert same_partition(labels, region)
     with pytest.raises(ValueError, match="kmeans_method must be"):
-        da.clusters(num_clusters=2, kmeans_method="fast")
+        da.ML.clusters(num_clusters=2, kmeans_method="fast")
 
 
 def test_lazy_pca_matches_in_memory(small_blocks):
@@ -163,35 +169,35 @@ def test_lazy_pca_matches_in_memory(small_blocks):
     exact = clustering._fit_pca(X.compute(), 1)[0].explained_variance_ratio_
     np.testing.assert_allclose(lazy, exact, rtol=1e-3)
 
-    result = da.chunk({"x1": 3}).SM_PCA(PCs=1)
+    result = da.chunk({"x1": 3}).ML.SM_PCA(PCs=1)
     assert result.chunks is not None  # reconstructed lazily
     # Batched PCA is approximate: equal well within the noise (0.3)
-    np.testing.assert_allclose(result.compute(), da.SM_PCA(PCs=1), atol=0.01)
+    np.testing.assert_allclose(result.compute(), da.ML.SM_PCA(PCs=1), atol=0.01)
 
 
 def test_pca_method_overrides_auto(small_blocks):
     da, region = two_region_map()
     lazy = da.chunk({"x1": 3})
-    exact = da.SM_PCA(PCs=1)
+    exact = da.ML.SM_PCA(PCs=1)
     # exact on lazy data: loaded into memory, so reconstructed in memory and exactly as for in-memory data
-    forced_exact = lazy.SM_PCA(PCs=1, pca_method="exact")
+    forced_exact = lazy.ML.SM_PCA(PCs=1, pca_method="exact")
     assert forced_exact.chunks is None
     np.testing.assert_allclose(forced_exact, exact, rtol=1e-6)
     # incremental on in-memory data: block by block, close to exact
     np.testing.assert_allclose(
-        da.SM_PCA(PCs=1, pca_method="incremental"), exact, atol=0.01
+        da.ML.SM_PCA(PCs=1, pca_method="incremental"), exact, atol=0.01
     )
-    labels, _ = da.clusters(
+    labels, _ = da.ML.clusters(
         num_clusters=2, PCs=1, pca_method="incremental", random_state=0
     )
     assert same_partition(labels, region)
     with pytest.raises(ValueError, match="pca_method must be"):
-        da.PCA_explore(pca_method="fast")
+        da.ML.PCA_explore(pca_method="fast")
 
 
 def test_ml_pre_proc_scale_matches_standard_scaler():
     from sklearn.preprocessing import StandardScaler
 
     da = spatial_map()
-    want = StandardScaler().fit_transform(da.ML_pre_proc().values)
-    np.testing.assert_allclose(da.ML_pre_proc(scale=True).values, want, atol=1e-12)
+    want = StandardScaler().fit_transform(da.ML.ML_pre_proc().values)
+    np.testing.assert_allclose(da.ML.ML_pre_proc(scale=True).values, want, atol=1e-12)

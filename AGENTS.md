@@ -842,12 +842,12 @@ Functions in `peaks.bz` for computing and plotting Brillouin zones and high-symm
 
 ## Machine learning tools
 
-Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatial mapping data. All accessor methods operate on 4D spatial-mapping DataArrays with dimensions `(x1, x2, eV, theta_par/k_par)`. Lazily loaded (dask) maps need not fit in memory: when the feature table is lazy and larger than `pks.opts.FileIO.lazy_size` (1 GB by default), PCA is fitted block by block (IncrementalPCA; a few times slower) and k-means without PCA uses mini-batches. Require `scikit-learn`. **`scikit-learn` is an optional dependency** — install with `pip install scikit-learn`.
+Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatial mapping data, accessed via the `.ML` namespace (e.g. `data.ML.clusters(...)`). All accessor methods operate on 4D spatial-mapping DataArrays with dimensions `(x1, x2, eV, theta_par/k_par)`. Lazily loaded (dask) maps need not fit in memory: when the feature table is lazy and larger than `pks.opts.FileIO.lazy_size` (1 GB by default), PCA is fitted block by block (IncrementalPCA; a few times slower) and k-means without PCA uses mini-batches. Require `scikit-learn`. **`scikit-learn` is an optional dependency** — install with `pip install scikit-learn`.
 
 ### ML_pre_proc
 
 - description: Convert a 4D spatial-mapping DataArray into a flat `pandas.DataFrame` where each row is a spatial position and each column is a spectral feature (full dispersion, MDC, or EDC), held in memory. The other ML tools build the same table internally (block by block for large lazy data), so this is only needed for custom scikit-learn pipelines.
-- function: xr.DataArray accessor .ML_pre_proc()
+- function: xr.DataArray accessor .ML.ML_pre_proc()
 - parameters:
   - extract: str (optional, default='dispersion') — what to use as features per spatial position: 'dispersion' (full 2D spectrum flattened), 'MDC', or 'EDC'
   - E: float (optional, default=0) — energy value for MDC extraction
@@ -865,7 +865,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 ### SM_PCA
 
 - description: Denoise a 4D spatial-mapping DataArray using PCA: flatten the data, reduce to N principal components, then reconstruct. Noise is suppressed because it is distributed across many low-variance components that are discarded. Lower `PCs` gives stronger denoising but may oversimplify the data.
-- function: xr.DataArray accessor .SM_PCA()
+- function: xr.DataArray accessor .ML.SM_PCA()
 - parameters:
   - PCs: int (optional, default=10) — number of principal components to retain for reconstruction
   - pca_method: str (optional, default='auto') — 'exact' (PCA of the whole table, loaded into memory if lazy), 'incremental' (IncrementalPCA over blocks of positions; slower, signal components agree closely) or 'auto' (incremental if the data are lazy and the table is > `pks.opts.FileIO.lazy_size`, else exact)
@@ -880,7 +880,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 ### PCA_explore
 
 - description: Scan over a range of numbers of principal components and plot the cumulative explained variance fraction vs number of PCs, with a threshold line. Helps determine the minimum number of PCs needed to capture a given fraction of the variance in the spatial map before denoising or clustering.
-- function: xr.DataArray accessor .PCA_explore()
+- function: xr.DataArray accessor .ML.PCA_explore()
 - parameters:
   - PCs_range: range (optional, default=range(1,6)) — range of PC counts to test
   - threshold: float (optional, default=0.95) — target explained variance fraction; a vertical line is drawn at the minimum PC count that reaches this threshold
@@ -901,7 +901,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 ### clusters_explore
 
 - description: Run k-means clustering over a range of cluster counts on a spatial map and plot both the elbow curve (inertia vs k) and a grid of spatial cluster-label maps. Automatically suggests the optimal k using the elbow heuristic. Optionally applies PCA dimensionality reduction before clustering.
-- function: xr.DataArray accessor .clusters_explore()
+- function: xr.DataArray accessor .ML.clusters_explore()
 - parameters:
   - cluster_range: range (optional, default=range(1,7)) — range of cluster counts to test
   - n_init: int or str (optional, default=10) — number of k-means restarts per k, keeping the lowest-inertia result; 'auto' uses scikit-learn's default (one run)
@@ -926,7 +926,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 ### clusters
 
 - description: Perform k-means clustering on a spatial map for a specified number of clusters, plot the spatial cluster-label map alongside the integrated spectral weight map, and plot the average dispersion for each cluster. Optionally applies PCA before clustering and plots the PCA-reconstructed cluster centres.
-- function: xr.DataArray accessor .clusters()
+- function: xr.DataArray accessor .ML.clusters()
 - parameters:
   - num_clusters: int (optional, default=3) — number of clusters
   - n_init: int or str (optional, default=10) — number of k-means restarts, keeping the lowest-inertia result
