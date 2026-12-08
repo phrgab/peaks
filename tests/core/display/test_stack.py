@@ -118,3 +118,28 @@ def test_percentile_colour_limits(plot):
     with pytest.raises(ValueError, match="%"):
         getattr(data, plot)(vmax="90")
     plt.close("all")
+
+
+@pytest.mark.parametrize("elev", [30, -30])
+def test_bz_on_top_slice_only(elev):
+    hexa = 0.7 * np.array(
+        [(np.cos(a), np.sin(a)) for a in np.radians(range(0, 360, 60))]
+    )
+
+    def zone_lines(**kw):
+        fig, ax = plt.subplots()
+        meshes = fermi_stack().plot_3d_stack(
+            ax=ax, bz=hexa, outline=False, elev=elev, **kw
+        )
+        lines = [line for line in ax.lines if len(line.get_xydata()) == 7]
+        plt.close(fig)
+        return meshes, lines
+
+    _, every = zone_lines()
+    meshes, top = zone_lines(bz_on="top")
+    assert len(every) == 3 and len(top) == 1
+    front = max(m.get_zorder() for m in meshes)  # the slice drawn last, in front
+    assert top[0].get_zorder() == pytest.approx(front + 0.0004)
+    with pytest.raises(ValueError, match="bz_on"):
+        fermi_stack().plot_3d_stack(bz=hexa, bz_on="first")
+    plt.close("all")

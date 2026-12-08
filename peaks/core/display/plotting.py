@@ -442,6 +442,7 @@ def plot_3d_stack(
     outline=True,
     bz=None,
     bz_clip=False,
+    bz_on="all",
     points=None,
     label_at=None,
     **kwargs,
@@ -489,9 +490,13 @@ def plot_3d_stack(
         Draw each slice's frame. Defaults to True.
     bz : array (N, 2) or list of arrays, optional
         Polygon(s), e.g. a Brillouin zone from :func:`peaks.bz.utils.bz_corners`, in
-        the units of x and y, drawn on every slice.
+        the units of x and y, drawn on the slices given by ``bz_on``.
     bz_clip : bool, optional
-        Show the data only inside ``bz`` (inside any of them, if several).
+        Show the data only inside ``bz`` (inside any of them, if several), on every
+        slice.
+    bz_on : {"all", "top"}, optional
+        Draw ``bz`` on every slice (``"all"``, default) or only on the top one, the
+        slice in front (the lowest energy if seen from below, ``elev < 0``).
     points : dict, optional
         ``{label: (x, y)}`` points marked and labelled on the top slice, e.g.
         ``{"Γ": (0, 0)}``; high-symmetry points can be taken from
@@ -542,6 +547,8 @@ def plot_3d_stack(
     polys = _polygons(bz)
     if bz_clip and not polys:
         raise ValueError("bz_clip=True needs bz, the zone outline(s).")
+    if bz_on not in ("all", "top"):
+        raise ValueError(f"bz_on must be 'all' or 'top', not {bz_on!r}.")
     ax, new = _new_axes(ax, figsize)
     vmin, vmax = _colour_limits([da.values], vmin, vmax)
     lw = plt.rcParams["axes.linewidth"]
@@ -561,8 +568,9 @@ def plot_3d_stack(
                 e_x[[0, -1, -1, 0, 0]], e_y[[0, 0, -1, -1, 0]],
                 color="k", lw=lw, transform=tr, zorder=z + 0.0005,
             )  # fmt: skip
-        clip = _ring_path(_rectangle(e_x, e_y))
-        _draw_zone(ax, tr, z, polys, clip, lw)
+        if bz_on == "all" or n == len(E) - 1:  # the last drawn is in front
+            clip = _ring_path(_rectangle(e_x, e_y))
+            _draw_zone(ax, tr, z, polys, clip, lw)
 
     def on_slice(x, y):
         return e_x[0] <= x <= e_x[-1] and e_y[0] <= y <= e_y[-1]

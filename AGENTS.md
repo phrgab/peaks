@@ -561,8 +561,9 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
   - vmin: float (optional, default=None) — colour scale minimum; defaults to the 0.5 percentile
   - ax: matplotlib.axes.Axes (optional, default=None) — 2D axes to draw into; if None, a new figure with a colour bar is made
   - outline: bool (optional, default=True) — draw each slice's frame
-  - bz: array (N, 2) or list of arrays (optional, default=None) — polygon(s), e.g. a Brillouin zone, drawn on every slice
+  - bz: array (N, 2) or list of arrays (optional, default=None) — polygon(s), e.g. a Brillouin zone, drawn on the slices given by bz_on
   - bz_clip: bool (optional, default=False) — show the data only inside `bz`
+  - bz_on: str (optional, default='all') — draw `bz` on every slice ('all') or only on the top slice in front ('top')
   - points: dict (optional, default=None) — {label: (x, y)} points marked and labelled on the top slice, e.g. {"Γ": (0, 0)}
   - label_at: dict (optional, default=None) — {label: (dx, dy)} label offsets from their points in mm, right and up; default (0.8, 0.8)
   - \*\*kwargs — passed to `ax.set`, e.g. title
