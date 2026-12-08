@@ -1,8 +1,9 @@
-import importlib
-
 import xarray as xr
 
-from peaks.core.accessors.accessor_methods import register_lazy_accessor
+from peaks.core.accessors.accessor_methods import (
+    PeaksDirectCallAccessor,
+    register_lazy_accessor,
+)
 
 # List of function names and the module they belong to
 functions_to_register = {
@@ -77,19 +78,6 @@ ml_functions = {
 }
 
 
-def _ml_method(func_name, module_name):
-    def method(self, *args, **kwargs):
-        func = getattr(importlib.import_module(module_name), func_name)
-        return func(self._obj, *args, **kwargs)
-
-    method.__name__ = method.__qualname__ = func_name
-    method.__doc__ = (
-        f"Accessor to :func:`{module_name}.{func_name}`, acting on the DataArray. Needs "
-        "scikit-learn (``pip install 'peaks-arpes[ML]'``)."
-    )
-    return method
-
-
 @xr.register_dataarray_accessor("ML")
 class MLAccessor:
     """Machine learning tools for spatial maps (PCA and k-means clustering), e.g.
@@ -101,4 +89,10 @@ class MLAccessor:
 
 
 for _name, _module in ml_functions.items():
-    setattr(MLAccessor, _name, _ml_method(_name, _module))
+    # As the other lazy accessors (docstring of the function), acting on the DataArray of the namespace
+    register_lazy_accessor(
+        _name,
+        _module,
+        MLAccessor,
+        lambda ml, module, name: PeaksDirectCallAccessor(ml._obj, module, name),
+    )

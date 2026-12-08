@@ -44,8 +44,14 @@ def test_norm_leaves_empty_positions_zero(units):
 
 
 def test_ml_tools_only_in_ml_namespace():
+    import peaks.ML.clustering as clustering
+    import peaks.ML.denoise as denoise
+
+    da = spatial_map()
     for name in ("ML_pre_proc", "PCA_explore", "clusters_explore", "clusters", "SM_PCA"):
-        assert callable(getattr(xr.DataArray.ML, name))
+        func = getattr(clustering, name, None) or getattr(denoise, name)
+        assert func.__doc__ in getattr(xr.DataArray.ML, name).__doc__  # shown by `?`
+        assert callable(getattr(da.ML, name))
         assert not hasattr(xr.DataArray, name)
 
 
