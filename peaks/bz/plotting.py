@@ -265,8 +265,8 @@ _SYM_POINT_STYLE = {
 SYM_POINT_GID = "peaks-sym-point:"  # + label name: tags each mark, to find it later
 
 
-def sym_point_label(name, bar=True):
-    """Label of a high-symmetry point in mathtext, e.g. ``"K'"`` → K̄'.
+def sym_point_label(name, bar=False):
+    """Label of a high-symmetry point in mathtext, e.g. ``"K'"`` → K'.
 
     ``"G"`` (as ase calls Γ), ``"Gamma"`` or ``"Γ"`` give Γ; other letters are set
     upright, trailing digits as a subscript (``"Y1"``) and primes after the bar.
@@ -277,7 +277,7 @@ def sym_point_label(name, bar=True):
     name : str
         Name of the point.
     bar : bool, optional
-        Put a bar over the label, as for surface Brillouin zones. Defaults to True.
+        Put a bar over the label, as for surface Brillouin zones. Defaults to False.
 
     Returns
     -------
@@ -293,7 +293,7 @@ def sym_point_label(name, bar=True):
     return f"${core}{f'_{{{sub}}}' if sub else ''}{primes}$"
 
 
-def mark_sym_points(points, ax=None, bar=True, mirror=False, axis="x", style=None):
+def mark_sym_points(points, ax=None, bar=False, mirror=False, axis="x", style=None):
     """Mark high-symmetry points: dots on a map, or lines on a dispersion.
 
     Points given as ``(kx, ky)`` are marked with a dot and a label beside it (e.g. on
@@ -313,7 +313,7 @@ def mark_sym_points(points, ax=None, bar=True, mirror=False, axis="x", style=Non
     ax : matplotlib.axes.Axes, optional
         Axes to draw on. Defaults to the current axes.
     bar : bool, optional
-        Put a bar over the labels, as for surface Brillouin zones. Defaults to True.
+        Put a bar over the labels, as for surface Brillouin zones. Defaults to False.
     mirror : bool, optional
         Also mark each point (other than Γ) at -k, with the same label. Defaults to
         False.
