@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bz_corners` gives the corners of the surface Brillouin zone (calculated by `ase`), and `sym_points` takes `rotate`, both matching `plot_bz` with the same arguments ([PR#105](https://github.com/phrgab/peaks/pull/105))
 - `clip_to_bz` shows a Fermi surface map (or any image) only inside a Brillouin zone, with the axis limits fitted to it ([PR#105](https://github.com/phrgab/peaks/pull/105))
 - `mark_sym_points` marks high-symmetry points on Fermi surface maps (dots) and dispersions (lines); adds a style default in `pks.opts.bz.sym_points` ([PR#105](https://github.com/phrgab/peaks/pull/105))
+- `plot_cube` to plot a 3D visualisation of a data cube, with an optional cut-out ([PR#106](https://github.com/phrgab/peaks/pull/106))
 
 ### Fixed
 
@@ -78,8 +79,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The ML tools are accessed via the `.ML` namespace, e.g. `data.ML.clusters(...)` rather than `data.clusters(...)`, and `clusters` no longer plots ([PR#103](https://github.com/phrgab/peaks/pull/103))
 - The ML tools (`ML_pre_proc`, `PCA_explore`, `clusters_explore`, `clusters`) normalise each spectrum by default (`norm=True`), and `norm` now divides by the mean of the spectrum rather than its maximum; pass `norm=False` for the previous default ([PR#103](https://github.com/phrgab/peaks/pull/103))
 - `sym_nfold` blends the rotated copies towards the edges of their measured range (new `feather` argument, default 0.1; 0 restores the hard edges), removing intensity steps where the number of overlapping copies changes ([PR#104](https://github.com/phrgab/peaks/pull/104))
+- `plot_3d_stack` draws on 2D axes in an orthographic projection; `aspect` is deprecated in favour of `height`; `plot_3d_stack` and `plot_cube` accept colour limits as percentiles, e.g. `vmax="99.5%"` ([PR#106](https://github.com/phrgab/peaks/pull/106))
 
 ### Removed
+
+- `downsample` argument of `plot_3d_stack`: slices are drawn at full resolution; bin the data first if needed ([PR#106](https://github.com/phrgab/peaks/pull/106))
 
 ## [0.6.0] - 2026-11-18
 

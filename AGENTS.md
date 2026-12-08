@@ -548,21 +548,56 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
 
 ### plot_3d_stack
 
-- description: Render a 3D stacked surface plot of a data cube, with one dimension stacked along the z-axis and the 2D slices shown as coloured surfaces. Useful for visualising dispersions at multiple energies or a kz map as stacked Fermi surfaces.
+- description: Plot the slices of a data cube (e.g. constant-energy maps) stacked along a vertical axis, as rasterised images in an orthographic projection on an ordinary 2D axes. Slices are drawn lowest first (exact occlusion), the two in-plane axes share one scale, and momentum axes with ticks and an energy axis are drawn.
 - function: xr.DataArray accessor .plot_3d_stack()
 - parameters:
-  - downsample: int (optional, default=2) — spatial downsampling factor for performance
-  - stack_dim: str (optional, default='eV') — dimension to stack along the z-axis
-  - vmax: float (optional, default=None) — colour scale maximum; defaults to data maximum
+  - stack_dim: str (optional, default='eV') — dimension to stack along the vertical; every value is drawn
+  - vmax: float (optional, default=None) — colour scale maximum; defaults to the 99.5 percentile
   - cmap: str (optional, default='Purples') — matplotlib colormap
-  - figsize: tuple (optional, default=(8,12)) — figure size
-  - aspect: tuple (optional, default=None) — 3D box aspect ratio (x, y, z) in data units, e.g. (1, 1, 200)
-  - elev: float (optional, default=10.0) — elevation viewing angle in degrees
-  - azim: float (optional, default=-60.0) — azimuthal viewing angle in degrees
-- returns: None (renders a matplotlib 3D figure)
-- when_to_use: Publication figures showing band structure evolution with energy or kz; visual overview of 3D datasets
+  - figsize: tuple (optional, default=(8,12)) — figure size if `ax` is not given
+  - height: float (optional, default=0.75) — height of the stack as a fraction of the larger in-plane range
+  - aspect: tuple (optional, default=None) — deprecated: use height; the warning gives the equivalent value
+  - elev: float (optional, default=10.0) — elevation of the view in degrees (matplotlib `view_init` convention)
+  - azim: float (optional, default=-60.0) — azimuth of the view in degrees (matplotlib `view_init` convention)
+  - vmin: float (optional, default=None) — colour scale minimum; defaults to the 0.5 percentile
+  - ax: matplotlib.axes.Axes (optional, default=None) — 2D axes to draw into; if None, a new figure with a colour bar is made
+  - outline: bool (optional, default=True) — draw each slice's frame
+  - bz: array (N, 2) or list of arrays (optional, default=None) — polygon(s), e.g. a Brillouin zone, drawn on the slices given by bz_on
+  - bz_clip: bool (optional, default=False) — show the data only inside `bz`
+  - bz_on: str (optional, default='all') — draw `bz` on every slice ('all') or only on the top slice in front ('top')
+  - points: dict or pandas.DataFrame (optional, default=None) — {name: (x, y)} points marked and labelled on the top slice, e.g. {"G": (0, 0)}, or the table from sym_points; names formatted as in mark_sym_points
+  - label_at: dict (optional, default=None) — {name: (dx, dy)} label offsets from their points in mm, right and up; default (0.8, 0.8)
+  - bar: bool (optional, default=False) — bar over the labels (surface zones)
+  - \*\*kwargs — passed to `ax.set`, e.g. title
+- returns: list of matplotlib.collections.QuadMesh — one per slice, sharing a colour scale
+- when_to_use: Figures showing Fermi surface evolution with energy, or a kz map as stacked Fermi surfaces
 - family: display
-- strategy: 3d_surface_stack
+- strategy: projected_stack
+- cost: low
+
+### plot_cube
+
+- description: Plot a 3D data cube (eV and two momentum or angle dims) as a box in orthographic projection on an ordinary 2D axes: the top face is the constant-energy map at the highest energy, the visible side faces are the cuts at the data edges, and an optional cut-out block (notch) exposes the data on its floor and walls. Exact occlusion for any view; shared colour scale; momentum and energy axes with ticks.
+- function: xr.DataArray accessor .plot_cube()
+- parameters:
+  - notch: dict (optional, default=None) — block to remove, {dim: (lo, hi)} for any of the three dims, None for the data edge, omitted dims span the whole range, e.g. {"kx": (0, None), "ky": (None, 0), "eV": (-0.3, None)}; or a prism over a convex polygon, {"polygon": [(x, y), ...], "eV": (lo, hi)}, e.g. {"polygon": [(0, 0), (9, 0), (9, 9)]} for a wedge exposing cuts along x and the diagonal; shorthand {"wedge": (a0, a1), "apex": (x, y), "eV": (lo, hi)} for the wedge from apex (default (0, 0)) between angles a0 and a1 (degrees anticlockwise from +x, at most 180 apart), e.g. {"wedge": (0, 45)}; its walls are seen with azim between a0 and a1
+  - height: float (optional, default=0.75) — height of the energy range as a fraction of the larger momentum range
+  - elev: float (optional, default=30.0) — elevation of the view in degrees (matplotlib `view_init` convention)
+  - azim: float (optional, default=-60.0) — azimuth of the view in degrees; the default faces the corner at large x, small y
+  - cmap: str (optional, default='binary') — matplotlib colormap
+  - vmin: float (optional, default=None) — colour scale minimum; defaults to the 0.5 percentile of the drawn faces
+  - vmax: float (optional, default=None) — colour scale maximum; defaults to the 99.5 percentile of the drawn faces
+  - bz: array (N, 2) or list of arrays (optional, default=None) — polygon(s), e.g. a Brillouin zone, drawn on the top face and the notch floor, with vertical lines where they cross a side face or notch wall
+  - bz_clip: bool (optional, default=False) — cut the box to the prism over `bz` (one convex polygon), so its walls show the data on the zone boundary; a notch is cut from the clipped solid
+  - points: dict or pandas.DataFrame (optional, default=None) — {name: (x, y)} points marked and labelled on the upward faces, e.g. {"G": (0, 0)}, or the table from sym_points; names formatted as in mark_sym_points
+  - ax: matplotlib.axes.Axes (optional, default=None) — 2D axes to draw into; if None, a new figure with a colour bar is made
+  - figsize: tuple (optional, default=(6,6)) — figure size if `ax` is not given
+  - label_at: dict (optional, default=None) — {name: (dx, dy)} label offsets from their points in mm, right and up; default (0.8, 0.8)
+  - bar: bool (optional, default=False) — bar over the labels (surface zones)
+- returns: list of matplotlib.collections.QuadMesh — the face images, sharing a colour scale
+- when_to_use: Overview figures of a 3D ARPES cube (Fermi surface and dispersions together); showing the band structure inside a cube via a cut-out
+- family: display
+- strategy: projected_box
 - cost: low
 
 ### plot_fit_test
