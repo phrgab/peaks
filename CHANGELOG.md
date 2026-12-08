@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `disp_from_hv` and `estimate_EF` overwriting the photon energies in the metadata of the hv scan they were called on ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - `estimate_EF` (and so `k_convert`) reading a lazily loaded hv scan from file once per photon energy ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Sign error in the Shirley background (`bgs("Shirley")`), which gave the wrong background ([PR#99](https://github.com/phrgab/peaks/pull/99))
+- `plot_DCs` with `ax=` labelled and resized pyplot's current figure instead of the given axes ([PR#101](https://github.com/phrgab/peaks/pull/101))
 
 ### Changed
 
