@@ -67,3 +67,23 @@ def test_user_default_style_and_errors():
         pks.opts.bz.sym_points = {"dots": {}}
     with pytest.raises(ValueError, match="k value"):
         mark_sym_points({"K": (1, 2, 3)})
+
+
+def test_clip_to_bz():
+    import xarray as xr
+
+    from peaks.bz.plotting import clip_to_bz
+
+    k = np.linspace(-1, 1, 50)
+    fs = xr.DataArray(np.ones((50, 50)), dims=("ky", "kx"), coords={"ky": k, "kx": k})
+    fig, ax = plt.subplots()
+    mesh = fs.plot(ax=ax)
+    hexagon = (
+        0.7 * np.c_[np.cos(np.arange(6) * np.pi / 3), np.sin(np.arange(6) * np.pi / 3)]
+    )
+    path = clip_to_bz(hexagon, ax=ax)
+    assert mesh.get_clip_path() is not None
+    assert path.contains_point((0, 0)) and not path.contains_point((0.9, 0))
+    # Limits follow the zone, not the hidden rest of the map
+    assert max(np.abs(ax.get_xlim())) < 0.8 and max(np.abs(ax.get_ylim())) < 0.8
+    plt.close(fig)

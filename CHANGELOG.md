@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `bz_corners` gives the corners of the surface Brillouin zone (calculated by ase) in Å⁻¹, and `sym_points` takes `rotate`, both matching `plot_bz` with the same arguments ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `clip_to_bz` shows a Fermi surface map (or any image) only inside a Brillouin zone, with the axis limits fitted to it ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `mark_sym_points` marks high-symmetry points on Fermi surface maps (dots) and dispersions (lines), with barred labels, a `style` argument and a user default in `pks.opts.bz.sym_points` ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `fit_gold` takes the polynomial order of the EF correction as `EF_correction_order` (0–7); `EF_correction_type` still works but is deprecated ([PR#97](https://github.com/phrgab/peaks/pull/97))
 

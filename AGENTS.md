@@ -870,6 +870,20 @@ Functions in `peaks.bz` for computing and plotting Brillouin zones and high-symm
 - strategy: annotation
 - cost: low
 
+### clip_to_bz
+
+- description: Show the images in an axes (pcolormesh, imshow) only inside a Brillouin zone or other polygon, and fit the axis limits to it (and to any lines, e.g. marks). Works without ase installed.
+- function: peaks.bz.plotting:clip_to_bz
+- parameters:
+  - bz: array (N, 2) or list of them (required) — polygon corners in plot units, e.g. from bz_corners
+  - artists: list (optional, default=None) — what to clip; every image in ax if None
+  - ax: matplotlib.axes.Axes (optional, default=None) — axes to clip; current axes if None
+- returns: matplotlib.path.Path — the clip path in data coordinates
+- when_to_use: Showing a Fermi surface map only within the first Brillouin zone
+- family: display
+- strategy: clip_path
+- cost: low
+
 ---
 
 ## Machine learning tools

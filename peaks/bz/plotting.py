@@ -406,3 +406,53 @@ def _mark_dot(ax, k, label, gid, st):
         gid=gid, **st["text"],
     )  # fmt: skip
     return [dot, text]
+
+
+def clip_to_bz(bz, artists=None, ax=None):
+    """Show images only inside a Brillouin zone (or any polygon), with limits fitted to it.
+
+    Parameters
+    ----------
+    bz : array (N, 2) or list of them
+        Corners in the units of the plot, e.g. from :func:`peaks.bz.utils.bz_corners`.
+    artists : list, optional
+        What to clip. Defaults to every image (``pcolormesh``, ``imshow``) in ``ax``.
+    ax : matplotlib.axes.Axes, optional
+        Axes to clip. Defaults to the current axes.
+
+    Returns
+    -------
+    matplotlib.path.Path
+        The clip path, in data coordinates.
+
+    Examples
+    --------
+    Example usage is as follows::
+
+        from peaks.bz.plotting import clip_to_bz
+        from peaks.bz.utils import bz_corners
+
+        FS.plot()
+        clip_to_bz(bz_corners(atoms))
+    """
+    from matplotlib.collections import QuadMesh
+    from matplotlib.image import AxesImage
+    from matplotlib.path import Path
+
+    ax = ax or plt.gca()
+    polys = bz if np.ndim(bz[0]) == 2 else [bz]
+    path = Path.make_compound_path(
+        *[Path(np.r_[np.asarray(p), np.asarray(p)[:1]], closed=True) for p in polys]
+    )
+    if artists is None:
+        artists = [a for a in ax.get_children() if isinstance(a, (QuadMesh, AxesImage))]
+    for artist in artists:
+        artist.set_clip_path(path, ax.transData)
+    # Limits from the zone (and any lines, e.g. marks), not the hidden rest of the data
+    ax.set_autoscale_on(True)  # xarray's .plot() fixes the limits to the data
+    ax.ignore_existing_data_limits = True
+    for line in ax.lines:
+        ax.update_datalim(line.get_xydata())
+    ax.update_datalim(path.vertices)
+    ax.autoscale_view()
+    return path
