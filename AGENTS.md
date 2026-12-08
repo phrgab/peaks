@@ -853,6 +853,23 @@ Functions in `peaks.bz` for computing and plotting Brillouin zones and high-symm
 - strategy: bz_geometry
 - cost: low
 
+### mark_sym_points
+
+- description: Mark high-symmetry points on an existing plot: a dot and label for (kx, ky) points (Fermi surface maps), or a line and label for single k values (dispersions). Positions are given by the user, e.g. from sym_points. Labels are formatted ('G' → Γ, "K'" → K'), with a bar by default. Each artist is tagged with gid "peaks-sym-point:<name>". Works without ase installed.
+- function: peaks.bz.plotting:mark_sym_points
+- parameters:
+  - points: dict or pandas.DataFrame (required) — {name: (kx, ky)} or {name: k}, or the table from sym_points
+  - ax: matplotlib.axes.Axes (optional, default=None) — axes to draw on; current axes if None
+  - bar: bool (optional, default=True) — bar over the labels (surface zones)
+  - mirror: bool (optional, default=False) — also mark each point (other than Γ) at -k
+  - axis: str (optional, default='x') — for single k values, the axis k runs along ('x' or 'y')
+  - style: dict (optional, default=None) — updates to the "marker", "line" and "text" matplotlib arguments; the user default is pks.opts.bz.sym_points
+- returns: list of matplotlib artists
+- when_to_use: Labelling Γ, K, M etc. on Fermi surface maps and dispersions
+- family: display
+- strategy: annotation
+- cost: low
+
 ---
 
 ## Machine learning tools

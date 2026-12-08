@@ -1,0 +1,69 @@
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import pytest
+
+import peaks as pks
+from peaks.bz.plotting import mark_sym_points, sym_point_label
+
+
+@pytest.mark.parametrize(
+    "name, bar, expected",
+    [
+        ("G", True, r"$\overline{\Gamma}$"),
+        ("Γ", False, r"$\Gamma$"),
+        ("K'", True, r"$\overline{\mathrm{K}}'$"),
+        ("Y1", False, r"$\mathrm{Y}_{1}$"),
+        (r"$\Delta$", True, r"$\Delta$"),
+    ],
+)
+def test_labels(name, bar, expected):
+    assert sym_point_label(name, bar) == expected
+
+
+def test_map_points_from_sym_points_table():
+    table = pd.DataFrame(
+        {"k_x": [0.0, 1.11], "k_y": [0.0, 0.64], "k_z": 0.0}, index=["G", "M"]
+    )
+    fig, ax = plt.subplots()
+    artists = mark_sym_points(table, ax=ax, mirror=True)
+    dots = [a for a in artists if isinstance(a, matplotlib.lines.Line2D)]
+    # Γ once, M at +k and -k
+    assert len(dots) == 3
+    np.testing.assert_allclose(dots[2].get_xydata(), [[-1.11, -0.64]])
+    assert {a.get_gid() for a in artists} == {"peaks-sym-point:G", "peaks-sym-point:M"}
+    plt.close(fig)
+
+
+def test_dispersion_lines_and_style():
+    fig, ax = plt.subplots()
+    artists = mark_sym_points(
+        {"G": 0, "K": 1.48, "K'": -1.48}, ax=ax, style={"line": {"color": "r"}}
+    )
+    lines = [a for a in artists if isinstance(a, matplotlib.lines.Line2D)]
+    assert [line.get_xdata()[0] for line in lines] == [0, 1.48, -1.48]
+    assert lines[0].get_color() == "r" and lines[0].get_linestyle() == "--"
+    texts = [a.get_text() for a in artists if isinstance(a, matplotlib.text.Text)]
+    assert texts[2] == r"$\overline{\mathrm{K}}'$"
+    plt.close(fig)
+
+
+def test_user_default_style_and_errors():
+    with pks.opts:
+        pks.opts.bz.sym_points = {"marker": {"color": "b"}}
+        fig, ax = plt.subplots()
+        (dot, _) = mark_sym_points({"K": (1, 0)}, ax=ax)
+        assert dot.get_color() == "b"
+        (dot, _) = mark_sym_points(
+            {"K": (1, 0)}, ax=ax, style={"marker": {"color": "g"}}
+        )
+        assert dot.get_color() == "g"
+        plt.close(fig)
+    assert pks.opts.bz.sym_points is None
+    with pytest.raises(ValueError, match="keys"):
+        pks.opts.bz.sym_points = {"dots": {}}
+    with pytest.raises(ValueError, match="k value"):
+        mark_sym_points({"K": (1, 2, 3)})
