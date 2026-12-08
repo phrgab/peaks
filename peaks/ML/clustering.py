@@ -352,7 +352,7 @@ def clusters_explore(
 
     norm : bool, optional
         Whether to divide the spectrum at each spatial position by its mean, so that positions are compared by spectral
-        shape rather than overall intensity (which can follow topography or focus). Defaults to True.
+        shape rather than overall intensity. Defaults to True.
 
     Examples
     --------
