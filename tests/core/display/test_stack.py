@@ -97,12 +97,16 @@ def test_stack_bz_clip_and_points():
     fig, ax = plt.subplots()
     meshes = fermi_stack().plot_3d_stack(
         ax=ax, bz=hexa, bz_clip=True, outline=False,
-        points={"Γ": (0, 0), "K": (0.7, 0)}, label_at={"Γ": (0, -1)},
+        points={"G": (0, 0), "K": (0.7, 0)}, label_at={"G": (0, -1)}, bar=True,
     )  # fmt: skip
     assert all(m.get_clip_path() is not None for m in meshes)
     t = {t.get_text(): t for t in ax.texts}
-    assert (t["Γ"].get_ha(), t["Γ"].get_va()) == ("center", "top")
-    assert (t["K"].get_ha(), t["K"].get_va()) == ("left", "bottom")
+    G, K = r"$\overline{\Gamma}$", r"$\overline{\mathrm{K}}$"  # names formatted
+    assert (t[G].get_ha(), t[G].get_va()) == ("center", "top")
+    assert (t[K].get_ha(), t[K].get_va()) == ("left", "bottom")
+    assert t[K].get_gid() == "peaks-sym-point:K"
+    with pytest.raises(ValueError, match="label_at"):
+        fermi_stack().plot_3d_stack(ax=ax, points={"G": (0, 0)}, label_at={"Γ": (1, 1)})
     with pytest.raises(ValueError, match="needs bz"):
         fermi_stack().plot_3d_stack(ax=ax, bz_clip=True)
     plt.close(fig)

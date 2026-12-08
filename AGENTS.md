@@ -564,8 +564,9 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
   - bz: array (N, 2) or list of arrays (optional, default=None) — polygon(s), e.g. a Brillouin zone, drawn on the slices given by bz_on
   - bz_clip: bool (optional, default=False) — show the data only inside `bz`
   - bz_on: str (optional, default='all') — draw `bz` on every slice ('all') or only on the top slice in front ('top')
-  - points: dict (optional, default=None) — {label: (x, y)} points marked and labelled on the top slice, e.g. {"Γ": (0, 0)}
-  - label_at: dict (optional, default=None) — {label: (dx, dy)} label offsets from their points in mm, right and up; default (0.8, 0.8)
+  - points: dict or pandas.DataFrame (optional, default=None) — {name: (x, y)} points marked and labelled on the top slice, e.g. {"G": (0, 0)}, or the table from sym_points; names formatted as in mark_sym_points
+  - label_at: dict (optional, default=None) — {name: (dx, dy)} label offsets from their points in mm, right and up; default (0.8, 0.8)
+  - bar: bool (optional, default=False) — bar over the labels (surface zones)
   - \*\*kwargs — passed to `ax.set`, e.g. title
 - returns: list of matplotlib.collections.QuadMesh — one per slice, sharing a colour scale
 - when_to_use: Figures showing Fermi surface evolution with energy, or a kz map as stacked Fermi surfaces
@@ -587,10 +588,11 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
   - vmax: float (optional, default=None) — colour scale maximum; defaults to the 99.5 percentile of the drawn faces
   - bz: array (N, 2) or list of arrays (optional, default=None) — polygon(s), e.g. a Brillouin zone, drawn on the top face and the notch floor, with vertical lines where they cross a side face or notch wall
   - bz_clip: bool (optional, default=False) — cut the box to the prism over `bz` (one convex polygon), so its walls show the data on the zone boundary; a notch is cut from the clipped solid
-  - points: dict (optional, default=None) — {label: (x, y)} points marked and labelled on the upward faces, e.g. {"Γ": (0, 0)}
+  - points: dict or pandas.DataFrame (optional, default=None) — {name: (x, y)} points marked and labelled on the upward faces, e.g. {"G": (0, 0)}, or the table from sym_points; names formatted as in mark_sym_points
   - ax: matplotlib.axes.Axes (optional, default=None) — 2D axes to draw into; if None, a new figure with a colour bar is made
   - figsize: tuple (optional, default=(6,6)) — figure size if `ax` is not given
-  - label_at: dict (optional, default=None) — {label: (dx, dy)} label offsets from their points in mm, right and up; default (0.8, 0.8)
+  - label_at: dict (optional, default=None) — {name: (dx, dy)} label offsets from their points in mm, right and up; default (0.8, 0.8)
+  - bar: bool (optional, default=False) — bar over the labels (surface zones)
 - returns: list of matplotlib.collections.QuadMesh — the face images, sharing a colour scale
 - when_to_use: Overview figures of a 3D ARPES cube (Fermi surface and dispersions together); showing the band structure inside a cube via a cut-out
 - family: display

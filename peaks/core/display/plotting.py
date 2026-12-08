@@ -445,6 +445,7 @@ def plot_3d_stack(
     bz_on="all",
     points=None,
     label_at=None,
+    bar=False,
     **kwargs,
 ):
     """Plot the slices of a data cube stacked along a vertical axis.
@@ -497,14 +498,18 @@ def plot_3d_stack(
     bz_on : {"all", "top"}, optional
         Draw ``bz`` on every slice (``"all"``, default) or only on the top one, the
         slice in front (the lowest energy if seen from below, ``elev < 0``).
-    points : dict, optional
-        ``{label: (x, y)}`` points marked and labelled on the top slice, e.g.
-        ``{"Γ": (0, 0)}``; high-symmetry points can be taken from
-        :func:`peaks.bz.utils.sym_points`.
+    points : dict or pandas.DataFrame, optional
+        Points marked and labelled on the top slice, e.g. ``{"G": (0, 0)}``, as in
+        :func:`peaks.bz.plotting.mark_sym_points`: ``{name: (x, y)}``, or the table
+        of :func:`peaks.bz.utils.sym_points`. Names are formatted by
+        :func:`peaks.bz.plotting.sym_point_label` (``"G"`` → Γ, ``"K'"`` → K′); a
+        name containing ``$`` is used as the label as it is.
     label_at : dict, optional
-        ``{label: (dx, dy)}`` offsets of point labels from their points, in mm,
+        ``{name: (dx, dy)}`` offsets of point labels from their points, in mm,
         right and up, e.g. to move a label off the data; the text is aligned away
         from the point. Default (0.8, 0.8).
+    bar : bool, optional
+        Put a bar over the labels, as for surface Brillouin zones. Defaults to False.
     **kwargs : optional
         Passed to ``ax.set``, e.g. ``title``.
 
@@ -575,7 +580,7 @@ def plot_3d_stack(
     def on_slice(x, y):
         return e_x[0] <= x <= e_x[-1] and e_y[0] <= y <= e_y[-1]
 
-    _draw_points(ax, tr, z, points, label_at, on_slice)
+    _draw_points(ax, tr, z, points, label_at, on_slice, bar)
     _projection.finish_axes(ax, Q, lims, "box" if new else "datalim")
     labels = [_projection.axis_label(da, d) for d in (xdim, ydim)]
     _projection.momentum_axes(ax, Q, eye, lims, labels, lw, dims=(xdim, ydim))
@@ -604,6 +609,7 @@ def plot_cube(
     figsize=(6, 6),
     label_at=None,
     bz_clip=False,
+    bar=False,
 ):
     """Plot a 3D data cube as a box, with the data on its visible faces.
 
@@ -660,17 +666,22 @@ def plot_cube(
         Cut the box to the prism over ``bz`` (one convex polygon), so that its
         walls show the data on the zone boundary (interpolated linearly onto them).
         A notch is cut from the clipped solid. Defaults to False.
-    points : dict, optional
-        ``{label: (x, y)}`` points marked and labelled on the upward face below
-        them, e.g. ``{"Γ": (0, 0)}``; high-symmetry points can be taken from
-        :func:`peaks.bz.utils.sym_points`.
+    points : dict or pandas.DataFrame, optional
+        Points marked and labelled on the upward face below them, e.g.
+        ``{"G": (0, 0)}``, as in
+        :func:`peaks.bz.plotting.mark_sym_points`: ``{name: (x, y)}``, or the table
+        of :func:`peaks.bz.utils.sym_points`. Names are formatted by
+        :func:`peaks.bz.plotting.sym_point_label` (``"G"`` → Γ, ``"K'"`` → K′); a
+        name containing ``$`` is used as the label as it is.
     ax : matplotlib.axes.Axes, optional
         2D axes to draw into. If not given, a new figure with a colour bar is made.
     figsize : tuple, optional
         The size of the figure, if ``ax`` is not given. Defaults to (6, 6).
     label_at : dict, optional
-        ``{label: (dx, dy)}`` offsets of point labels from their points, in mm,
+        ``{name: (dx, dy)}`` offsets of point labels from their points, in mm,
         right and up; the text is aligned away from the point. Default (0.8, 0.8).
+    bar : bool, optional
+        Put a bar over the labels, as for surface Brillouin zones. Defaults to False.
 
     Returns
     -------
@@ -737,7 +748,7 @@ def plot_cube(
             ax.plot(us, vs, color="k", lw=lw, transform=tr, zorder=z + 0.0005)
         if f["kind"] == "up":  # zone outlines and points
             _draw_zone(ax, tr, z, polys, clip, lw)
-            _draw_points(ax, tr, z, points, label_at, f["inside"])
+            _draw_points(ax, tr, z, points, label_at, f["inside"], bar)
         elif f["kind"] == "side":  # vertical face: where the zone outlines cross it
             for p in polys:
                 for t in _crossings(p, f["o"][:2], f["du"][:2]):
@@ -775,15 +786,23 @@ def _draw_zone(ax, tr, z, polys, clip, lw):
         line.set_clip_path(clip, tr)
 
 
-def _draw_points(ax, tr, z, points, label_at, inside):
+def _draw_points(ax, tr, z, points, label_at, inside, bar):
     """Points marked and labelled on the plane of ``tr``, where ``inside(x, y)``."""
-    for label, (x, y) in (points or {}).items():
+    from peaks.bz.plotting import SYM_POINT_GID, sym_point_label
+
+    if hasattr(points, "iterrows"):  # a table from sym_points
+        points = {name: (row["k_x"], row["k_y"]) for name, row in points.iterrows()}
+    if unknown := set(label_at or {}) - set(points or {}):
+        raise ValueError(f"label_at has names that are not in points: {unknown}.")
+    for name, (x, y) in (points or {}).items():
         if not inside(x, y):
             continue
-        ax.plot(x, y, "o", ms=2.5, color="k", transform=tr, zorder=z + 0.0006)
-        dx, dy = (label_at or {}).get(label, (0.8, 0.8))
+        gid = SYM_POINT_GID + name
+        ax.plot(x, y, "o", ms=2.5, color="k", transform=tr, zorder=z + 0.0006, gid=gid)
+        dx, dy = (label_at or {}).get(name, (0.8, 0.8))
         ax.annotate(
-            label, (x, y), xycoords=tr, xytext=(dx * 72 / 25.4, dy * 72 / 25.4),
+            sym_point_label(name, bar), (x, y), xycoords=tr,
+            xytext=(dx * 72 / 25.4, dy * 72 / 25.4), gid=gid,
             textcoords="offset points", zorder=z + 0.0006,
             ha="left" if dx > 0 else "right" if dx < 0 else "center",
             va="bottom" if dy > 0 else "top" if dy < 0 else "center",

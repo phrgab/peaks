@@ -3,6 +3,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import pytest
 import xarray as xr
 from matplotlib.colors import ListedColormap
@@ -386,10 +387,15 @@ def test_bad_bz_clip(bz, match):
 
 def test_bz_clip_labels_points_on_the_zone_outline():
     fig, ax = plt.subplots()
-    pts = {"Γ": (0, 0), "K": tuple(HEX[3]), "M": tuple((HEX[2] + HEX[3]) / 2)}
-    _linear_cube().plot_cube(ax=ax, bz=HEX * 0.8, bz_clip=True, points={
-        k: tuple(0.8 * np.array(v)) for k, v in pts.items()})  # fmt: skip
-    assert sorted(t.get_text() for t in ax.texts if t.get_text() in pts) == [
-        "K", "M", "Γ"
-    ]  # fmt: skip
+    pts = {"G": (0, 0), "K": tuple(HEX[3]), "M": tuple((HEX[2] + HEX[3]) / 2)}
+    table = pd.DataFrame(
+        [0.8 * np.array(v) for v in pts.values()],
+        index=list(pts),
+        columns=["k_x", "k_y"],
+    )  # the table of sym_points can be passed directly
+    _linear_cube().plot_cube(ax=ax, bz=HEX * 0.8, bz_clip=True, points=table)
+    labels = [r"$\Gamma$", r"$\mathrm{K}$", r"$\mathrm{M}$"]
+    assert sorted(t.get_text() for t in ax.texts if t.get_text() in labels) == sorted(
+        labels
+    )
     plt.close(fig)
