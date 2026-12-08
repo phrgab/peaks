@@ -58,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sign error in the Shirley background (`bgs("Shirley")`), which gave the wrong background ([PR#99](https://github.com/phrgab/peaks/pull/99))
 - `plot_DCs` with `ax=` labelled and resized pyplot's current figure instead of the given axes ([PR#101](https://github.com/phrgab/peaks/pull/101))
 - Fixes to ML tools (import errors and accessors registrations, vectorisation for speed-up, dimension-ordering fragility) ([PR#103](https://github.com/phrgab/peaks/pull/103))
+- `sym_nfold` returned `inf` or wrongly scaled data when no part of the output grid was left uncovered (e.g. symmetrising a single quadrant) ([PR#104](https://github.com/phrgab/peaks/pull/104))
 
 ### Changed
 
@@ -71,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `degrid` now filters the log of the data, finds mesh peaks relative to the local FFT background and predicts their harmonics, reducing ringing at sharp features; `cutoff` is now a multiple of that background ([PR#102](https://github.com/phrgab/peaks/pull/102))
 - The ML tools are accessed via the `.ML` namespace, e.g. `data.ML.clusters(...)` rather than `data.clusters(...)`, and `clusters` no longer plots ([PR#103](https://github.com/phrgab/peaks/pull/103))
 - The ML tools (`ML_pre_proc`, `PCA_explore`, `clusters_explore`, `clusters`) normalise each spectrum by default (`norm=True`), and `norm` now divides by the mean of the spectrum rather than its maximum; pass `norm=False` for the previous default ([PR#103](https://github.com/phrgab/peaks/pull/103))
+- `sym_nfold` blends the rotated copies towards the edges of their measured range (new `feather` argument, default 0.1; 0 restores the hard edges), removing intensity steps where the number of overlapping copies changes ([PR#104](https://github.com/phrgab/peaks/pull/104))
 
 ### Removed
 
