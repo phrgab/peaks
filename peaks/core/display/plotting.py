@@ -303,7 +303,7 @@ def plot_DCs(
                 stack_dim = DC_array.dims[1]
 
     elif isinstance(DCs, xr.DataTree):
-        DC_list = [DC.data.copy(deep=True) for DC in DCs.subtree if not DC.is_empty]
+        DC_list = [DC.data for DC in DCs.subtree if not DC.is_empty]  # concat copies
         DC_array = xr.concat(DC_list, dim="DC_no")
         stack_dim = "DC_no"
     else:
@@ -312,7 +312,7 @@ def plot_DCs(
             "plot, or a xarray.DataTree of DCs to plot."
         )
 
-    DC_array = DC_array.pint.dequantify()
+    DC_array = dequantify(DC_array)  # a fresh array by now: safe to modify
 
     # Check correct dimension supplied
     if len(DC_array.shape) != 2:
@@ -1385,7 +1385,7 @@ def plot_fit_test(data, model, params, show_components=True, **kwargs):
     **kwargs : optional
         Additional standard matplotlib calls arguments to pass to the plot.
     """
-    data = data.pint.dequantify()
+    data = dequantify(data)
 
     if len(data.dims) != 1:
         raise ValueError(
