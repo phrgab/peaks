@@ -106,3 +106,15 @@ def test_stack_bz_clip_and_points():
     with pytest.raises(ValueError, match="needs bz"):
         fermi_stack().plot_3d_stack(ax=ax, bz_clip=True)
     plt.close(fig)
+
+
+@pytest.mark.parametrize("plot", ["plot_3d_stack", "plot_cube"])
+def test_percentile_colour_limits(plot):
+    data = fermi_stack()
+    data.values = data.values + np.random.default_rng(0).random(data.shape)
+    meshes = getattr(data, plot)(vmin=0.1, vmax="90%")
+    drawn = np.concatenate([np.ma.compressed(m.get_array()) for m in meshes])
+    assert meshes[0].get_clim() == pytest.approx((0.1, np.percentile(drawn, 90)))
+    with pytest.raises(ValueError, match="%"):
+        getattr(data, plot)(vmax="90")
+    plt.close("all")

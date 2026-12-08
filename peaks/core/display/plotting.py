@@ -403,11 +403,21 @@ def plot_DCs(
 
 
 def _colour_limits(arrays, vmin, vmax):
-    if vmin is None or vmax is None:
-        values = np.concatenate([np.ravel(a) for a in arrays])
-        vmin = np.nanpercentile(values, 0.5) if vmin is None else vmin
-        vmax = np.nanpercentile(values, 99.5) if vmax is None else vmax
-    return vmin, vmax
+    """Colour limits: values, percentiles of the data given as e.g. "99.5%", or by
+    default the 0.5 and 99.5 percentiles."""
+    values = np.concatenate([np.ravel(a) for a in arrays])
+    return _limit(values, vmin, "0.5%"), _limit(values, vmax, "99.5%")
+
+
+def _limit(values, lim, default):
+    lim = default if lim is None else lim
+    if not isinstance(lim, str):
+        return lim
+    if not lim.endswith("%"):
+        raise ValueError(
+            f"Colour limit {lim!r}: give a value or a percentile, e.g. '99.5%'"
+        )
+    return float(np.nanpercentile(values, float(lim[:-1])))
 
 
 def _new_axes(ax, figsize):
@@ -453,9 +463,9 @@ def plot_3d_stack(
         Defaults to 1 (full resolution).
     stack_dim : str, optional
         The dimension to stack the data along. Defaults to 'eV'.
-    vmax, vmin : float, optional
-        Limits of the shared colour scale. Default to the 99.5 and 0.5 percentiles
-        of the data.
+    vmax, vmin : float or str, optional
+        Limits of the shared colour scale, as values or percentiles of the data,
+        e.g. ``vmax="99%"``. Default to the 99.5 and 0.5 percentiles.
     cmap : str, optional
         The colormap to use. Defaults to 'Purples'.
     figsize : tuple, optional
@@ -507,7 +517,6 @@ def plot_3d_stack(
         raise ValueError(
             f"stack_dim '{stack_dim}' is not a dimension of the data array."
         )
-    data = da
     ydim, xdim = [d for d in da.dims if d != stack_dim]
     da = _projection.prepare(da, (xdim, ydim, stack_dim)).isel(
         {xdim: slice(None, None, downsample), ydim: slice(None, None, downsample)}
@@ -533,7 +542,6 @@ def plot_3d_stack(
     if bz_clip and not polys:
         raise ValueError("bz_clip=True needs bz, the zone outline(s).")
     ax, new = _new_axes(ax, figsize)
-    _remember_data(ax, data)
     vmin, vmax = _colour_limits([da.values], vmin, vmax)
     lw = plt.rcParams["axes.linewidth"]
     meshes = []
@@ -630,9 +638,10 @@ def plot_cube(
         corner at large x and small y faces the viewer).
     cmap : str, optional
         Colour map. Defaults to 'binary'.
-    vmin, vmax : float, optional
-        Limits of the colour scale shared by all faces. Default to the 0.5 and
-        99.5 percentiles of the data on the drawn faces.
+    vmin, vmax : float or str, optional
+        Limits of the colour scale shared by all faces, as values or percentiles
+        of the data on the drawn faces, e.g. ``vmax="99%"``. Default to the 0.5 and
+        99.5 percentiles.
     bz : array (N, 2) or list of arrays, optional
         Polygon(s), e.g. a Brillouin zone, in the units of x and y, drawn on the
         upward faces (the top and the notch floor), with a vertical line where a
@@ -669,7 +678,6 @@ def plot_cube(
     """
     if "eV" not in da.dims or da.ndim != 3:
         raise ValueError("plot_cube needs 3D data with an 'eV' dimension.")
-    data = da
     ydim, xdim = [d for d in da.dims if d != "eV"]
     dims = (xdim, ydim, "eV")
     da = _projection.prepare(da, dims)
@@ -700,7 +708,6 @@ def plot_cube(
         faces = _box_notch_faces(V, dims, e, notch, eye)
 
     ax, new = _new_axes(ax, figsize)
-    _remember_data(ax, data)
     vmin, vmax = _colour_limits([f["A"] for f in faces], vmin, vmax)
     lw = plt.rcParams["axes.linewidth"]
     meshes = []
@@ -745,12 +752,6 @@ def plot_cube(
 def _polygons(bz):
     """A polygon (N, 2) or a list of them, as a list."""
     return [] if bz is None else (list(bz) if np.ndim(bz[0]) == 2 else [bz])
-
-
-def _remember_data(ax, data):
-    """In a peaks.figures panel, keep the data (its metadata gives the energy type)."""
-    if hasattr(ax.figure, "_peaks_panel"):
-        ax._peaks_data = data
 
 
 def _draw_zone(ax, tr, z, polys, clip, lw):

@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `peaks.bz` imports without `ase` or `trimesh`; the functions that need them raise the install hint when called ([PR#105](https://github.com/phrgab/peaks/pull/105))
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
-- `plot_3d_stack` draws on 2D axes in an orthographic projection, with options for Brillouin zones and labelled points; `aspect` is deprecated in favour of `height`
+- `plot_3d_stack` draws on 2D axes in an orthographic projection, with options for Brillouin zones and labelled points; `aspect` is deprecated in favour of `height`; `plot_3d_stack` and `plot_cube` take colour limits as percentiles, e.g. `vmax="99.5%"`
 
 ### Removed
 

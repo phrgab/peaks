@@ -117,7 +117,7 @@ def finish_axes(ax, Q, lims, adjustable="datalim"):
     ax.set_axis_off()
 
 
-LABEL_GID = "peaks-axis-label:"  # + dimension: lets peaks.figures restyle the label
+LABEL_GID = "peaks-axis-label:"  # + dimension: tags each axis label, to find it later
 
 
 def momentum_axes(ax, Q, eye, lims, labels, lw, tick_mm=1.0, dims=None):
