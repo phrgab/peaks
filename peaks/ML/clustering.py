@@ -434,11 +434,9 @@ def clusters(
     dk=0,
     scale=False,
     norm=True,
-    robust=False,
-    vmin=None,
-    vmax=None,
 ):
-    """Perform a k-means clustering analysis on a spatial map.
+    """Perform a k-means clustering analysis on a spatial map. Nothing is plotted: the returned cluster map gives the
+    average dispersion of each cluster with ``groupby`` (see the examples).
 
     Parameters
     ----------
@@ -505,22 +503,13 @@ def clusters(
         Whether to divide the spectrum at each spatial position by its mean, so that positions are compared by spectral
         shape rather than overall intensity (which can follow topography or focus). Defaults to True.
 
-    robust : bool, optional
-        Whether the argument robust=True is passed to the plots. Defaults to False.
-
-    vmin : float, optional
-        Matplotlib vmin value used in plots of dispersions. Defaults to None.
-
-    vmax : float, optional
-        Matplotlib vmax value used in plots of dispersions. Defaults to None.
-
     Returns
     -------
-    classification_map : xarray.DataArray
-        Spatial map of cluster labels.
-
-    cluster_center_disps : list
-        Dispersions for each cluster center.
+    labels : xarray.DataArray
+        Spatial map of cluster labels (integers from 0 to ``num_clusters - 1``) over ``x1`` and ``x2``, named
+        ``cluster``. Group the data by it for the average of each cluster, ``data.groupby(labels).mean()`` (a
+        DataArray with a ``cluster`` dimension), or select the positions of one cluster with
+        ``data.where(labels == i)``.
 
     Examples
     --------
@@ -532,10 +521,18 @@ def clusters(
 
         # Perform a k-means clustering analysis using 3 clusters, applying a principal component analysis to the spatial
         # mapping data using 4 principal components
-        cluster_map1, cluster_disps1 = SM.ML.clusters(num_clusters=3, PCs=4)
+        labels = SM.ML.clusters(num_clusters=3, PCs=4)
+
+        # Average dispersion of each cluster (with a cluster dimension), and a plot of them and of the cluster map
+        cluster_disps = SM.groupby(labels).mean()
+        cluster_disps.plot(col='cluster', y='eV')
+        labels.plot(y='x2', cmap='cividis')
+
+        # Spectra of the positions in cluster 0 (the others become NaN)
+        SM_cluster0 = SM.where(labels == 0)
 
         # Perform a k-means clustering analysis using 3 clusters on spatial mapping MDCs
-        cluster_map2, cluster_disps2 = SM.ML.clusters(num_clusters=3, use_PCA=False, extract='MDC', E=73.42, dE=0.02)
+        labels2 = SM.ML.clusters(num_clusters=3, use_PCA=False, extract='MDC', E=73.42, dE=0.02)
 
     """
     X = _features(data, extract, E, dE, k, dk, scale, norm)
@@ -544,167 +541,13 @@ def clusters(
         X = _pca_scores(pca, X)
 
     # Perform k-means clustering analysis for the number of clusters (k) requested
-    model, labels, _ = _kmeans(X, [num_clusters], n_init, random_state, kmeans_method)[0]
-    classification_map_data = labels.reshape(
-        len(data.x1), len(data.x2)
-    )  # Reshape 1D labels to 2D
-    classification_map = xr.DataArray(
-        classification_map_data,
+    _, labels, _ = _kmeans(X, [num_clusters], n_init, random_state, kmeans_method)[0]
+    return xr.DataArray(
+        labels.reshape(len(data.x1), len(data.x2)),
         dims=("x1", "x2"),
         coords={"x1": data.x1, "x2": data.x2},
+        name="cluster",
     )
-
-    # Extract cluster center of each cluster (not done using cluster centers so that we can get dispersions if MDC/EDC
-    # extraction is used)
-    # One indexed mean per cluster, rather than copying every position of it
-    # Dequantified, as dask.compute drops pint units: restored on return
-    plain = data.pint.dequantify()
-    cluster_average_disps = []
-    for cluster in range(num_clusters):
-        x1_idx, x2_idx = np.nonzero(classification_map_data == cluster)
-        cluster_disps = plain.isel(
-            x1=xr.DataArray(x1_idx, dims="position"),
-            x2=xr.DataArray(x2_idx, dims="position"),
-        )
-        cluster_average_disps.append(cluster_disps.mean("position", keep_attrs=True))
-    # Lazy data: all of the averages in one pass over the data
-    cluster_average_disps = list(dask.compute(*cluster_average_disps))
-
-    # Find maximum vmax of the averaged cluster dispersions so intensity variations between terminations can be observed
-    if not robust and not vmax:
-        max_cluster_disps_vmax = 0
-        for disp in cluster_average_disps:
-            if float(disp.max()) > max_cluster_disps_vmax:
-                max_cluster_disps_vmax = float(disp.max())
-
-    # Plot integrated spectral weight and k-means clustering labels spatial maps
-    fig, axes = plt.subplots(figsize=(12, 5), ncols=2)
-    data.tot().plot(
-        ax=axes[0], cmap="cividis", y="x2", cbar_kwargs={"label": "Intensity"}
-    )
-    classification_map.plot(
-        ax=axes[1],
-        cmap="cividis",
-        y="x2",
-        cbar_kwargs={"ticks": range(num_clusters), "label": "Cluster"},
-    )
-    axes[0].set_title("Integrated spectral weight")
-    axes[1].set_title("k-means clustering (k=" + str(num_clusters) + ")")
-    plt.tight_layout()
-    plt.show()
-
-    # Plot average dispersion of each cluster
-    cluster_average_titles = [
-        "Cluster " + str(i) for i in range(num_clusters)
-    ]  # Titles for plots
-    if vmax:
-        plot_grid(
-            cluster_average_disps,
-            titles=cluster_average_titles,
-            cmap="binary",
-            y="eV",
-            ncols=num_clusters,
-            vmin=vmin,
-            vmax=vmax,
-            cbar_kwargs={"label": None},
-        )
-    else:
-        if not robust:
-            plot_grid(
-                cluster_average_disps,
-                titles=cluster_average_titles,
-                cmap="binary",
-                y="eV",
-                ncols=num_clusters,
-                vmin=vmin,
-                vmax=max_cluster_disps_vmax,
-                cbar_kwargs={"label": None},
-            )
-        else:
-            plot_grid(
-                cluster_average_disps,
-                titles=cluster_average_titles,
-                cmap="binary",
-                y="eV",
-                ncols=num_clusters,
-                robust=True,
-                cbar_kwargs={"label": None},
-            )
-    plt.tight_layout()
-    plt.show()
-
-    # If a PCA was used on full dispersions, plot also the reconstructed cluster centers
-    if use_PCA and extract == "dispersion":
-        # Get non-spatial coordinates
-        coords = list(data.dims)
-        coords.remove("x1")
-        coords.remove("x2")
-
-        # Get reconstructed cluster center dispersions from reduced dimensionality dataset
-        reconstructed_cluster_centers = pca.inverse_transform(
-            model.cluster_centers_
-        ).reshape(num_clusters, len(data.coords[coords[0]]), len(data.coords[coords[1]]))
-        reconstructed_cluster_centers_disps = []
-        for center in reconstructed_cluster_centers:
-            disp_xarray = xr.DataArray(
-                center,
-                dims=(coords[0], coords[1]),
-                coords={
-                    coords[0]: data.coords[coords[0]],
-                    coords[1]: data.coords[coords[1]],
-                },
-            )
-            reconstructed_cluster_centers_disps.append(disp_xarray)
-
-        # Find maximum vmax of the reconstructed cluster center dispersions so intensity variations between
-        # terminations can be observed
-        if not robust and not vmax:
-            max_reconstructed_cluster_disps_vmax = 0
-            for disp in reconstructed_cluster_centers_disps:
-                if float(disp.max()) > max_reconstructed_cluster_disps_vmax:
-                    max_reconstructed_cluster_disps_vmax = float(disp.max())
-
-        # reconstructed cluster center dispersions
-        reconstructed_cluster_centers_titles = [
-            "Cluster " + str(i) + " (reconstructed)" for i in range(num_clusters)
-        ]  # Titles for plots
-        if vmax:
-            plot_grid(
-                reconstructed_cluster_centers_disps,
-                titles=reconstructed_cluster_centers_titles,
-                cmap="binary",
-                y="eV",
-                ncols=num_clusters,
-                vmin=vmin,
-                vmax=vmax,
-                cbar_kwargs={"label": None},
-            )
-        else:
-            if not robust:
-                plot_grid(
-                    reconstructed_cluster_centers_disps,
-                    titles=reconstructed_cluster_centers_titles,
-                    cmap="binary",
-                    y="eV",
-                    ncols=num_clusters,
-                    vmin=vmin,
-                    vmax=max_reconstructed_cluster_disps_vmax,
-                    cbar_kwargs={"label": None},
-                )
-            else:
-                plot_grid(
-                    reconstructed_cluster_centers_disps,
-                    titles=reconstructed_cluster_centers_titles,
-                    cmap="binary",
-                    y="eV",
-                    ncols=num_clusters,
-                    robust=True,
-                    cbar_kwargs={"label": None},
-                )
-        plt.tight_layout()
-        plt.show()
-
-    return classification_map, [disp.pint.quantify() for disp in cluster_average_disps]
 
 
 def PCA_explore(

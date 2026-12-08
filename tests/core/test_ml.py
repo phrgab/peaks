@@ -63,24 +63,29 @@ def test_ml_pre_proc_edc_and_bad_extract():
         da.ML.ML_pre_proc(extract="FS")
 
 
-def test_clusters_average_each_cluster(monkeypatch):
+def test_clusters_labels_group_the_data():
     import matplotlib.pyplot as plt
 
-    monkeypatch.setattr(plt, "show", lambda: None)
     da = spatial_map()
-    labels, averages = da.ML.clusters(num_clusters=2, use_PCA=False, n_init=1)
-    for cluster, average in enumerate(averages):
+    plt.close("all")  # figures left open by other tests
+    labels = da.ML.clusters(num_clusters=2, use_PCA=False, n_init=1)
+    assert not plt.get_fignums()  # returns the labels, plots nothing
+    assert labels.name == "cluster" and labels.dims == ("x1", "x2")
+    # The average of each cluster, as in the docstring
+    averages = da.groupby(labels).mean()
+    for cluster in range(2):
         members = [
             da.sel(x1=x1, x2=x2)
             for x1 in da.x1.values
             for x2 in da.x2.values
             if labels.sel(x1=x1, x2=x2) == cluster
         ]
-        np.testing.assert_allclose(average, sum(members) / len(members))
+        np.testing.assert_allclose(
+            averages.sel(cluster=cluster).transpose(*da.dims[2:]),
+            sum(members) / len(members),
+        )
     quantified = da.pint.quantify("count/s")
-    _, averages = quantified.ML.clusters(num_clusters=2, use_PCA=False)
-    assert all(average.pint.units == quantified.pint.units for average in averages)
-    plt.close("all")
+    assert quantified.groupby(labels).mean().pint.units == quantified.pint.units
 
 
 @pytest.mark.parametrize("order", [None, ("eV", "theta_par", "x2", "x1")])
@@ -96,8 +101,8 @@ def test_clusters_reproducible_with_random_state(monkeypatch):
 
     monkeypatch.setattr(plt, "show", lambda: None)
     da = spatial_map()
-    first, _ = da.ML.clusters(num_clusters=3, PCs=2, random_state=1)
-    second, _ = da.ML.clusters(num_clusters=3, PCs=2, random_state=1)
+    first = da.ML.clusters(num_clusters=3, PCs=2, random_state=1)
+    second = da.ML.clusters(num_clusters=3, PCs=2, random_state=1)
     xr.testing.assert_equal(first, second)
     plt.close("all")
 
@@ -143,20 +148,14 @@ def small_blocks(monkeypatch):
 def test_clusters_of_lazy_data_in_blocks(small_blocks, use_PCA):
     da, region = two_region_map()
     lazy = da.chunk({"x1": 3})
-    labels, averages = lazy.ML.clusters(
-        num_clusters=2, PCs=2, use_PCA=use_PCA, random_state=0
-    )
+    labels = lazy.ML.clusters(num_clusters=2, PCs=2, use_PCA=use_PCA, random_state=0)
     assert same_partition(labels, region)
-    for cluster, average in enumerate(averages):
-        assert average.chunks is None  # computed, in one pass
-        members = da.where(labels == cluster).mean(["x1", "x2"])
-        np.testing.assert_allclose(average, members)
 
 
 @pytest.mark.parametrize("kmeans_method", ["exact", "minibatch"])
 def test_clusters_kmeans_method(small_blocks, kmeans_method):
     da, region = two_region_map()
-    labels, _ = da.ML.clusters(
+    labels = da.ML.clusters(
         num_clusters=2, use_PCA=False, kmeans_method=kmeans_method, random_state=0
     )
     assert same_partition(labels, region)
@@ -193,7 +192,7 @@ def test_pca_method_overrides_auto(small_blocks):
     np.testing.assert_allclose(
         da.ML.SM_PCA(PCs=1, pca_method="incremental"), exact, atol=0.01
     )
-    labels, _ = da.ML.clusters(
+    labels = da.ML.clusters(
         num_clusters=2, PCs=1, pca_method="incremental", random_state=0
     )
     assert same_partition(labels, region)

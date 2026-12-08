@@ -925,7 +925,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
 
 ### clusters
 
-- description: Perform k-means clustering on a spatial map for a specified number of clusters, plot the spatial cluster-label map alongside the integrated spectral weight map, and plot the average dispersion for each cluster. Optionally applies PCA before clustering and plots the PCA-reconstructed cluster centres.
+- description: Perform k-means clustering on a spatial map for a specified number of clusters, optionally after PCA. Returns the cluster-label map (named `cluster`) and plots nothing; `data.groupby(labels).mean()` gives the average dispersion of each cluster (with a `cluster` dim), `data.where(labels == i)` the spectra of one cluster.
 - function: xr.DataArray accessor .ML.clusters()
 - parameters:
   - num_clusters: int (optional, default=3) — number of clusters
@@ -942,10 +942,7 @@ Functions in `peaks.ML` for unsupervised analysis of nanoARPES / µ-ARPES spatia
   - scale: bool (optional, default=False) — apply StandardScaler before clustering
   - norm: bool (optional, default=True) — divide each spectrum by its mean before feature extraction, to compare spectral shape rather than intensity
   - pca_method: str (optional, default='auto') — 'exact' (PCA of the whole table, loaded into memory if lazy), 'incremental' (IncrementalPCA over blocks of positions; slower, signal components agree closely) or 'auto' (incremental if the data are lazy and the table is > `pks.opts.FileIO.lazy_size`, else exact)
-  - robust: bool (optional, default=False) — use robust colour scaling in dispersion plots
-  - vmin: float (optional, default=None) — colour scale minimum for dispersion plots
-  - vmax: float (optional, default=None) — colour scale maximum for dispersion plots
-- returns: tuple of (xr.DataArray, list) — (spatial cluster-label map with dims (x1, x2), list of average dispersions per cluster)
+- returns: xr.DataArray — integer cluster labels with dims (x1, x2), named `cluster`
 - when_to_use: Identifying spatially distinct electronic phases or terminations in nanoARPES; separating contributions from different domains; use after `clusters_explore` to confirm the cluster count
 - family: ml
 - strategy: kmeans
