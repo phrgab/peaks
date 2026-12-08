@@ -5,12 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0.dev] - Unreleased
+
+### Added
+
+- `.metadata.assign_EF_correction(_like)` and `.metadata.assign_normal_emission(_like)`: non-mutating versions of the `set_*` methods, returning a copy that shares the data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+
+### Fixed
+
+- Lazy (dask) `k_convert`, `rotate` and `sym_nfold` crashing Python when numba uses its `workqueue` threading layer ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `load(..., parallel=True)` loading the files one after another (HDF5/NeXus files still gain little, as h5py reads one at a time) ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Metadata and history changes (`.metadata` setters, `set_EF_correction`, `set_normal_emission`, `history.add`, `tr.set_t0`, `save`) made on a slice, a result or a DataTree built from an array also changing that array ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+
+### Changed
+
+- `smooth` and `degrid` return float32 for float32 data rather than promoting to float64 ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `k_convert` of Fermi maps and hv scans works out the new grid in slabs, greatly reducing memory use ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `k_convert`, `DOS`, `tot`, `estimate_EF`, `norm`, `bgs`, `MDC`/`EDC`/`DC`, `radial_cuts`, `extract_cut`, `mask_data`, `smooth`, `sym`, `sym_nfold`, `rotate`, `degrid`, `deriv`, `curvature`, `sum_data`, `merge_data`, `fit`, `save`, `disp` and `iplot` make fewer or no full-size copies of the input data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Recording analysis history no longer inspects the whole call stack, making quick operations such as `MDC` ~4x faster in notebooks ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `import peaks` is ~0.25 s faster, as `panel` is only imported when `plot_fit` needs it ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `k_convert` of lazily loaded data with no Fermi level set remembers the estimated Fermi level (without writing it to the metadata), so repeat calls do not re-read the whole file ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `smooth` keeps lazily loaded (dask) data lazy, smoothing chunk by chunk in parallel with overlaps so the result matches smoothing the whole array (~3x faster for a 1 GB Fermi map) ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- The numba interpolation kernels are cached on disk, so the first `k_convert`, `rotate` etc. in a new session no longer waits ~0.3 s per kernel to compile ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Lazily loaded spatial maps (and those saved in a DataTree) are chunked only along the spatial dimensions (~64 MiB chunks of whole spectra), making `tot`, `DOS` and `MDC` faster and lazy `k_convert` use less memory ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+
+### Removed
+
 ## [0.6.1.dev] - Unreleased
 
 ### Added
 
 - `fit_gold` takes the polynomial order of the EF correction as `EF_correction_order` (0–7); `EF_correction_type` still works but is deprecated ([PR#97](https://github.com/phrgab/peaks/pull/97))
-- `.metadata.assign_EF_correction(_like)` and `.metadata.assign_normal_emission(_like)`: non-mutating versions of the `set_*` methods, returning a copy that shares the data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Fixed
 
@@ -23,12 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `correct_swept_scan_bad_pixels` interpolating incorrectly across bad regions wider than one pixel ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Pixel-size error in the Gaussian convolution of fit models (e.g. `fit_gold`) and in `estimate_EF` ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - `k_convert`, `rotate`, `sym_nfold` and `merge_data` (EF alignment) failing on lazily loaded (dask) data ([PR#100](https://github.com/phrgab/peaks/pull/100))
-- Lazy (dask) `k_convert`, `rotate` and `sym_nfold` crashing Python when numba uses its `workqueue` threading layer ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `load(..., parallel=True)` loading the files one after another (HDF5/NeXus files still gain little, as h5py reads one at a time) ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - Analysis warnings printing only an object repr outside notebooks ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Lazily loaded ARPES data being promoted to float64 rather than staying float32 as when loaded eagerly ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - `disp_from_hv` and `estimate_EF` overwriting the photon energies in the metadata of the hv scan they were called on ([PR#100](https://github.com/phrgab/peaks/pull/100))
-- Metadata and history changes (`.metadata` setters, `set_EF_correction`, `set_normal_emission`, `history.add`, `tr.set_t0`, `save`) made on a slice, a result or a DataTree built from an array also changing that array ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `estimate_EF` (and so `k_convert`) reading a lazily loaded hv scan from file once per photon energy ([PR#100](https://github.com/phrgab/peaks/pull/100))
 
 ### Changed
@@ -39,15 +61,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Guidance on choosing the `curvature` free parameters in its docstring ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Interpolation-based tools (`k_convert`, `rotate`, `sym_nfold`, `radial_cuts`, `extract_cut`) return float32 for float32 data rather than promoting to float64, halving the output size ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Small updates to tutorials ([PR#100](https://github.com/phrgab/peaks/pull/100))
-- `smooth` and `degrid` return float32 for float32 data rather than promoting to float64 ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `k_convert` of Fermi maps and hv scans works out the new grid in slabs, greatly reducing memory use ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `k_convert`, `DOS`, `tot`, `estimate_EF`, `norm`, `bgs`, `MDC`/`EDC`/`DC`, `radial_cuts`, `extract_cut`, `mask_data`, `smooth`, `sym`, `sym_nfold`, `rotate`, `degrid`, `deriv`, `curvature`, `sum_data`, `merge_data`, `fit`, `save`, `disp` and `iplot` make fewer or no full-size copies of the input data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- Recording analysis history no longer inspects the whole call stack, making quick operations such as `MDC` ~4x faster in notebooks ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `import peaks` is ~0.25 s faster, as `panel` is only imported when `plot_fit` needs it ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `k_convert` of lazily loaded data with no Fermi level set remembers the estimated Fermi level (without writing it to the metadata), so repeat calls do not re-read the whole file ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `smooth` keeps lazily loaded (dask) data lazy, smoothing chunk by chunk in parallel with overlaps so the result matches smoothing the whole array (~3x faster for a 1 GB Fermi map) ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- The numba interpolation kernels are cached on disk, so the first `k_convert`, `rotate` etc. in a new session no longer waits ~0.3 s per kernel to compile ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- Lazily loaded spatial maps (and those saved in a DataTree) are chunked only along the spatial dimensions (~64 MiB chunks of whole spectra), making `tot`, `DOS` and `MDC` faster and lazy `k_convert` use less memory ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Removed
 
