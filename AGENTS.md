@@ -832,10 +832,25 @@ Functions in `peaks.bz` for computing and plotting Brillouin zones and high-symm
   - structure_or_lattice: ase.Atoms or ase.lattice.BravaisLattice (required) — crystal structure or Bravais lattice
   - surface: tuple, list, or np.ndarray (optional, default=None) — Miller indices (h, k, l) for a surface BZ; None gives bulk points
   - hv: float (optional, default=None) — photon energy in eV; if given, adds a column with the angle-along-slit for each k-point (assumes 4.5 eV work function)
+  - rotate: float or list (optional, default=0) — rotation in degrees about z (or a rotation vector), as in plot_bz, so the points match a zone plotted or calculated with the same rotate
 - returns: pandas.DataFrame with columns k_x, k_y, k_z, |k|, and optionally angle-along-slit
 - when_to_use: Identifying the positions of Γ, X, M, K etc. in Å^-1 for k-conversion validation; finding the expected slit angle for a high-symmetry point at a given photon energy before the measurement; annotating Fermi surface maps
 - family: structure
 - strategy: symmetry_points
+- cost: low
+
+### bz_corners
+
+- description: Return the corners of the surface Brillouin zone in Å^-1, calculated by ase, in the same orientation as plot_bz and sym_points with the same surface and rotate.
+- function: peaks.bz.utils:bz_corners
+- parameters:
+  - structure_or_lattice: ase.Atoms or ase.lattice.BravaisLattice (required) — crystal structure or Bravais lattice
+  - surface: tuple of int (optional, default=(0,0,1)) — Miller indices (h, k, l) of the surface, with respect to the given cell
+  - rotate: float (optional, default=0) — anticlockwise rotation in degrees
+- returns: numpy.ndarray (N, 2) of (k_x, k_y) corners, anticlockwise
+- when_to_use: Drawing the surface zone on a Fermi surface map (`ax.fill(*corners.T, fill=False)`) or passing it as `bz` to plot_3d_stack/plot_cube
+- family: structure
+- strategy: bz_geometry
 - cost: low
 
 ---

@@ -1,5 +1,5 @@
 try:
-    import ase
+    import ase  # noqa: F401  (checks ase is installed, for the error below)
 except ImportError as e:
     raise ImportError(
         "The 'ase' package is required to use this module. Please install peaks "
@@ -16,14 +16,13 @@ except ImportError as e:
         "or install trimesh directly with `pip install trimesh`."
     ) from e
 
-import ase.dft.bz
 import matplotlib.pyplot as plt
 import numpy as np
 from ase.dft.bz import bz_vertices
 from scipy.spatial import ConvexHull
 from scipy.spatial.transform import Rotation
 
-from peaks.bz.utils import _get_atoms_cell_lattice
+from peaks.bz.utils import _get_atoms_cell_lattice, _surface_lattice
 
 
 class LinearScalingTransform:
@@ -127,13 +126,7 @@ def plot_bz(
     atoms, cell, lattice = _get_atoms_cell_lattice(structure_or_lattice)
 
     if surface is not None:
-        if not isinstance(surface, (tuple, list, np.ndarray)) and len(surface) != 3:
-            raise ValueError(
-                "Invalid input for surface orientation. Must be a tuple, \
-list, or np.ndarray of length 3."
-            )
-        surface_atoms = ase.build.surface(atoms, surface, 1)
-        lattice = surface_atoms.cell.get_bravais_lattice()
+        lattice = _surface_lattice(atoms, surface)
 
     # Determine the rotation and scaling transformations
     # Rotation
