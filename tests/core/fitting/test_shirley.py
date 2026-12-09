@@ -53,3 +53,27 @@ def test_bgs_shirley_leaves_pure_peak(step_to_peak):
         rtol=0,
         atol=1e-6 * step,
     )
+
+
+def test_shirley_bg_independent_of_intensity_scale():
+    # The convergence test is relative to the step, so counts in the millions take no more iterations
+    _, data, expected, step = _peak_on_shirley_step(0.5)
+    for scale in (1, 1e6):
+        result = _shirley_bg(data * scale, max_iterations=15) / scale
+        np.testing.assert_allclose(result, expected, rtol=0, atol=1e-6 * step)
+
+
+def test_shirley_bg_on_noise_raises_a_clear_error():
+    # A step with no peak, in noise: the area above the background reaches zero and the iteration would diverge
+    rng = np.random.default_rng(0)
+    data = np.where(np.arange(200) < 100, 3.0, 2.0) + rng.normal(0, 0.5, 200)
+    with pytest.raises(
+        RuntimeError, match="little or no intensity above the background"
+    ):
+        _shirley_bg(data)
+
+
+def test_shirley_bg_reports_max_iterations():
+    _, data, _, _ = _peak_on_shirley_step(0.5)
+    with pytest.raises(RuntimeError, match="did not converge in 1 iterations"):
+        _shirley_bg(data, max_iterations=1)
