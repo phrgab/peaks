@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `clip_to_bz` shows a Fermi surface map (or any image) only inside a Brillouin zone, with the axis limits fitted to it ([PR#105](https://github.com/phrgab/peaks/pull/105))
 - `mark_sym_points` marks high-symmetry points on Fermi surface maps (dots) and dispersions (lines); adds a style default in `pks.opts.bz.sym_points` ([PR#105](https://github.com/phrgab/peaks/pull/105))
 - `plot_cube` to plot a 3D visualisation of a data cube, with an optional cut-out ([PR#106](https://github.com/phrgab/peaks/pull/106))
+- `.plot()` on a `DataTree` node holding a single scan; on a group of scans it raises an `AttributeError` ([PR#107](https://github.com/phrgab/peaks/pull/107))
 
 ### Fixed
 
@@ -64,10 +65,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixes to ML tools (import errors and accessors registrations, vectorisation for speed-up, dimension-ordering fragility) ([PR#103](https://github.com/phrgab/peaks/pull/103))
 - `sym_nfold` returned `inf` or wrongly scaled data when no part of the output grid was left uncovered (e.g. symmetrising a single quadrant) ([PR#104](https://github.com/phrgab/peaks/pull/104))
 - `plot_bz` and `sym_points` with `surface=` failing unless `ase.build` had been imported elsewhere, and not rejecting surface indices of the wrong length ([PR#105](https://github.com/phrgab/peaks/pull/105))
+- `drop_nan_borders` trims edges that are all NaN; previously trimmed every edge slice holding any NaN, and nothing when every slice held one. ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- `k_convert` of data without a Fermi edge and no EF correction set now says to set one, instead of failing inside `set_EF_correction` ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- Loading a list of files keeps the order given, and files matching a wildcard load in natural sort order ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- `save_fit` failed with a PicklingError on fit results carrying the manipulator metadata; data with peaks metadata now pickle, and NetCDF files rebuild the manipulator metadata from the file rather than the original loader ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- `dt.tr.set_t0` and `dt.tr.set_t0_like` on a `DataTree` raise a clear error pointing to `assign_t0` / `assign_t0_like`; before, they failed after already changing `t0_position` in the tree ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- `dt.add(tree, name=...)` no longer renames the `DataTree` passed in ([PR#107](https://github.com/phrgab/peaks/pull/107))
 
 ### Changed
 
 - `peaks.bz` imports without `ase` or `trimesh`; the functions that need them raise the install hint when called ([PR#105](https://github.com/phrgab/peaks/pull/105))
+- `AGENTS.md` is now an agents guide for working on the package (design rules, forward compatibility, workflow); the tool list moved to `TOOLS.md` ([PR#108](https://github.com/phrgab/peaks/pull/108))
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - `k_convert` no longer sets negative values to zero, and leaves regions outside the measured range as NaN ([PR#98](https://github.com/phrgab/peaks/pull/98))
 - `smooth` and `min_gradient` apply the requested FWHM exactly rather than rounding it to whole pixels ([PR#100](https://github.com/phrgab/peaks/pull/100))
@@ -84,6 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - `downsample` argument of `plot_3d_stack`: slices are drawn at full resolution; bin the data first if needed ([PR#106](https://github.com/phrgab/peaks/pull/106))
+- `peaks.core.fileIO.helper_functions` (`make_hv_scan`), which could no longer be imported; use `merge_data` on a DataTree of the dispersions instead ([PR#107](https://github.com/phrgab/peaks/pull/107))
 
 ## [0.6.0] - 2026-11-18
 

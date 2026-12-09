@@ -1,0 +1,335 @@
+{
+  "attributes": {
+    "metadata_models": "{}"
+  },
+  "zarr_format": 3,
+  "consolidated_metadata": {
+    "kind": "inline",
+    "must_understand": false,
+    "metadata": {
+      "disp": {
+        "attributes": {
+          "metadata_models": "{}"
+        },
+        "zarr_format": 3,
+        "consolidated_metadata": {
+          "kind": "inline",
+          "must_understand": false,
+          "metadata": {}
+        },
+        "node_type": "group"
+      },
+      "disp_norm": {
+        "attributes": {
+          "metadata_models": "{}"
+        },
+        "zarr_format": 3,
+        "consolidated_metadata": {
+          "kind": "inline",
+          "must_understand": false,
+          "metadata": {}
+        },
+        "node_type": "group"
+      },
+      "disp/data": {
+        "shape": [
+          52,
+          50
+        ],
+        "data_type": "float32",
+        "chunk_grid": {
+          "name": "regular",
+          "configuration": {
+            "chunk_shape": [
+              52,
+              50
+            ]
+          }
+        },
+        "chunk_key_encoding": {
+          "name": "default",
+          "configuration": {
+            "separator": "/"
+          }
+        },
+        "fill_value": "NaN",
+        "codecs": [
+          {
+            "name": "bytes",
+            "configuration": {
+              "endian": "little"
+            }
+          },
+          {
+            "name": "zstd",
+            "configuration": {
+              "level": 0,
+              "checksum": false
+            }
+          }
+        ],
+        "attributes": {
+          "_scan": "{\"name\":\"i05-59819\",\"filepath\":\"/tmp/tmp0cyohng9/i05-59819.nxs\",\"loc\":\"Diamond_I05_ARPES\",\"timestamp\":\"2026-12-09 11:14:29\",\"scan_command\":\"static readout\"}",
+          "_calibration": "{\"EF_correction\":95.4,\"V0\":null}",
+          "_analyser": "{\"analyser\":{\"model\":null,\"slit\":{\"width\":{\"value\":0.2,\"units\":\"mm\"},\"identifier\":\"500\"}},\"scan\":{\"eV\":{\"value\":[104.52920499999999,105.37079499999999],\"units\":\"eV\"},\"step_size\":{\"value\":0.0008099999999999966,\"units\":\"\"},\"PE\":{\"value\":10,\"units\":\"eV\"},\"sweeps\":600,\"dwell\":{\"value\":1.0,\"units\":\"s\"},\"lens_mode\":\"Angular30\",\"acquisition_mode\":\"Fixed\",\"eV_type\":\"kinetic\"},\"angles\":{\"polar\":null,\"tilt\":null,\"azi\":{\"value\":0,\"units\":\"deg\"}},\"deflector\":{\"parallel\":{\"local_name\":\"deflector_y\",\"value\":null},\"perp\":{\"local_name\":\"deflector_x\",\"value\":null}}}",
+          "_manipulator": "{\"polar\":{\"local_name\":\"sapolar\",\"value\":{\"value\":1.5015242916799991,\"units\":\"deg\"},\"reference_value\":null},\"tilt\":{\"local_name\":\"satilt\",\"value\":{\"value\":0.006,\"units\":\"deg\"},\"reference_value\":{\"value\":1.506,\"units\":\"deg\"}},\"azi\":{\"local_name\":\"saazimuth\",\"value\":{\"value\":-12.510000138999999,\"units\":\"deg\"},\"reference_value\":null},\"x1\":{\"local_name\":\"sax\",\"value\":{\"value\":1.09,\"units\":\"mm\"},\"reference_value\":null},\"x2\":{\"local_name\":\"saz\",\"value\":{\"value\":-2.8659999999999854,\"units\":\"mm\"},\"reference_value\":null},\"x3\":{\"local_name\":\"say\",\"value\":{\"value\":0.278,\"units\":\"mm\"},\"reference_value\":null}}",
+          "_photon": "{\"hv\":{\"value\":109.999792,\"units\":\"eV\"},\"polarisation\":\"LH\",\"exit_slit\":{\"value\":0.01,\"units\":\"mm\"}}",
+          "_temperature": "{\"sample\":{\"value\":11.9915,\"units\":\"K\"},\"precooling_stage\":null,\"cryostat\":{\"value\":10.7334,\"units\":\"K\"},\"heater_power\":{\"value\":11.3,\"units\":\"%\"},\"shield\":{\"value\":59.4714,\"units\":\"K\"},\"setpoint\":{\"value\":12.0,\"units\":\"K\"}}",
+          "_analysis_history": "{\"records\":[{\"time\":\"2026-12-09T11:14:29.256257\",\"peaks version\":\"0.6.0\",\"record\":{\"record\":\"Data loaded\",\"loc\":\"Diamond_I05_ARPES\",\"loader\":\"I05ARPESLoader\",\"file_name\":\"/tmp/tmp0cyohng9/i05-59819.nxs\"},\"function name\":\"_add_load_history\"},{\"time\":\"2026-12-09T11:14:29.458700\",\"peaks version\":\"0.6.0\",\"record\":\"Binned data using the bins: {'eV': 20, 'theta_par': 20}, boundary=trim\",\"function name\":\"bin_data\"},{\"time\":\"2026-12-09T11:14:29.462868\",\"peaks version\":\"0.6.0\",\"record\":\"EF_correction set to 95.4 from a passed <class 'float'>.\",\"function name\":\"set_EF_correction\"},{\"time\":\"2026-12-09T11:14:29.463271\",\"peaks version\":\"0.6.0\",\"record\":\"Metadata attributes for 'manipulator' were manually updated from a dictionary: {'tilt': {'reference_value': Quantity(array(1.506), \\\"degree\\\")}}\",\"function name\":\".metadata\"},{\"time\":\"2026-12-09T11:14:29.489938\",\"peaks version\":\"0.6.0\",\"record\":\"Data saved as part of a DataTree Zarr file to /tmp/claude-503/s/005238384028/scratchpad/compat060/tree.zarr.\",\"function name\":\"_add_history_entry\"}]}",
+          "metadata_models": "{\"_scan\": \"peaks.core.metadata.base_metadata_models.BaseScanMetadataModel\", \"_calibration\": \"peaks.core.metadata.base_metadata_models.ARPESCalibrationModel\", \"_analyser\": \"peaks.core.metadata.base_metadata_models.ARPESMetadataModel\", \"_manipulator\": \"peaks.core.fileIO.base_data_classes.base_manipulator_class.ManipulatorMetadataModel\", \"_photon\": \"peaks.core.metadata.base_metadata_models.PhotonMetadataModel\", \"_temperature\": \"peaks.core.metadata.base_metadata_models.TemperatureMetadataModel\", \"_analysis_history\": \"peaks.core.metadata.history.AnalysisHistoryRecordCollection\"}",
+          "units": "count/s",
+          "_FillValue": "AAAAAAAA+H8="
+        },
+        "dimension_names": [
+          "eV",
+          "theta_par"
+        ],
+        "zarr_format": 3,
+        "node_type": "array",
+        "storage_transformers": []
+      },
+      "disp/eV": {
+        "shape": [
+          52
+        ],
+        "data_type": "float64",
+        "chunk_grid": {
+          "name": "regular",
+          "configuration": {
+            "chunk_shape": [
+              52
+            ]
+          }
+        },
+        "chunk_key_encoding": {
+          "name": "default",
+          "configuration": {
+            "separator": "/"
+          }
+        },
+        "fill_value": "NaN",
+        "codecs": [
+          {
+            "name": "bytes",
+            "configuration": {
+              "endian": "little"
+            }
+          },
+          {
+            "name": "zstd",
+            "configuration": {
+              "level": 0,
+              "checksum": false
+            }
+          }
+        ],
+        "attributes": {
+          "units": "eV",
+          "_FillValue": "AAAAAAAA+H8="
+        },
+        "dimension_names": [
+          "eV"
+        ],
+        "zarr_format": 3,
+        "node_type": "array",
+        "storage_transformers": []
+      },
+      "disp/theta_par": {
+        "shape": [
+          50
+        ],
+        "data_type": "float64",
+        "chunk_grid": {
+          "name": "regular",
+          "configuration": {
+            "chunk_shape": [
+              50
+            ]
+          }
+        },
+        "chunk_key_encoding": {
+          "name": "default",
+          "configuration": {
+            "separator": "/"
+          }
+        },
+        "fill_value": "NaN",
+        "codecs": [
+          {
+            "name": "bytes",
+            "configuration": {
+              "endian": "little"
+            }
+          },
+          {
+            "name": "zstd",
+            "configuration": {
+              "level": 0,
+              "checksum": false
+            }
+          }
+        ],
+        "attributes": {
+          "units": "deg",
+          "_FillValue": "AAAAAAAA+H8="
+        },
+        "dimension_names": [
+          "theta_par"
+        ],
+        "zarr_format": 3,
+        "node_type": "array",
+        "storage_transformers": []
+      },
+      "disp_norm/data": {
+        "shape": [
+          52,
+          50
+        ],
+        "data_type": "float32",
+        "chunk_grid": {
+          "name": "regular",
+          "configuration": {
+            "chunk_shape": [
+              52,
+              50
+            ]
+          }
+        },
+        "chunk_key_encoding": {
+          "name": "default",
+          "configuration": {
+            "separator": "/"
+          }
+        },
+        "fill_value": "NaN",
+        "codecs": [
+          {
+            "name": "bytes",
+            "configuration": {
+              "endian": "little"
+            }
+          },
+          {
+            "name": "zstd",
+            "configuration": {
+              "level": 0,
+              "checksum": false
+            }
+          }
+        ],
+        "attributes": {
+          "_scan": "{\"name\":\"i05-59819\",\"filepath\":\"/tmp/tmp0cyohng9/i05-59819.nxs\",\"loc\":\"Diamond_I05_ARPES\",\"timestamp\":\"2026-12-09 11:14:29\",\"scan_command\":\"static readout\"}",
+          "_calibration": "{\"EF_correction\":95.4,\"V0\":null}",
+          "_analyser": "{\"analyser\":{\"model\":null,\"slit\":{\"width\":{\"value\":0.2,\"units\":\"mm\"},\"identifier\":\"500\"}},\"scan\":{\"eV\":{\"value\":[104.52920499999999,105.37079499999999],\"units\":\"eV\"},\"step_size\":{\"value\":0.0008099999999999966,\"units\":\"\"},\"PE\":{\"value\":10,\"units\":\"eV\"},\"sweeps\":600,\"dwell\":{\"value\":1.0,\"units\":\"s\"},\"lens_mode\":\"Angular30\",\"acquisition_mode\":\"Fixed\",\"eV_type\":\"kinetic\"},\"angles\":{\"polar\":null,\"tilt\":null,\"azi\":{\"value\":0,\"units\":\"deg\"}},\"deflector\":{\"parallel\":{\"local_name\":\"deflector_y\",\"value\":null},\"perp\":{\"local_name\":\"deflector_x\",\"value\":null}}}",
+          "_manipulator": "{\"polar\":{\"local_name\":\"sapolar\",\"value\":{\"value\":1.5015242916799991,\"units\":\"deg\"},\"reference_value\":null},\"tilt\":{\"local_name\":\"satilt\",\"value\":{\"value\":0.006,\"units\":\"deg\"},\"reference_value\":{\"value\":1.506,\"units\":\"deg\"}},\"azi\":{\"local_name\":\"saazimuth\",\"value\":{\"value\":-12.510000138999999,\"units\":\"deg\"},\"reference_value\":null},\"x1\":{\"local_name\":\"sax\",\"value\":{\"value\":1.09,\"units\":\"mm\"},\"reference_value\":null},\"x2\":{\"local_name\":\"saz\",\"value\":{\"value\":-2.8659999999999854,\"units\":\"mm\"},\"reference_value\":null},\"x3\":{\"local_name\":\"say\",\"value\":{\"value\":0.278,\"units\":\"mm\"},\"reference_value\":null}}",
+          "_photon": "{\"hv\":{\"value\":109.999792,\"units\":\"eV\"},\"polarisation\":\"LH\",\"exit_slit\":{\"value\":0.01,\"units\":\"mm\"}}",
+          "_temperature": "{\"sample\":{\"value\":11.9915,\"units\":\"K\"},\"precooling_stage\":null,\"cryostat\":{\"value\":10.7334,\"units\":\"K\"},\"heater_power\":{\"value\":11.3,\"units\":\"%\"},\"shield\":{\"value\":59.4714,\"units\":\"K\"},\"setpoint\":{\"value\":12.0,\"units\":\"K\"}}",
+          "_analysis_history": "{\"records\":[{\"time\":\"2026-12-09T11:14:29.256257\",\"peaks version\":\"0.6.0\",\"record\":{\"record\":\"Data loaded\",\"loc\":\"Diamond_I05_ARPES\",\"loader\":\"I05ARPESLoader\",\"file_name\":\"/tmp/tmp0cyohng9/i05-59819.nxs\"},\"function name\":\"_add_load_history\"},{\"time\":\"2026-12-09T11:14:29.458700\",\"peaks version\":\"0.6.0\",\"record\":\"Binned data using the bins: {'eV': 20, 'theta_par': 20}, boundary=trim\",\"function name\":\"bin_data\"},{\"time\":\"2026-12-09T11:14:29.462868\",\"peaks version\":\"0.6.0\",\"record\":\"EF_correction set to 95.4 from a passed <class 'float'>.\",\"function name\":\"set_EF_correction\"},{\"time\":\"2026-12-09T11:14:29.463271\",\"peaks version\":\"0.6.0\",\"record\":\"Metadata attributes for 'manipulator' were manually updated from a dictionary: {'tilt': {'reference_value': Quantity(array(1.506), \\\"degree\\\")}}\",\"function name\":\".metadata\"},{\"time\":\"2026-12-09T11:14:29.480291\",\"peaks version\":\"0.6.0\",\"record\":\"Data normalised to unity\",\"function name\":\"norm\"},{\"time\":\"2026-12-09T11:14:29.494574\",\"peaks version\":\"0.6.0\",\"record\":\"Data saved as part of a DataTree Zarr file to /tmp/claude-503/s/005238384028/scratchpad/compat060/tree.zarr.\",\"function name\":\"_add_history_entry\"}]}",
+          "metadata_models": "{\"_scan\": \"peaks.core.metadata.base_metadata_models.BaseScanMetadataModel\", \"_calibration\": \"peaks.core.metadata.base_metadata_models.ARPESCalibrationModel\", \"_analyser\": \"peaks.core.metadata.base_metadata_models.ARPESMetadataModel\", \"_manipulator\": \"peaks.core.fileIO.base_data_classes.base_manipulator_class.ManipulatorMetadataModel\", \"_photon\": \"peaks.core.metadata.base_metadata_models.PhotonMetadataModel\", \"_temperature\": \"peaks.core.metadata.base_metadata_models.TemperatureMetadataModel\", \"_analysis_history\": \"peaks.core.metadata.history.AnalysisHistoryRecordCollection\"}",
+          "units": "",
+          "_FillValue": "AAAAAAAA+H8="
+        },
+        "dimension_names": [
+          "eV",
+          "theta_par"
+        ],
+        "zarr_format": 3,
+        "node_type": "array",
+        "storage_transformers": []
+      },
+      "disp_norm/eV": {
+        "shape": [
+          52
+        ],
+        "data_type": "float64",
+        "chunk_grid": {
+          "name": "regular",
+          "configuration": {
+            "chunk_shape": [
+              52
+            ]
+          }
+        },
+        "chunk_key_encoding": {
+          "name": "default",
+          "configuration": {
+            "separator": "/"
+          }
+        },
+        "fill_value": "NaN",
+        "codecs": [
+          {
+            "name": "bytes",
+            "configuration": {
+              "endian": "little"
+            }
+          },
+          {
+            "name": "zstd",
+            "configuration": {
+              "level": 0,
+              "checksum": false
+            }
+          }
+        ],
+        "attributes": {
+          "units": "eV",
+          "_FillValue": "AAAAAAAA+H8="
+        },
+        "dimension_names": [
+          "eV"
+        ],
+        "zarr_format": 3,
+        "node_type": "array",
+        "storage_transformers": []
+      },
+      "disp_norm/theta_par": {
+        "shape": [
+          50
+        ],
+        "data_type": "float64",
+        "chunk_grid": {
+          "name": "regular",
+          "configuration": {
+            "chunk_shape": [
+              50
+            ]
+          }
+        },
+        "chunk_key_encoding": {
+          "name": "default",
+          "configuration": {
+            "separator": "/"
+          }
+        },
+        "fill_value": "NaN",
+        "codecs": [
+          {
+            "name": "bytes",
+            "configuration": {
+              "endian": "little"
+            }
+          },
+          {
+            "name": "zstd",
+            "configuration": {
+              "level": 0,
+              "checksum": false
+            }
+          }
+        ],
+        "attributes": {
+          "units": "deg",
+          "_FillValue": "AAAAAAAA+H8="
+        },
+        "dimension_names": [
+          "theta_par"
+        ],
+        "zarr_format": 3,
+        "node_type": "array",
+        "storage_transformers": []
+      }
+    }
+  },
+  "node_type": "group"
+}

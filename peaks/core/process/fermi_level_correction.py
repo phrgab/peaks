@@ -282,6 +282,12 @@ def _add_estimated_EF(da):
 
     # Estimate EF and add to data attributes
     estimated_EF = _estimate_EF_cached(da)
+    if estimated_EF is None:
+        raise ValueError(
+            "No Fermi level correction is set and the Fermi level could not be estimated from the data (no Fermi "
+            "edge found). Set it first, e.g. da.metadata.set_EF_correction(EF) with EF the kinetic energy of the "
+            "Fermi level, or with the result of fit_gold."
+        )
     da = da.copy(deep=False)
     if "hv" not in da.dims:
         da.metadata.set_EF_correction(estimated_EF)
