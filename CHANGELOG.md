@@ -17,13 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `fit_gold` now takes the sample temperature from the metadata (10 K with a warning if missing) instead of always assuming 10 K ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - Clear error for an unknown `EF_correction_type` in `fit_gold` ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - Sign error in the Shirley background (`bgs("Shirley")`), which gave the wrong background ([PR#99](https://github.com/phrgab/peaks/pull/99))
-- Shirley background convergence is judged relative to the step height (it depended on the intensity scale), and failing to converge (e.g. on noise with no peak) gives an explanatory error ([PR#99](https://github.com/phrgab/peaks/pull/99))
 
 ### Changed
 
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
-- Shirley background defaults: `max_iterations` raised from 10 to 50 and `num_avg` from 1 to 3 ([PR#99](https://github.com/phrgab/peaks/pull/99))
-- Shirley background ~1000x faster for 2000 points (vectorised integral) ([PR#99](https://github.com/phrgab/peaks/pull/99))
+- Shirley background: `max_iterations` raised from 10 to 50 and `num_avg` from 1 to 3, convergence now judged relative to the step height, and vectorised integral for speed-up ([PR#99](https://github.com/phrgab/peaks/pull/99))
 
 ### Removed
 
