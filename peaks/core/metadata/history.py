@@ -272,11 +272,12 @@ class History:
                 fn_name = sys._getframe(1).f_code.co_name
             except ValueError:  # no calling frame
                 fn_name = ""
-        from peaks.core.utils.misc import read_only_mode, shared_copy
+        from peaks.core.utils.misc import in_peaks_tool, read_only_mode, shared_copy
 
         new = _update_hist(self._obj, record_text, fn_name, False)
-        # Strict read-only mode: the copy shares the data, so neither side may change it
-        return shared_copy(new) if read_only_mode() else new
+        # Strict read-only mode: the copy shares the data, so neither side may change it. Inside a tool
+        # the data are the tool's own new result, which the outermost call makes read-only.
+        return shared_copy(new) if read_only_mode() and not in_peaks_tool() else new
 
     def get(self, index=None, return_history=False):
         """Return all of or an item of the history metadata of the DataArray.

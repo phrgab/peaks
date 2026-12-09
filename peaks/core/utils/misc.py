@@ -125,6 +125,11 @@ def freeze(obj, in_place=False):
     return obj
 
 
+def in_peaks_tool():
+    """Return True when called from inside a peaks tool called as an accessor method (or load)."""
+    return _PEAKS_CALL_DEPTH.get() > 0
+
+
 def call_with_read_only_result(func, *args, **kwargs):
     """Call ``func``; in strict read-only mode, make the result of the outermost peaks call read-only.
 

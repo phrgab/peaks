@@ -90,3 +90,12 @@ def test_freeze_does_not_copy_and_leaves_dask_alone():
     lazy = xr.DataArray(np.arange(4.0), dims="x").chunk()
     freeze(lazy)
     lazy /= 2  # dask data are copy-on-write already
+
+
+def test_tool_results_are_read_only_views_of_writable_arrays(strict):
+    # Libraries such as holoviews make their own views writable again, which numpy refuses
+    # if the underlying array was frozen in place.
+    result = _da().bin_spectra(2)
+    base = getattr(result.variable._data, "magnitude", result.variable._data).base
+    assert not result.values.flags.writeable
+    assert base is not None and base.flags.writeable
