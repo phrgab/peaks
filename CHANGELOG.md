@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Clear error for an unknown `EF_correction_type` in `fit_gold` ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - `drop_nan_borders` trims edges that are all NaN, as documented; it trimmed every edge slice holding any NaN, and nothing at all when every slice held one. It also works on Datasets
 - `k_convert` of data without a Fermi edge and no EF correction set now says to set one, instead of failing inside `set_EF_correction`
+- Loading a list of files keeps the order given (it varied from run to run), and files matching a wildcard load in natural sort order (scan_9 before scan_10)
 
 ### Changed
 
