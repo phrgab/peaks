@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `k_convert` of data without a Fermi edge and no EF correction set now says to set one, instead of failing inside `set_EF_correction`
 - Loading a list of files keeps the order given (it varied from run to run), and files matching a wildcard load in natural sort order (scan_9 before scan_10)
 - `save_fit` failed with a PicklingError on fit results carrying the manipulator metadata; data with peaks metadata now pickle (also for worker processes), and NetCDF files rebuild the manipulator metadata from the file rather than the original loader
+- `dt.tr.set_t0` and `dt.tr.set_t0_like` on a DataTree raise a clear error pointing to `assign_t0` / `assign_t0_like`; before, they failed after already changing `t0_position` in the tree
 
 ### Changed
 
