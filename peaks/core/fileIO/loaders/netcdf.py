@@ -1,15 +1,14 @@
 import importlib
 import json
-import re
-from typing import Optional
 
 import pint_xarray  # noqa: F401
 import xarray as xr
-from pydantic import create_model
 
 from peaks.core.fileIO.base_data_classes.base_data_class import BaseDataLoader
+from peaks.core.fileIO.base_data_classes.base_manipulator_class import (
+    manipulator_metadata_model,
+)
 from peaks.core.fileIO.loc_registry import register_loader
-from peaks.core.metadata.base_metadata_models import AxisMetadataModelWithReference
 from peaks.core.options import opts
 from peaks.core.utils.misc import analysis_warning
 
@@ -80,37 +79,17 @@ class NetCDFLoader(BaseDataLoader):
     def _parse_metadata(cls, data):
         """Parse the metadata from the loaded data, returning to `peaks` format."""
         if data.attrs.get("metadata_models"):
-            # Try to parse the loc
-            loc = None
-            loc_pattern = r'"loc":"(.*?)"'
-            if data.attrs.get("_scan"):
-                match = re.search(loc_pattern, data.attrs.get("_scan"))
-                if match:
-                    loc = match.group(1)
-
             metadata_models = json.loads(data.attrs.pop("metadata_models"))
             for attr_name, attr in data.attrs.items():
                 model = metadata_models.get(attr_name)
                 if model == "json":
                     data.attrs[attr_name] = json.loads(attr)
                 elif model and "ManipulatorMetadataModel" in model:
-                    # Need to handle this as a special case as the ManipulatorMetadataModel
-                    # is created dynamically in loaders
-
-                    # Get the axes for the original loader
-                    manipulator_axes = cls.get_loader(loc)._manipulator_axes
-
-                    # Rebuild manipulator metadata model
-                    fields = {
-                        axis: (Optional[AxisMetadataModelWithReference], None)
-                        for axis in manipulator_axes
-                    }
-                    ManipulatorMetadataModel = create_model(
-                        "ManipulatorMetadataModel", **fields
-                    )
-                    data.attrs[attr_name] = ManipulatorMetadataModel.model_validate_json(
-                        attr
-                    )
+                    # The model is built for each loader's axes: rebuild it from the axes saved in the file
+                    axes = tuple(json.loads(attr))
+                    data.attrs[attr_name] = manipulator_metadata_model(
+                        axes
+                    ).model_validate_json(attr)
                 elif model:
                     model_class = cls._get_metadata_model(model)
                     data.attrs[attr_name] = model_class.model_validate_json(attr)
