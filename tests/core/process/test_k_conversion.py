@@ -34,3 +34,16 @@ def test_get_kz_cut_warns_on_default_V0(monkeypatch):
     _, kz_explicit = get_kz_cut(V0=12)
     assert len(calls) == 1  # no warning when V0 is given
     np.testing.assert_allclose(kz_default, kz_explicit)
+
+
+def test_k_convert_without_a_fermi_edge_asks_for_EF():
+    from peaks.core.utils.sample_data import ExampleData
+
+    disp = ExampleData.dispersion()
+    deep = disp.isel(eV=slice(0, 50))  # far below EF: no edge to estimate
+    assert deep.estimate_EF() is None
+    with pytest.raises(ValueError, match="could not be estimated"):
+        deep.k_convert(quiet=True)
+    # With EF set from the full data, the same crop converts
+    deep.metadata.set_EF_correction(disp.estimate_EF())
+    assert "kx" in deep.k_convert(quiet=True).dims

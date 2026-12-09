@@ -10,18 +10,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `fit_gold` takes the polynomial order of the EF correction as `EF_correction_order` (0–7); `EF_correction_type` still works but is deprecated ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- `.plot()` on a `DataTree` node holding a single scan; on a group of scans it raises an `AttributeError` ([PR#107](https://github.com/phrgab/peaks/pull/107))
 
 ### Fixed
 
 - Inner potential sign in kz conversion: `V0` is now the usual positive sign; if you passed a negative `V0` to compensate before, now flip its sign ([PR#96](https://github.com/phrgab/peaks/pull/96))
 - `fit_gold` now takes the sample temperature from the metadata (10 K with a warning if missing) instead of always assuming 10 K ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - Clear error for an unknown `EF_correction_type` in `fit_gold` ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- `drop_nan_borders` trims edges that are all NaN; previously trimmed every edge slice holding any NaN, and nothing when every slice held one. ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- `k_convert` of data without a Fermi edge and no EF correction set now says to set one, instead of failing inside `set_EF_correction` ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- Loading a list of files keeps the order given, and files matching a wildcard load in natural sort order ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- `save_fit` failed with a PicklingError on fit results carrying the manipulator metadata; data with peaks metadata now pickle, and NetCDF files rebuild the manipulator metadata from the file rather than the original loader ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- `dt.tr.set_t0` and `dt.tr.set_t0_like` on a `DataTree` raise a clear error pointing to `assign_t0` / `assign_t0_like`; before, they failed after already changing `t0_position` in the tree ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- `dt.add(tree, name=...)` no longer renames the `DataTree` passed in ([PR#107](https://github.com/phrgab/peaks/pull/107))
 
 ### Changed
 
+- `AGENTS.md` is now an agents guide for working on the package (design rules, forward compatibility, workflow); the tool list moved to `TOOLS.md` ([PR#108](https://github.com/phrgab/peaks/pull/108))
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
 
 ### Removed
+
+- `peaks.core.fileIO.helper_functions` (`make_hv_scan`), which could no longer be imported; use `merge_data` on a DataTree of the dispersions instead ([PR#107](https://github.com/phrgab/peaks/pull/107))
 
 ## [0.6.0] - 2026-11-18
 

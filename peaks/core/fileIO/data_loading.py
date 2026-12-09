@@ -2,6 +2,7 @@
 
 import glob
 import os
+import re
 
 import dask
 import pint
@@ -11,6 +12,11 @@ from peaks.core.fileIO.base_data_classes.base_data_class import BaseDataLoader
 from peaks.core.options import opts
 from peaks.core.utils.datatree_utils import _dataarrays_to_datatree
 from peaks.core.utils.misc import analysis_warning
+
+
+def _natural_key(path):
+    """Sort key comparing runs of digits as numbers, so that scan_9 sorts before scan_10."""
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", path)]
 
 
 def load(
@@ -233,15 +239,15 @@ def load(
                 pattern = address
 
             # Use glob to expand wildcards
-            matched_files = glob.glob(pattern)
+            matched_files = sorted(glob.glob(pattern), key=_natural_key)
 
             # Filter for existing paths and add them
             for file in matched_files:
                 if os.path.exists(file):
                     file_list.append(file)
 
-    # Remove duplicates from file_list
-    file_list = list(set(file_list))
+    # Remove duplicates from file_list, keeping the order given
+    file_list = list(dict.fromkeys(file_list))
 
     # Load data by calling load_data if a valid file has been found. If not raise an error
     if len(file_list) > 0:

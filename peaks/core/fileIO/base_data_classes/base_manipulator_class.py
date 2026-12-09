@@ -1,9 +1,37 @@
+from functools import lru_cache
 from typing import Optional
 
-from pydantic import create_model
+from pydantic import BaseModel, create_model
 
 from peaks.core.fileIO.base_data_classes.base_data_class import BaseDataLoader
 from peaks.core.metadata.base_metadata_models import AxisMetadataModelWithReference
+
+
+class _ManipulatorMetadataBase(BaseModel):
+    """Base of the manipulator metadata models, which are built for each loader's set of axes.
+
+    Pickle finds classes by module and name, which a model built at run time does not have, so an instance pickles
+    as its axes and JSON and is rebuilt from them (e.g. for `save_fit`, worker processes or a dask cluster).
+    """
+
+    def __reduce__(self):
+        return _rebuild_manipulator_metadata, (
+            tuple(type(self).model_fields),
+            self.model_dump_json(),
+        )
+
+
+@lru_cache
+def manipulator_metadata_model(axes):
+    """Return the manipulator metadata model for a tuple of axis names (the same class for the same axes)."""
+    fields = {axis: (Optional[AxisMetadataModelWithReference], None) for axis in axes}
+    return create_model(
+        "ManipulatorMetadataModel", __base__=_ManipulatorMetadataBase, **fields
+    )
+
+
+def _rebuild_manipulator_metadata(axes, json):
+    return manipulator_metadata_model(tuple(axes)).model_validate_json(json)
 
 
 class BaseManipulatorDataLoader(BaseDataLoader):
@@ -69,11 +97,9 @@ class BaseManipulatorDataLoader(BaseDataLoader):
         """Build the structured manipulator metadata model from raw metadata."""
 
         # Build manipulator metadata model
-        fields = {
-            axis: (Optional[AxisMetadataModelWithReference], None)
-            for axis in cls._manipulator_axes
-        }
-        ManipulatorMetadataModel = create_model("ManipulatorMetadataModel", **fields)
+        ManipulatorMetadataModel = manipulator_metadata_model(
+            tuple(cls._manipulator_axes)
+        )
 
         # Extract the relevant metadata and parse in a form for passing to the model
         manipulator_metadata_dict = {}
