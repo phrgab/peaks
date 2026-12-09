@@ -99,6 +99,20 @@ def test_tool_leaves_its_input_unchanged(inputs, name):
     assert after["attrs"] == before["attrs"], "metadata was changed in place"
 
 
+@pytest.mark.parametrize("name", TOOLS)
+def test_tool_works_on_read_only_data(inputs, name):
+    # Results of ``assign_*`` are read-only views; every tool must accept them, and give the same result
+    from peaks.core.utils.misc import shared_copy
+
+    key, tool = TOOLS[name]
+    writable = inputs[key].copy(deep=True)
+    read_only = shared_copy(writable)
+    assert not _array(read_only).flags.writeable
+    expected, result = tool(writable), tool(read_only)
+    if isinstance(result, xr.DataArray):
+        xr.testing.assert_allclose(result.pint.dequantify(), expected.pint.dequantify())
+
+
 def _array(da):
     return getattr(da.data, "magnitude", da.data)
 

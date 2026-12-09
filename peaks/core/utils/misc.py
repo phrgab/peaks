@@ -58,7 +58,9 @@ def shared_copy(obj):
     """Return a copy of an xarray object that shares its data with ``obj``, with the data read-only.
 
     For tools that change only metadata or select part of the data: no data are copied, and in-place
-    arithmetic on the result (``new /= 3``) raises instead of also changing ``obj``. Write ``new = new / 3``.
+    arithmetic on the result (``new /= 3``) raises instead of also changing ``obj``. Write ``new = new / 3``,
+    or take a ``.copy()`` first. Non-index coordinates are made read-only in the same way. Lazily loaded data
+    (dask or a file backend) are left as they are, and not loaded.
 
     Parameters
     ----------
@@ -73,11 +75,15 @@ def shared_copy(obj):
     if isinstance(obj, xr.DataTree):
         return obj.map_over_datasets(shared_copy)
     new = obj.copy(deep=False)
-    if isinstance(new, xr.DataArray):
-        new.variable.data = _read_only(new.variable.data)
-    else:
-        for name in new.data_vars:
-            new.variables[name].data = _read_only(new.variables[name].data)
+    variables = dict(new.coords.variables)
+    variables[None] = new.variable if isinstance(new, xr.DataArray) else None
+    if isinstance(new, xr.Dataset):
+        variables.update(new.data_vars.variables)
+    for name, var in variables.items():
+        # ``_data``, not ``.data``: reading ``.data`` would load lazily opened files
+        if var is not None and name not in new.xindexes:
+            if isinstance(var._data, (np.ndarray, pint.Quantity)):
+                var.data = _read_only(var._data)
     return new
 
 
