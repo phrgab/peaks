@@ -115,10 +115,10 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
 - function: xr.DataArray accessor .bgs()
 - parameters:
   - subtraction: float, pint.Quantity, or str (optional, default=None) — value to subtract; 'all' for mean; axis name for integrated DC; 'Shirley' for iterative Shirley background
-  - num_avg: int (optional, default=1) — Shirley: number of points to average at data endpoints
+  - num_avg: int (optional, default=3) — Shirley: number of points to average at data endpoints
   - offset_start: float (optional, default=0) — Shirley: offset subtracted from start value
   - offset_end: float (optional, default=0) — Shirley: offset subtracted from end value
-  - max_iterations: int (optional, default=10) — Shirley: maximum convergence iterations
+  - max_iterations: int (optional, default=50) — Shirley: maximum convergence iterations
   - \*\*kwargs: slice — coordinate slices defining the background region
 - returns: xr.DataArray with background subtracted
 - when_to_use: Removing a slowly varying or step-like background before fitting or derivative analysis

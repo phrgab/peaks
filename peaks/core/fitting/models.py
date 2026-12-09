@@ -247,7 +247,7 @@ class LinearDosFermiModel(GaussianConvolvedFitModel):
         return lm_models.update_param_vals(pars, self.base_model_prefix, **kws)
 
 
-def _shirley_bg(data, num_avg=1, offset_start=0, offset_end=0, max_iterations=10):
+def _shirley_bg(data, num_avg=3, offset_start=0, offset_end=0, max_iterations=50):
     """Function to calculate the Shirley background of 1D data.
 
     Parameters
@@ -257,7 +257,7 @@ def _shirley_bg(data, num_avg=1, offset_start=0, offset_end=0, max_iterations=10
 
     num_avg : int, optional
         The number of points to consider when calculating the average value of the data start and end points. Useful for
-        noisy data. Defaults to 1.
+        noisy data. Defaults to 3.
 
     offset_start : float, optional
         The offset to subtract from the data start value. Useful when data range does not completely cover the start
@@ -268,7 +268,7 @@ def _shirley_bg(data, num_avg=1, offset_start=0, offset_end=0, max_iterations=10
         tail of the peak. Defaults to 0.
 
     max_iterations : int, optional
-        The maximum number of iterations to allow for convergence of Shirley background. Defaults to 10.
+        The maximum number of iterations to allow for convergence of Shirley background. Defaults to 50.
 
     Returns
     -------
@@ -330,45 +330,42 @@ def _shirley_bg(data, num_avg=1, offset_start=0, offset_end=0, max_iterations=10
             "The inputs offset_start and offset_end must both be floats"
         ) from e
 
-    # Get number of points in data and define tolerance
-    num_points = len(data)
-    tolerance = 1e-5
-
     # Determine start and end limits of Shirley background
+    num_points = len(data)
     y_start = data[0:num_avg].mean() - offset_start
     y_end = data[(num_points - num_avg) : num_points].mean() - offset_end
+    step = y_start - y_end
+    # Converged when no point of the background moves by more than this fraction of the step
+    tolerance = 1e-8 * abs(step)
 
-    # Initialise the bkg shape B, where total Shirley bkg is given by Shirley_bkg = y_end + B
+    # Initialise the bkg shape B, where total Shirley bkg is given by Shirley_bkg = y_end + B, so B[0] = y_start - y_end
     B = np.zeros(data.shape)
+    B[0] = step
 
-    # First B value is equal to y_start - y_end, i.e. Shirley_bkg[0] = y_start as expected
-    B[0] = y_start - y_end
-
-    # Define function to determine Shirley bkg
-    def dk(i):
-        return sum(0.5 * (data[i:-1] + data[i + 1 :] - 2 * y_end - B[i:-1] + B[i + 1 :]))
-
-    # Perform iterative procedure to converge to Shirley bkg, stopping if maximum number of iterations is reached
-    num_iterations = 0
-    while num_iterations < max_iterations:
-        # Calculate new k = (y_start - y_end) / (int_(xl)^(xr) J(x') - y_end - B(x') dx')
-        k_sum = sum(0.5 * (data[:-1] + data[1:] - 2 * y_end - B[:-1] + B[1:]))
-        k = (y_start - y_end) / k_sum
-        # Calculate new B
-        y_sum = np.array(list(map(dk, range(0, num_points))))
-        new_B = k * y_sum
-        # If new_B is close to B (within tolerance), stop the loop
-        if sum(abs(new_B - B)) < tolerance:
-            B = new_B
+    # Iterate B(x) = k * int_x^xr (J - y_end - B) dx' (trapezoid rule, in points), with k fixing B at the start to the
+    # step, until B stops changing
+    converged = False
+    for _ in range(max_iterations):
+        J = data - y_end - B
+        seg = 0.5 * (J[:-1] + J[1:])
+        # Integral from each point to the end
+        area_right = np.concatenate([np.cumsum(seg[::-1])[::-1], [0.0]])
+        new_B = (step / area_right[0] if step != 0 else 0) * area_right
+        change = np.max(np.abs(new_B - B))
+        B = new_B
+        if not np.isfinite(change):
             break
-        else:
-            B = new_B
-        num_iterations += 1
+        if change <= tolerance:
+            converged = True
+            break
 
-    # Raise an error if the maximum allowed number of iterations is exceeded
-    if num_iterations >= max_iterations:
-        raise Exception(
-            "Maximum number of iterations exceeded before convergence of Shirley background was achieved."
+    if not converged:
+        # Each step is normalised by the area above the background; with little net intensity above the end levels
+        # this approaches zero and the iteration oscillates or diverges
+        raise RuntimeError(
+            f"The Shirley background did not converge in {max_iterations} iterations (max_iterations). This happens "
+            "when the data have little or no intensity above the background (e.g. only noise, or no peak in the "
+            "range): check the data range, or increase num_avg for noisy end points."
         )
 
     # Determine Shirley bkg
