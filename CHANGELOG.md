@@ -74,7 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Guidance on choosing the `curvature` free parameters in its docstring ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Interpolation-based tools (`k_convert`, `rotate`, `sym_nfold`, `radial_cuts`, `extract_cut`) return float32 for float32 data rather than promoting to float64, halving the output size ([PR#100](https://github.com/phrgab/peaks/pull/100))
 - Small updates to tutorials ([PR#100](https://github.com/phrgab/peaks/pull/100))
-- Shirley background defaults: `max_iterations` raised from 10 to 50 and `num_avg` from 1 to 3 ([PR#99](https://github.com/phrgab/peaks/pull/99))
+- Shirley background: `max_iterations` raised from 10 to 50 and `num_avg` from 1 to 3, convergence now judged relative to the step height, and vectorised integral for speed-up ([PR#99](https://github.com/phrgab/peaks/pull/99))
 - `degrid` now filters the log of the data, finds mesh peaks relative to the local FFT background and predicts their harmonics, reducing ringing at sharp features; `cutoff` is now a multiple of that background ([PR#102](https://github.com/phrgab/peaks/pull/102))
 - The ML tools are accessed via the `.ML` namespace, e.g. `data.ML.clusters(...)` rather than `data.clusters(...)`, and `clusters` no longer plots ([PR#103](https://github.com/phrgab/peaks/pull/103))
 - The ML tools (`ML_pre_proc`, `PCA_explore`, `clusters_explore`, `clusters`) normalise each spectrum by default (`norm=True`), and `norm` now divides by the mean of the spectrum rather than its maximum; pass `norm=False` for the previous default ([PR#103](https://github.com/phrgab/peaks/pull/103))
