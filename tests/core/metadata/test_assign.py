@@ -99,7 +99,6 @@ def test_shared_data_is_read_only(disp):
         original.metadata.photon.assign(hv=50),
         original.metadata.assign(photon={"hv": 50}),
         original.metadata.assign_EF_correction(16.8),
-        original.history.assign("note"),
         _dataarrays_to_datatree([original], names=["a"])
         .assign_data(original, name="b")["b"]
         .get_DataArray(),
@@ -112,3 +111,10 @@ def test_shared_data_is_read_only(disp):
         )  # out of place works
     np.testing.assert_array_equal(original.values, before)
     original /= 3  # the original itself stays writable
+
+
+def test_tool_results_stay_writable(disp):
+    e1 = disp.EDC(0, 1)
+    e1 /= 3  # new data: in-place arithmetic works
+    b = disp.bin_data(eV=2)
+    b *= 2

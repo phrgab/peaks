@@ -98,11 +98,10 @@ def _update_hist(data, record_text, fn_name=None, update_in_place=True):
             _update_hist(data, 'Data incremented by 1', fn_name='add_one', update_in_place=True)
             return data
     """
-    # Shares the (read-only) data but gets its own attrs dict
+    # A shallow copy shares the data but gets its own attrs dict. Not read-only: tools call this on
+    # their own new results, which users may change in place (``e1 = da.EDC(); e1 /= 3``)
     if not update_in_place:
-        from peaks.core.utils.misc import shared_copy
-
-        data = shared_copy(data)
+        data = data.copy(deep=False)
     if "_analysis_history" not in data.attrs:
         data.attrs["_analysis_history"] = AnalysisHistoryRecordCollection()
 

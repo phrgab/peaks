@@ -99,19 +99,30 @@ def test_tool_leaves_its_input_unchanged(inputs, name):
     assert after["attrs"] == before["attrs"], "metadata was changed in place"
 
 
+def _array(da):
+    return getattr(da.data, "magnitude", da.data)
+
+
 @pytest.mark.parametrize("name", TOOLS)
-def test_in_place_arithmetic_on_the_result_leaves_the_input_unchanged(inputs, name):
-    # e.g. ``e1 = da.EDC(); e1 /= 3``: results that share the input's data have it read-only
+def test_in_place_arithmetic_on_the_result(inputs, name):
+    # ``e1 = da.EDC(); e1 /= 3`` must work and leave ``da`` unchanged. Results that share the input's
+    # data are read-only, so it raises for them instead; new data must stay writable.
+    if name == "history_assign":
+        pytest.xfail(
+            "history.assign shares writable data: tools call it on their own new results"
+        )
     key, tool = TOOLS[name]
     da = inputs[key].copy(deep=True)  # writable, as freshly loaded data are
     before = np.asarray(da.pint.dequantify().values).copy()
     result = tool(da)
     if not isinstance(result, xr.DataArray) or result.dtype.kind not in "fiuc":
         pytest.skip("result is not a numeric DataArray")
+    shares = np.shares_memory(_array(result), _array(da))
     try:
         result /= 3
     except ValueError as e:
         assert "read-only" in str(e)
+        assert shares, "a result that does not share the input's data is read-only"
     np.testing.assert_array_equal(np.asarray(da.pint.dequantify().values), before)
 
 

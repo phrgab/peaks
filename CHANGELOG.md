@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.metadata.assign_EF_correction(_like)` and `.metadata.assign_normal_emission(_like)`: non-mutating versions of the `set_*` methods, returning a copy that shares the data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - Non-mutating metadata edits: `.metadata.<group>.assign(...)` (e.g. `da.metadata.photon.assign(hv=21.2)`), `.metadata.assign(<group>={...})` for several groups, and `assign`, `assign_EF_correction(_like)` and `assign_normal_emission_like` on DataTrees, returning a new DataTree
 - `dt.assign_data(...)`: non-mutating version of `dt.add`, returning a new DataTree that shares the data
-- Data returned shared with the input (by the `assign` methods, `history.assign`, `drop_nan_borders`, `drop_zero_borders`, `tr.assign_t0`) are read-only, so in-place arithmetic on the result (`x /= 3`) raises instead of also changing the input; write `x = x / 3` ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Data returned shared with the input (by the `assign` methods, `drop_nan_borders`, `drop_zero_borders`, `tr.assign_t0`) are read-only, so in-place arithmetic on the result (`x /= 3`) raises instead of also changing the input; write `x = x / 3` ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
 ### Fixed
 
