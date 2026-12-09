@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `.metadata.assign_EF_correction(_like)` and `.metadata.assign_normal_emission(_like)`: non-mutating versions of the `set_*` methods, returning a copy that shares the data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - Non-mutating metadata edits: `.metadata.<group>.assign(...)` (e.g. `da.metadata.photon.assign(hv=21.2)`), `.metadata.assign(<group>={...})` for several groups, and `assign`, `assign_EF_correction(_like)` and `assign_normal_emission_like` on DataTrees, returning a new DataTree
+- `dt.assign_data(...)`: non-mutating version of `dt.add`, returning a new DataTree that shares the data
 
 ### Fixed
 

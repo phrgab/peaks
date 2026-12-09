@@ -1339,6 +1339,15 @@ Tools for organising multiple ARPES scans in an `xr.DataTree` hierarchy. Accesse
 - when_to_use: Building up a multi-scan DataTree interactively; adding a new measurement to an existing collection
 - cost: low
 
+### dt.assign_data
+
+- description: Non-mutating version of `dt.add` — returns a new DataTree with the data added; the original is unchanged and the data are shared, not copied.
+- function: xr.DataTree accessor .assign_data()
+- parameters: same as `dt.add`
+- returns: xr.DataTree (new)
+- when_to_use: Building a DataTree in scripts or marimo notebooks, where in-place changes are not tracked
+- cost: low
+
 ### dt.add_scan_group
 
 - description: Add a new empty group (branch) node to the DataTree, useful for organising scans into labelled categories.

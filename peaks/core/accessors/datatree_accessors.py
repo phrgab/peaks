@@ -11,7 +11,14 @@ functions_to_register_for_direct_accessor = {
         "save",
     ],
     "GUI.disp_panels.disp": ["disp"],
-    "utils.datatree_utils": ["view", "add_scan_group", "add", "get_DataArray", "plot"],
+    "utils.datatree_utils": [
+        "view",
+        "add_scan_group",
+        "add",
+        "assign_data",
+        "get_DataArray",
+        "plot",
+    ],
     "display.plotting": ["plot_grid", "plot_DCs"],
     "process.tools": ["sum_data", "subtract_data", "merge_data"],
 }

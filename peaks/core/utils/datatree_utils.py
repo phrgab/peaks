@@ -261,6 +261,27 @@ def add(dt, data_source, name=None, add_at_root=False, **kwargs):
         add(dt=dt, data_source=loaded_data, name=name, add_at_root=add_at_root)
 
 
+def assign_data(dt, data_source, name=None, add_at_root=False, **kwargs):
+    """Return a new DataTree with data added, leaving the original unchanged.
+
+    Non-mutating version of :func:`add`, taking the same arguments. The data are shared, not copied.
+
+    Examples
+    --------
+    Example usage is as follows::
+
+        import peaks as pks
+
+        disps = pks.load(['disp1.ibw','disp2.ibw'])
+        disps_all = disps.assign_data('disp3.ibw')
+    """
+    new_dt = dt.copy(deep=False)
+    if isinstance(data_source, xr.DataTree):
+        data_source = data_source.copy(deep=False)  # `add` renames the tree it is given
+    add(new_dt, data_source, name=name, add_at_root=add_at_root, **kwargs)
+    return new_dt
+
+
 def get_DataArray(dt):
     """Get a :class:`xarray.DataArray` stored as the only entry of a :class:`xarray.DataSet` with
      data variable `data` which is the leaf node of a :class:`xarray.DataTree`.
