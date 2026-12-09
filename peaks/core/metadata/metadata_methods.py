@@ -589,7 +589,7 @@ class Metadata:
         """
         EF_correction = self._obj.metadata.calibration.EF_correction
         if isinstance(EF_correction, MetadataItem):
-            return EF_correction.__dict__["_data"]
+            return EF_correction._data
         return EF_correction
 
 
@@ -679,6 +679,26 @@ class MetadataItem:
         self._data = data
         self._path = path  # Path to the current attribute
         self._obj = obj  # Reference to the parent object
+
+    @property
+    def _data(self):
+        # Edits replace the models (copy-on-write), so read the current one from the array
+        cached = self.__dict__["_cached"]
+        obj, path = self.__dict__.get("_obj"), self.__dict__.get("_path")
+        if obj is None or not path:
+            return cached
+        group, *rest = path.split(".")
+        try:
+            data = obj.attrs[f"_{group}"]
+            for part in rest:
+                data = data[part] if isinstance(data, dict) else getattr(data, part)
+        except (KeyError, AttributeError):
+            return cached
+        return data
+
+    @_data.setter
+    def _data(self, value):
+        self.__dict__["_cached"] = value
 
     def __repr__(self):
         return display_metadata(self._data, palette=DARK_BG_PALETTE, mode="ANSI")

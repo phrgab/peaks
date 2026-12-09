@@ -642,7 +642,7 @@ def rotate(data, rotation, **centre_kwargs):
     """
     # If the rotation is a multiple of 360, no need to do anything
     if rotation % 360 == 0:
-        return data
+        return data.copy()  # a copy, so writing into the result cannot change the input
 
     # Check data is 2D or 3D
     if len(data.dims) not in [2, 3]:
@@ -1075,7 +1075,7 @@ def sym_nfold(data, nfold, expand=True, fillna=True, feather=0.1, **centre_kwarg
                 output_dtypes=[float],
             ).transpose(*data.dims)
             width = feather * min(data.sizes[dim0], data.sizes[dim1])
-            current_weights = (edge_distance / width).clip(0, 1)
+            current_weights = (edge_distance / width).clip(0, 1).astype(data.dtype)
             current_rotated_data = current_rotated_data.fillna(0)
             current_rotated_data.data = (current_rotated_data * current_weights).data
             weight_sum = weight_sum + current_weights
@@ -1880,6 +1880,8 @@ def merge_data(data, dim="theta_par", sel=None, offsets=None, hv_match_rounding=
 
     # Initially define merged_data as the first entry of data_to_merge, and extract the scan name
     merged_data = data_to_merge[0]
+    if len(data_to_merge) == 1:
+        merged_data = merged_data.copy()  # nothing merged: do not hand back the input
     scan_name = merged_data.metadata.scan.name
 
     # Loop through the remaining entries of data_to_merge, merge the data with merged_data (using the function

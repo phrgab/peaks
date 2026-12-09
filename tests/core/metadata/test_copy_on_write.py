@@ -162,3 +162,15 @@ def test_norm_and_bgs_leave_input_unchanged(disp, op, expected):
     assert result.dtype == disp.dtype and result.dims == disp.dims
     if expected is not None:
         np.testing.assert_allclose(result.values, expected(disp).values, rtol=1e-6)
+
+
+def test_held_metadata_items_follow_later_edits(disp):
+    cal = disp.metadata.calibration
+    scan = disp.metadata.analyser.scan
+    disp.metadata.set_EF_correction(104.0)
+    disp.metadata.analyser.scan.eV_type = "binding"
+    assert cal.EF_correction == 104.0
+    assert scan.eV_type == "binding"
+    # an edit on a slice reaches neither the original nor items held from it
+    disp.isel(eV=slice(0, 10)).metadata.set_EF_correction(50.0)
+    assert cal.EF_correction == 104.0

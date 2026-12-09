@@ -237,6 +237,12 @@ class TestRotate:
         result = fake_disp.rotate(360)
         xr.testing.assert_identical(result, fake_disp)
 
+    def test_rotate_360_result_is_independent_of_input(self, fake_disp):
+        original = fake_disp.copy(deep=True)
+        result = fake_disp.rotate(360)
+        result *= 0
+        xr.testing.assert_identical(fake_disp, original)
+
     def test_rotate_4fold_data_by90_returns_same_ish(self):
         kx = np.linspace(-5, 5, 51)
         ky = np.linspace(-5, 5, 51)
@@ -326,6 +332,14 @@ class TestSym:
 
 
 class TestSymNfold:
+    def test_sym_nfold_keeps_float32(self):
+        k = np.linspace(-5, 5, 51)
+        KX, KY = np.meshgrid(k, k)
+        values = (np.cos(KX) * np.cos(KY)).astype(np.float32)
+        da = _simulate_fake_scan(values, dims=("ky", "kx"), x=k, y=k)
+        assert da.dtype == np.float32
+        assert da.sym_nfold(nfold=4, kx=0, ky=0).dtype == np.float32
+
     def test_sym_nfold_on_4fold_symmetric_data(self):
         # idea is to make a 4-fold symmetric scan, symmetrise it, and compare the symmetrised result with the original data
         kx = np.linspace(-5, 5, 51)
@@ -756,6 +770,12 @@ class TestMergeData:
         np.testing.assert_almost_equal(
             result.max("eV").mean().values, da1.max("eV").mean().values
         )
+
+    def test_merge_single_input_is_independent_of_input(self, da1):
+        original = da1.copy(deep=True)
+        result = merge_data([da1])
+        result *= 0
+        xr.testing.assert_identical(da1, original)
 
     def test_merge_invalid_dim(self, da1):
         with pytest.raises(
