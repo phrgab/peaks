@@ -19,7 +19,7 @@ it, see the tool list in `TOOLS.md`.
 | `peaks/bz`, `peaks/ML`, `peaks/time_resolved`, `peaks/xps` | Brillouin zones (`ase`), clustering and PCA (`scikit-learn`), the `.tr` accessor, XPS `CoreLevels` |
 | `tests/` | pytest suite, mirroring `peaks/` |
 | `tutorials/` | user-guide notebooks (stored without outputs) |
-| `docs/` | Sphinx (MyST, myst-nb, autoapi, napoleon); design notes and the plan in `docs/dev/` |
+| `docs/` | Sphinx (MyST, myst-nb, autoapi, napoleon) |
 
 ## Core design rules
 
@@ -66,8 +66,8 @@ plus manipulator and deflector axes such as `polar`, `tilt`, `ana_polar`, `defl_
 Angle conventions follow Ishida and Shin, Rev. Sci. Instrum. 89, 043903 (2018); see
 `docs/source/explanations/angle_conventions.md`.
 
-**Docstrings.** NumPy style (napoleon). Use full names (`xarray.DataArray`) for
-intersphinx. A new public tool also gets an entry in `TOOLS.md`.
+**Docstrings.** NumPy style (napoleon). A new public tool also gets an entry in
+`TOOLS.md`.
 
 **Warnings to users.** Use `analysis_warning(text, warn_type, title)` from
 `peaks/core/utils/misc.py`, not `warnings.warn`, for analysis-level notices (it renders
@@ -75,8 +75,9 @@ in notebooks and marimo). Deprecations use `FutureWarning`, naming the replaceme
 
 ## Writing code now: keep a later split possible
 
-peaks is not being split into separate packages, but new code should not make a later
-split harder (`docs/dev/PLAN.md`, section 6.1):
+`peaks` is currently a single package, but may in the future be split into separate
+packages for core, arpes, sim, other techniques, etc. New code should not make such a
+split harder:
 
 - Keep technique-specific code (ARPES geometry, k-conversion, analyser specifics) in its
   own modules, apart from the generic data-model, metadata, units and processing code.
@@ -104,6 +105,11 @@ pytest -m browser tests/browser         # opt-in inline-viewer tests (.[browser-
 - Tutorials in `tutorials/*.ipynb` are stored without outputs and must run with no local
   data (use `ExampleData`). `docs/build_docs.sh` copies them into the docs; `--exec-nb`
   executes them. The API reference is built by autoapi.
+- Refer to objects with cross-reference roles and full names, so Sphinx links them
+  (intersphinx for other packages): in docstrings, `` :class:`xarray.DataArray` ``,
+  `` :func:`peaks.core.process.tools.norm` ``; in tutorial Markdown cells (MyST),
+  `` {class}`xarray.DataArray` ``, `` {func}`peaks.core.process.tools.norm` ``. A package
+  not yet in `intersphinx_mapping` in `docs/source/conf.py` should be added there.
 - Add a `CHANGELOG.md` entry (Keep a Changelog format) for every PR: usually one line in
   the style of the existing entries, ending with a PR link placeholder
   `([PR#XX](https://github.com/phrgab/peaks/pull/XX))` to fill in once the number is known.
