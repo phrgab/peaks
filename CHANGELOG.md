@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `AGENTS.md` is now a guide for working on the package (design rules, forward compatibility, workflow), read by Claude through `CLAUDE.md`; the tool list moved to `TOOLS.md` ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `AGENTS.md` is now an agents guide for working on the package (design rules, forward compatibility, workflow); the tool list moved to `TOOLS.md` ([PR#108](https://github.com/phrgab/peaks/pull/108))
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
 
 ### Removed
