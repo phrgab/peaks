@@ -16,12 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Inner potential sign in kz conversion: `V0` is now the usual positive sign; if you passed a negative `V0` to compensate before, now flip its sign ([PR#96](https://github.com/phrgab/peaks/pull/96))
 - `fit_gold` now takes the sample temperature from the metadata (10 K with a warning if missing) instead of always assuming 10 K ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - Clear error for an unknown `EF_correction_type` in `fit_gold` ([PR#97](https://github.com/phrgab/peaks/pull/97))
-- `drop_nan_borders` trims edges that are all NaN, as documented; it trimmed every edge slice holding any NaN, and nothing at all when every slice held one. It also works on Datasets
-- `k_convert` of data without a Fermi edge and no EF correction set now says to set one, instead of failing inside `set_EF_correction`
-- Loading a list of files keeps the order given (it varied from run to run), and files matching a wildcard load in natural sort order (scan_9 before scan_10)
-- `save_fit` failed with a PicklingError on fit results carrying the manipulator metadata; data with peaks metadata now pickle (also for worker processes), and NetCDF files rebuild the manipulator metadata from the file rather than the original loader
-- `dt.tr.set_t0` and `dt.tr.set_t0_like` on a DataTree raise a clear error pointing to `assign_t0` / `assign_t0_like`; before, they failed after already changing `t0_position` in the tree
-- `dt.add(tree, name=...)` no longer renames the DataTree passed in
+- `drop_nan_borders` trims edges that are all NaN, as documented; it trimmed every edge slice holding any NaN, and nothing at all when every slice held one. It also works on Datasets ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- `k_convert` of data without a Fermi edge and no EF correction set now says to set one, instead of failing inside `set_EF_correction` ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- Loading a list of files keeps the order given (it varied from run to run), and files matching a wildcard load in natural sort order (scan_9 before scan_10) ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- `save_fit` failed with a PicklingError on fit results carrying the manipulator metadata; data with peaks metadata now pickle (also for worker processes), and NetCDF files rebuild the manipulator metadata from the file rather than the original loader ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- `dt.tr.set_t0` and `dt.tr.set_t0_like` on a DataTree raise a clear error pointing to `assign_t0` / `assign_t0_like`; before, they failed after already changing `t0_position` in the tree ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- `dt.add(tree, name=...)` no longer renames the DataTree passed in ([PR#107](https://github.com/phrgab/peaks/pull/107))
 
 ### Changed
 
@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- `peaks.core.fileIO.helper_functions` (`make_hv_scan`), which could no longer be imported; use `merge_data` on a DataTree of the dispersions instead
+- `peaks.core.fileIO.helper_functions` (`make_hv_scan`), which could no longer be imported; use `merge_data` on a DataTree of the dispersions instead ([PR#107](https://github.com/phrgab/peaks/pull/107))
 
 ## [0.6.0] - 2026-11-18
 
