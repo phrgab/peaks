@@ -43,15 +43,21 @@ class _Callout(Markdown):
 
 
 def _read_only(data):
-    """A read-only view of an in-memory numpy array (also inside a pint Quantity); other data unchanged."""
+    """A stand-in for ``data`` sharing its buffer: a read-only view of a numpy array, a new dask ``Array``
+    object on the same graph, and always a new pint Quantity around either."""
+    import dask.array
+
     if isinstance(data, pint.Quantity):
-        magnitude = _read_only(data.magnitude)
-        return data if magnitude is data.magnitude else type(data)(magnitude, data.units)
+        # A new Quantity: pint's in-place operators rebind the magnitude on the Quantity object itself
+        return type(data)(_read_only(data.magnitude), data.units)
     if isinstance(data, np.ndarray) and data.flags.writeable:
         view = data.view()
         view.flags.writeable = False
         return view
-    return data  # e.g. dask arrays, which cannot be changed in place
+    if isinstance(data, dask.array.Array):
+        # A new Array object: dask item assignment (``x[mask] = 0``) rewrites the graph of the object in place
+        return dask.array.Array(data.dask, data.name, data.chunks, meta=data._meta)
+    return data
 
 
 def shared_copy(obj):
@@ -59,8 +65,9 @@ def shared_copy(obj):
 
     For tools that change only metadata or select part of the data: no data are copied, and in-place
     arithmetic on the result (``new /= 3``) raises instead of also changing ``obj``. Write ``new = new / 3``,
-    or take a ``.copy()`` first. Non-index coordinates are made read-only in the same way. Lazily loaded data
-    (dask or a file backend) are left as they are, and not loaded.
+    or take a ``.copy()`` first. Non-index coordinates are made read-only in the same way. Dask data are not
+    read-only but get their own Array (and Quantity) objects, so in-place changes on either side stay there.
+    Lazily opened (non-dask) files are left as they are, and not loaded.
 
     Parameters
     ----------
@@ -82,7 +89,9 @@ def shared_copy(obj):
     for name, var in variables.items():
         # ``_data``, not ``.data``: reading ``.data`` would load lazily opened files
         if var is not None and name not in new.xindexes:
-            if isinstance(var._data, (np.ndarray, pint.Quantity)):
+            if isinstance(var._data, (np.ndarray, pint.Quantity)) or hasattr(
+                var._data, "dask"
+            ):
                 var.data = _read_only(var._data)
     return new
 

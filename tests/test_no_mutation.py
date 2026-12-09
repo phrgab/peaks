@@ -62,6 +62,14 @@ TOOLS = {
     "tr_static": ("tr", lambda d: d.tr.static()),
     "tr_diff": ("tr", lambda d: d.tr.diff()),
     "tr_assign_t0": ("tr", lambda d: d.tr.assign_t0(0.1)),
+    "tr_assign_t0_zero": ("tr", lambda d: d.tr.assign_t0(0)),
+    "DC": ("disp", lambda d: d.DC("theta_par", 0, 1)),
+    "drop_zero_borders": ("disp", lambda d: d.drop_zero_borders()),
+    "mask_data": (
+        "disp",
+        lambda d: d.mask_data({"theta_par": [-5, 5, 5], "eV": [16.5, 16.5, 16.8]}),
+    ),
+    "degrid": ("disp", lambda d: d.degrid()),
 }
 
 

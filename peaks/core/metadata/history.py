@@ -160,9 +160,12 @@ def update_history_decorator(record_text):
                     "Update history decorator assumes the first argument of the funciton is "
                     "the xarray.DataArray object on which the function is to act."
                 )
-            # Update the history, including passing the function name
-            updated_dataarray = args[0].history.assign(
-                record_text, fn_name=func.__name__
+            from peaks.core.utils.misc import shared_copy
+
+            # Update the history, including passing the function name. The data passed on are the caller's,
+            # so read-only: the function cannot change them in place
+            updated_dataarray = shared_copy(
+                args[0].history.assign(record_text, fn_name=func.__name__)
             )
             return func(updated_dataarray, *args[1:], **kwargs)
 

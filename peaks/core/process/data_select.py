@@ -885,7 +885,7 @@ def disp_from_hv(da, hv):
 
     # If the inputted data is in binding energy, we are done
     if "binding" in da.metadata.analyser.scan.eV_type.lower():
-        return hv_scan
+        return shared_copy(hv_scan)  # a view of the input
 
     # Rescale eV axis to get the correct kinetic energy
     orig_units = hv_scan.eV.units
@@ -909,4 +909,4 @@ def disp_from_hv(da, hv):
         "Dispersion extracted from hv scan at hv={hv} eV".format(hv=hv)
     )
 
-    return hv_scan
+    return shared_copy(hv_scan)  # shares the input's data

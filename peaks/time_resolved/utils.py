@@ -36,7 +36,7 @@ def _set_t0(da, t0, delay_line_no_trips=2, assign=True):
     assign_t0
     """
     if not t0:  # No correction to do if t0 = 0
-        return da
+        return shared_copy(da) if assign else da
 
     original_t_units = da.t.units
     original_stage_units = da.metadata.pump.t0_position.units

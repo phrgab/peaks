@@ -46,3 +46,39 @@ def test_lazily_opened_data_are_not_loaded(tmp_path, chunks):
         new = shared_copy(da)
         assert type(new.variable._data) is type(da.variable._data)
         np.testing.assert_array_equal(new.values, np.arange(10.0))
+
+
+@pytest.mark.parametrize("units", [None, "count"])
+def test_dask_data_stay_independent_both_ways(units):
+    da = xr.DataArray(np.arange(12.0).reshape(3, 4), dims=("x", "y")).chunk({"x": 1})
+    if units:
+        da = da.pint.quantify(units)
+    expected = da.copy(deep=True).compute()
+
+    def edit_result(
+        new,
+    ):  # in place, in the ways that reach a shared Array or Quantity object
+        new /= 3
+        new[dict(x=0)] = 0 if units is None else da.pint.units * 0
+
+    new = shared_copy(da)
+    edit_result(new)
+    xr.testing.assert_identical(da.compute(), expected)
+
+    new = shared_copy(da)
+    edit_result(da)  # and the other way round
+    xr.testing.assert_identical(new.compute(), expected)
+
+
+def test_history_decorator_passes_read_only_data():
+    from peaks.core.metadata.history import update_history_decorator
+
+    @update_history_decorator("edited in place")
+    def bad_tool(data):
+        data += 1
+        return data
+
+    da = _da()
+    with pytest.raises(ValueError, match="read-only"):
+        bad_tool(da)
+    xr.testing.assert_identical(da, _da())
