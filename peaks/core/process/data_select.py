@@ -45,8 +45,11 @@ def drop_nan_borders(data):
     """
     # Iterate over each dimension to trim NaN edges
     for dim in data.dims:
-        # Create a boolean mask where data is not NaN along the dimension
-        not_nan = ~np.isnan(data).any(dim=[d for d in data.dims if d != dim])
+        # Mask of the slices along dim that hold any data (not all NaN)
+        has_data = ~np.isnan(data)
+        if isinstance(has_data, xr.Dataset):
+            has_data = has_data.to_dataarray().any("variable")
+        not_nan = has_data.any(dim=[d for d in data.dims if d != dim])
 
         # Find the first and last index where the data is not all NaN
         non_nan_indices = np.where(not_nan)[0]
