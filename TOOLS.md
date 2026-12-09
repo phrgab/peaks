@@ -1,4 +1,8 @@
-# peaks AGENTS.md
+# peaks tool list
+
+The tools of `peaks`, for agents and people using it to analyse data. For working on
+the package itself, see `AGENTS.md`. This list will later be generated from the
+docstrings.
 
 `peaks` is a Python package for loading, processing, and analysing
 Angle-Resolved Photoemission Spectroscopy (ARPES) data. Data are represented
