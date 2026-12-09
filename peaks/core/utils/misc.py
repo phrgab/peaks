@@ -9,6 +9,8 @@ import time
 import warnings
 from typing import Literal
 
+import numpy as np
+import pint
 import xarray as xr
 from dask.callbacks import Callback
 from IPython.display import Javascript, Markdown, display
@@ -38,6 +40,45 @@ class _Callout(Markdown):
 
     def __repr__(self):
         return self._plain_text
+
+
+def _read_only(data):
+    """A read-only view of an in-memory numpy array (also inside a pint Quantity); other data unchanged."""
+    if isinstance(data, pint.Quantity):
+        magnitude = _read_only(data.magnitude)
+        return data if magnitude is data.magnitude else type(data)(magnitude, data.units)
+    if isinstance(data, np.ndarray) and data.flags.writeable:
+        view = data.view()
+        view.flags.writeable = False
+        return view
+    return data  # e.g. dask arrays, which cannot be changed in place
+
+
+def shared_copy(obj):
+    """Return a copy of an xarray object that shares its data with ``obj``, with the data read-only.
+
+    For tools that change only metadata or select part of the data: no data are copied, and in-place
+    arithmetic on the result (``new /= 3``) raises instead of also changing ``obj``. Write ``new = new / 3``.
+
+    Parameters
+    ----------
+    obj : xarray.DataArray or xarray.Dataset or xarray.DataTree
+        The object to copy.
+
+    Returns
+    -------
+    xarray.DataArray or xarray.Dataset or xarray.DataTree
+        A copy with its own attrs, sharing the (read-only) data.
+    """
+    if isinstance(obj, xr.DataTree):
+        return obj.map_over_datasets(shared_copy)
+    new = obj.copy(deep=False)
+    if isinstance(new, xr.DataArray):
+        new.variable.data = _read_only(new.variable.data)
+    else:
+        for name in new.data_vars:
+            new.variables[name].data = _read_only(new.variables[name].data)
+    return new
 
 
 def analysis_warning(text, warn_type="info", title="Analysis info", quiet=False):

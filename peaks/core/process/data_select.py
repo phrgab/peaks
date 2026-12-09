@@ -12,7 +12,7 @@ from peaks.core.utils.interpolation import (
     _fast_bilinear_interpolate_rectilinear,
     _is_linearly_spaced,
 )
-from peaks.core.utils.misc import dequantify_quantify_wrapper
+from peaks.core.utils.misc import dequantify_quantify_wrapper, shared_copy
 
 ureg = pint_xarray.unit_registry
 
@@ -58,7 +58,7 @@ def drop_nan_borders(data):
             end = non_nan_indices[-1] + 1
             data = data.isel({dim: slice(start, end)})
 
-    return data
+    return shared_copy(data)  # isel gives views of the input
 
 
 def _drop_nan_borders_2D(data):
@@ -108,7 +108,7 @@ def drop_zero_borders(data):
             end = non_zero_indices[-1] + 1
             data = data.isel({dim: slice(start, end)})
 
-    return data
+    return shared_copy(data)  # isel gives views of the input
 
 
 @dequantify_quantify_wrapper

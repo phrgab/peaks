@@ -4,7 +4,7 @@ import re
 import xarray as xr
 from termcolor import colored
 
-from peaks.core.utils.misc import analysis_warning
+from peaks.core.utils.misc import analysis_warning, shared_copy
 
 
 # Helper functions
@@ -279,7 +279,7 @@ def assign_data(dt, data_source, name=None, add_at_root=False, **kwargs):
     if isinstance(data_source, xr.DataTree):
         data_source = data_source.copy(deep=False)  # `add` renames the tree it is given
     add(new_dt, data_source, name=name, add_at_root=add_at_root, **kwargs)
-    return new_dt
+    return shared_copy(new_dt)
 
 
 def get_DataArray(dt):

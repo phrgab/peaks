@@ -1,5 +1,6 @@
 """Non-mutating metadata API: `assign` returns updated data and leaves the original unchanged."""
 
+import numpy as np
 import pytest
 
 from peaks.core.utils.datatree_utils import _dataarrays_to_datatree
@@ -24,7 +25,9 @@ def test_group_assign_returns_updated_copy(disp):
     assert new.metadata.photon.hv.magnitude == 50
     assert new.metadata.photon.hv.units == disp.metadata.photon.hv.units  # units kept
     assert _snapshot(disp) == before
-    assert new.data is disp.data  # data shared, not copied
+    assert np.shares_memory(
+        new.data.magnitude, disp.data.magnitude
+    )  # shared, not copied
     assert "hv" in str(new.history.get(-1)["record"])
     assert (
         len(new.attrs["_analysis_history"].records)
@@ -87,3 +90,25 @@ def test_tree_assign_groups(tree):
     new = tree.metadata.assign(photon={"hv": 50})
     assert new["a"].data.metadata.photon.hv.magnitude == 50
     assert tree["a"].data.metadata.photon.hv.magnitude != 50
+
+
+def test_shared_data_is_read_only(disp):
+    original = disp.copy(deep=True)
+    before = original.values.copy()
+    results = [
+        original.metadata.photon.assign(hv=50),
+        original.metadata.assign(photon={"hv": 50}),
+        original.metadata.assign_EF_correction(16.8),
+        original.history.assign("note"),
+        _dataarrays_to_datatree([original], names=["a"])
+        .assign_data(original, name="b")["b"]
+        .get_DataArray(),
+    ]
+    for new in results:
+        with pytest.raises(ValueError, match="read-only"):
+            new /= 3
+        np.testing.assert_allclose(
+            (new / 3).values * 3, new.values, rtol=1e-6
+        )  # out of place works
+    np.testing.assert_array_equal(original.values, before)
+    original /= 3  # the original itself stays writable

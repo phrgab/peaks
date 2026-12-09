@@ -1,5 +1,7 @@
 import pint_xarray
 
+from peaks.core.utils.misc import shared_copy
+
 ureg = pint_xarray.unit_registry
 
 
@@ -69,7 +71,7 @@ def _set_t0(da, t0, delay_line_no_trips=2, assign=True):
         # Update the metadata
         new_da.metadata.pump.set("t0_position", t0_new_position, add_history=False)
         new_da.history.add(hist_str)
-        return new_da
+        return shared_copy(new_da)  # assign_coords shares the data
 
     # Update the metadata in place
     da.metadata.pump.set("t0_position", t0_new_position, add_history=False)

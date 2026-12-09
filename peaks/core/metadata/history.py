@@ -98,9 +98,11 @@ def _update_hist(data, record_text, fn_name=None, update_in_place=True):
             _update_hist(data, 'Data incremented by 1', fn_name='add_one', update_in_place=True)
             return data
     """
-    # A shallow copy shares the data but gets its own attrs dict
+    # Shares the (read-only) data but gets its own attrs dict
     if not update_in_place:
-        data = data.copy(deep=False)
+        from peaks.core.utils.misc import shared_copy
+
+        data = shared_copy(data)
     if "_analysis_history" not in data.attrs:
         data.attrs["_analysis_history"] = AnalysisHistoryRecordCollection()
 
@@ -149,8 +151,7 @@ def update_history_decorator(record_text):
 
         @update_history_decorator('Data incremented by 1')
         def add_one(data):
-            data += 1
-            return data
+            return data + 1  # not data += 1: the data passed in are shared and read-only
     """
 
     def decorator(func):

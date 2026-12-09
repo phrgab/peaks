@@ -6,6 +6,7 @@ In-place API (`set_*`, `history.add`, ...) is deliberately excluded; its replace
 
 import numpy as np
 import pytest
+import xarray as xr
 
 import peaks.time_resolved  # noqa: F401  (registers the .tr accessor)
 from peaks.core.utils.sample_data import ExampleData
@@ -96,6 +97,22 @@ def test_tool_leaves_its_input_unchanged(inputs, name):
         "an attrs entry was replaced on the input"
     )
     assert after["attrs"] == before["attrs"], "metadata was changed in place"
+
+
+@pytest.mark.parametrize("name", TOOLS)
+def test_in_place_arithmetic_on_the_result_leaves_the_input_unchanged(inputs, name):
+    # e.g. ``e1 = da.EDC(); e1 /= 3``: results that share the input's data have it read-only
+    key, tool = TOOLS[name]
+    da = inputs[key].copy(deep=True)  # writable, as freshly loaded data are
+    before = np.asarray(da.pint.dequantify().values).copy()
+    result = tool(da)
+    if not isinstance(result, xr.DataArray) or result.dtype.kind not in "fiuc":
+        pytest.skip("result is not a numeric DataArray")
+    try:
+        result /= 3
+    except ValueError as e:
+        assert "read-only" in str(e)
+    np.testing.assert_array_equal(np.asarray(da.pint.dequantify().values), before)
 
 
 @pytest.mark.parametrize(

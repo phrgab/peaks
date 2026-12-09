@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from peaks.core.fileIO.base_data_classes.base_data_class import BaseDataLoader
 from peaks.core.metadata.base_metadata_models import _replace_model
 from peaks.core.utils.datatree_utils import _map_over_dt_containing_single_das
+from peaks.core.utils.misc import shared_copy
 
 ureg = pint_xarray.unit_registry
 
@@ -359,7 +360,7 @@ class Metadata:
 
     def _assign(self, setter, *args, **kwargs):
         """Return a copy of the data (sharing the data array) with the ``setter`` method applied to it."""
-        new = self._obj.copy(deep=False)
+        new = shared_copy(self._obj)
         getattr(new.metadata, setter)(*args, **kwargs)
         return new
 
@@ -609,7 +610,7 @@ class Metadata:
         MetadataItem.assign : Update a single group, e.g. ``disp.metadata.photon.assign(hv=21.2)``.
         """
         groups = {**(metadata_dict or {}), **groups}
-        new = self._obj.copy(deep=False)
+        new = shared_copy(self._obj)
         for group, updates in groups.items():
             if not isinstance(updates, dict):
                 raise TypeError(
@@ -995,7 +996,7 @@ class MetadataItem:
         """
         if self._obj is None:
             raise TypeError("This metadata item is not attached to any data.")
-        new = self._obj.copy(deep=False)
+        new = shared_copy(self._obj)
         MetadataItem(self._data, path=self._path, obj=new)(updates)
         return new
 
