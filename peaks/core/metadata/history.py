@@ -272,7 +272,11 @@ class History:
                 fn_name = sys._getframe(1).f_code.co_name
             except ValueError:  # no calling frame
                 fn_name = ""
-        return _update_hist(self._obj, record_text, fn_name, False)
+        from peaks.core.utils.misc import read_only_mode, shared_copy
+
+        new = _update_hist(self._obj, record_text, fn_name, False)
+        # Strict read-only mode: the copy shares the data, so neither side may change it
+        return shared_copy(new) if read_only_mode() else new
 
     def get(self, index=None, return_history=False):
         """Return all of or an item of the history metadata of the DataArray.

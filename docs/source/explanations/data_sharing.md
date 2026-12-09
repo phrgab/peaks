@@ -59,3 +59,36 @@ leaves `corrected` unchanged.
 `da.history.assign(...)` also shares the data, and the result is writable: it is meant for tools adding a
 record to their own new results. A function wrapped with
 {func}`peaks.core.metadata.history.update_history_decorator` receives the caller's data read-only.
+
+## Strict read-only mode
+
+To rule out silent changes altogether, turn on strict mode:
+
+```python
+import peaks as pks
+
+pks.opts.data.read_only = True
+```
+
+Then:
+
+- data from {func}`peaks.core.fileIO.data_loading.load` are read-only;
+- results of peaks tools called as methods (`disp.norm()`, `tree.k_convert()`) are read-only;
+- when a tool or `history.assign` shares data, the input becomes read-only too, so neither side can
+  change the other.
+
+Arithmetic (`disp * 10`) and `.copy()` give new, writable data that nothing else holds. To edit data in
+place, edit a copy, or replace the variable:
+
+```python
+disp = disp * 10  # instead of disp *= 10
+work = disp.copy()  # or copy once, then edit in place
+work[:, :10] = 0
+```
+
+Strict mode makes no copies, so it costs no memory: peak memory was unchanged in all the tutorials.
+Lazily loaded (dask) data are left as they are, as in-place changes to them already stay on one side.
+
+Not covered: tools called as plain functions (`norm(disp)` rather than `disp.norm()`) return writable
+results, though their input becomes read-only once they share it; and views made with xarray (`isel`,
+`sel`) of your own writable data before a tool shares it stay writable.

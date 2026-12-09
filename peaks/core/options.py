@@ -358,6 +358,60 @@ class BzOptions:
         return {"sym_points": self._sym_points}
 
 
+class DataOptions:
+    """Options for how peaks hands out data.
+
+    ``read_only`` (default False) turns on strict read-only mode. Loaded data, the results of peaks tools
+    called as accessor methods (``da.norm()``), and both sides of any data a tool shares are then
+    read-only, so no data can change because another object was edited in place. Edit a ``.copy()``.
+    See :doc:`/explanations/data_sharing`.
+
+    Examples
+    --------
+    Example usage is as follows::
+
+        import peaks as pks
+
+        pks.opts.data.read_only = True
+    """
+
+    def __init__(self):
+        self._read_only = False
+
+    @property
+    def read_only(self):
+        """Return True if strict read-only mode is on."""
+        return self._read_only
+
+    @read_only.setter
+    def read_only(self, value):
+        if not isinstance(value, bool):
+            raise TypeError("read_only must be True or False.")
+        self._read_only = value
+
+    def reset(self):
+        """Reset the data options to their defaults."""
+        self._read_only = False
+
+    def __repr__(self):
+        """Return a string representation of the data options."""
+        return format_colored_dict(self.dict())
+
+    def set(self, **kwargs):
+        """Set data options."""
+        if "read_only" in kwargs:
+            self.read_only = kwargs.pop("read_only")
+        if kwargs:
+            raise ValueError(
+                f"Invalid keyword argument(s): {set(kwargs.keys())}. "
+                f"Expected options from {set(self.dict().keys())}"
+            )
+
+    def dict(self):
+        """Return a dictionary representation of the data options."""
+        return {"read_only": self._read_only}
+
+
 class Options:
     """
     Singleton class to hold all fixed option groups, such as FileIO.
@@ -375,6 +429,9 @@ class Options:
 
     bz : BzOptions
         Options for Brillouin-zone plotting.
+
+    data : DataOptions
+        Options for how data are handed out (strict read-only mode).
 
     Methods
     -------
@@ -441,6 +498,7 @@ class Options:
             cls._instance.FileIO = FileIOOptions()  # Initialize FileIO options
             cls._instance.gui = GuiOptions()  # Initialize GUI options
             cls._instance.bz = BzOptions()  # Initialize Brillouin-zone options
+            cls._instance.data = DataOptions()  # Initialize data options
         return cls._instance
 
     def reset(self):
@@ -448,6 +506,7 @@ class Options:
         self.FileIO.reset()
         self.gui.reset()
         self.bz.reset()
+        self.data.reset()
 
     def dict(self):
         """Return a dictionary representation of the current options."""

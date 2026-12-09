@@ -1,6 +1,8 @@
 """Miscellaneous helper functions."""
 
 import contextlib
+import contextvars
+import functools
 import html
 import itertools
 import re
@@ -60,6 +62,95 @@ def _read_only(data):
     return data
 
 
+_PEAKS_CALL_DEPTH = contextvars.ContextVar("peaks_call_depth", default=0)
+
+
+def read_only_mode():
+    """Return True if strict read-only mode is on (``pks.opts.data.read_only``)."""
+    from peaks.core.options import opts
+
+    return opts.data.read_only
+
+
+def _freeze_array(data):
+    """Make an in-memory numpy array (also in a Quantity), and the arrays it views, read-only in place."""
+    array = getattr(data, "magnitude", data)
+    while isinstance(array, np.ndarray):
+        if array.flags.writeable:
+            array.flags.writeable = False
+        array = array.base
+
+
+def freeze(obj, in_place=False):
+    """Make the in-memory data and non-index coordinates of ``obj`` read-only, without copying.
+
+    Parameters
+    ----------
+    obj : xarray.DataArray or xarray.Dataset or xarray.DataTree
+        The data. Anything else is returned unchanged.
+    in_place : bool, optional
+        If False (default), the variables of ``obj`` are given read-only views of their arrays: for data
+        peaks has just made, which nothing else holds. If True, the arrays themselves (and the arrays they
+        are views of) are made read-only, for data that other objects also hold.
+
+    Returns
+    -------
+    The same object, ``obj``.
+
+    Notes
+    -----
+    Lazy data (dask, or file backends) are left as they are: dask data are copy-on-write already.
+    """
+
+    def fix(var):
+        if in_place:
+            _freeze_array(var._data)
+        elif isinstance(getattr(var._data, "magnitude", var._data), np.ndarray):
+            var.data = _read_only(var._data)
+
+    if isinstance(obj, xr.DataTree):
+        for node in obj.subtree:
+            for name, var in node.dataset.variables.items():
+                if name not in node.dataset.xindexes:
+                    fix(var)
+    elif isinstance(obj, (xr.DataArray, xr.Dataset)):
+        variables = dict(obj.coords.variables)
+        if isinstance(obj, xr.DataArray):
+            variables[None] = obj.variable
+        else:
+            variables.update(obj.data_vars.variables)
+        for name, var in variables.items():
+            if name not in obj.xindexes:
+                fix(var)
+    return obj
+
+
+def call_with_read_only_result(func, *args, **kwargs):
+    """Call ``func``; in strict read-only mode, make the result of the outermost peaks call read-only.
+
+    Calls made inside a peaks tool (depth > 0) return their results unchanged, so tools can still work on
+    their own intermediates in place.
+    """
+    if not read_only_mode():
+        return func(*args, **kwargs)
+    token = _PEAKS_CALL_DEPTH.set(_PEAKS_CALL_DEPTH.get() + 1)
+    try:
+        result = func(*args, **kwargs)
+    finally:
+        _PEAKS_CALL_DEPTH.reset(token)
+    return freeze(result) if _PEAKS_CALL_DEPTH.get() == 0 else result
+
+
+def read_only_result(func):
+    """Decorate ``func`` so that, in strict read-only mode, its result is read-only."""
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        return call_with_read_only_result(func, *args, **kwargs)
+
+    return wrapper
+
+
 def shared_copy(obj):
     """Return a copy of an xarray object that shares its data with ``obj``, with the data read-only.
 
@@ -93,6 +184,9 @@ def shared_copy(obj):
                 var._data, "dask"
             ):
                 var.data = _read_only(var._data)
+    if read_only_mode():
+        # Strict mode: the input is read-only too, so neither side can change the other
+        freeze(obj, in_place=True)
     return new
 
 

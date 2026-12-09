@@ -11,7 +11,7 @@ from tqdm.auto import tqdm
 from peaks.core.fileIO.base_data_classes.base_data_class import BaseDataLoader
 from peaks.core.options import opts
 from peaks.core.utils.datatree_utils import _dataarrays_to_datatree
-from peaks.core.utils.misc import analysis_warning
+from peaks.core.utils.misc import analysis_warning, read_only_result
 
 
 def _natural_key(path):
@@ -19,6 +19,7 @@ def _natural_key(path):
     return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", path)]
 
 
+@read_only_result
 def load(
     fpath,
     lazy=None,

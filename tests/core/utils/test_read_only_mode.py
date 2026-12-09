@@ -1,0 +1,92 @@
+"""Strict read-only mode (``pks.opts.data.read_only``)."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+import xarray as xr
+
+import peaks as pks
+from peaks.core.utils.misc import freeze
+
+SAVED = sorted(Path(__file__).parents[1].glob("fileIO/saved_files/*/disp.nc"))[-1]
+
+
+@pytest.fixture
+def strict():
+    with pks.opts as opts:
+        opts.data.read_only = True
+        yield
+
+
+def _da():
+    da = xr.DataArray(
+        np.arange(12.0).reshape(3, 4),
+        dims=("eV", "theta_par"),
+        coords={"eV": [-0.2, -0.1, 0.0], "theta_par": np.arange(4.0)},
+    ).pint.quantify(eV="eV", theta_par="deg")
+    return da
+
+
+def _raises(change):
+    with pytest.raises(ValueError, match="read-only"):
+        change()
+
+
+def test_option_is_off_by_default_and_restored():
+    assert pks.opts.data.read_only is False
+    with pks.opts as opts:
+        opts.data.read_only = True
+        assert pks.opts.data.read_only
+    assert pks.opts.data.read_only is False
+    with pytest.raises(TypeError):
+        pks.opts.data.read_only = 1
+
+
+def test_default_mode_leaves_loaded_data_and_results_writable():
+    da = pks.load(SAVED)
+    result = da.norm()
+    da /= 2
+    result /= 2
+
+
+def test_loaded_data_are_read_only(strict):
+    da = pks.load(SAVED)
+    _raises(lambda: da.__itruediv__(2))
+    copied = da.copy()
+    copied /= 2  # a copy is the user's own
+
+
+def test_accessor_results_are_read_only_but_new_arithmetic_is_not(strict):
+    da = _da()
+    result = da.norm()
+    _raises(lambda: result.__itruediv__(2))
+    _raises(lambda: da.EDC(0, 1).__itruediv__(2))
+    scaled = result / 2  # arithmetic makes new, writable data
+    scaled /= 2
+    da /= 2  # data the user made themselves stay writable until shared
+
+
+def test_sharing_freezes_both_sides(strict):
+    da = _da()
+    expected = da.copy(deep=True)
+    shared = da.history.assign("x")
+    _raises(lambda: da.__itruediv__(2))  # editing the input would change ``shared``
+    _raises(lambda: shared.__itruediv__(2))
+    np.testing.assert_array_equal(shared.values, expected.values)
+
+
+def test_datatree_accessor_results_are_read_only(strict):
+    tree = xr.DataTree.from_dict({"a": _da().to_dataset(name="data")})
+    result = tree.norm()
+    _raises(lambda: result["a"].data.__itruediv__(2))
+
+
+def test_freeze_does_not_copy_and_leaves_dask_alone():
+    da = _da()
+    frozen_view = freeze(da.copy(deep=False))
+    assert np.shares_memory(frozen_view.values, da.values)
+    assert da.values.flags.writeable
+    lazy = xr.DataArray(np.arange(4.0), dims="x").chunk()
+    freeze(lazy)
+    lazy /= 2  # dask data are copy-on-write already

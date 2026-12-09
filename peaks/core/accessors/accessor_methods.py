@@ -4,7 +4,7 @@ from functools import wraps
 
 import xarray as xr
 
-from peaks.core.utils.misc import analysis_warning
+from peaks.core.utils.misc import analysis_warning, call_with_read_only_result
 
 
 class LazyAccessorDescriptor:
@@ -81,7 +81,7 @@ class PeaksDirectCallAccessor:
 
     def __call__(self, *args, **kwargs):
         """Calls the loaded function with the DataArray and provided arguments."""
-        return self.func(self.data_array, *args, **kwargs)
+        return call_with_read_only_result(self.func, self.data_array, *args, **kwargs)
 
     def __dir__(self):
         """Provide autocompletion for the original function's attributes."""
@@ -139,7 +139,7 @@ class PeaksDataTreeIteratorAccessor(PeaksDirectCallAccessor):
                 )
 
         # Use DataTree's map_over_datasets method to apply the function
-        return self.data_tree.map_over_datasets(apply_func)
+        return call_with_read_only_result(self.data_tree.map_over_datasets, apply_func)
 
     def __dir__(self):
         """Provide autocompletion for the original function's attributes."""
@@ -163,7 +163,7 @@ def _pass_function_to_xarray_class_accessor(func_name, module_name):
             return accessor(*args, **kwargs)
         else:
             # Call the original function with self._obj
-            return func(self._obj, *args, **kwargs)
+            return call_with_read_only_result(func, self._obj, *args, **kwargs)
 
     # Modify the docstring to include the custom note
     note = (
