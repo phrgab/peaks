@@ -579,6 +579,45 @@ class Metadata:
         """
         return self._assign("set_EF_correction_like", da_to_set_like)
 
+    def assign(self, metadata_dict=None, **groups):
+        """Return a copy of the data with metadata in one or more groups updated.
+
+        Non-mutating counterpart of assigning metadata values in place (e.g. ``da.metadata.photon.hv = 21.2``).
+        The returned object shares the data with the original, which is left unchanged.
+
+        Parameters
+        ----------
+        metadata_dict : dict, optional
+            Mapping of metadata group names to dictionaries of updates.
+        **groups : dict
+            Alternative way to pass the updates, e.g. ``photon={"hv": 21.2}``. Nested dictionaries update
+            nested entries. Plain numbers take the units of the current value.
+
+        Returns
+        -------
+        xarray.DataArray or xarray.Dataset
+            The data with the updated metadata.
+
+        Examples
+        --------
+        Example usage is as follows::
+
+            disp2 = disp.metadata.assign(photon={"hv": 21.2}, temperature={"sample": 15})
+
+        See Also
+        --------
+        MetadataItem.assign : Update a single group, e.g. ``disp.metadata.photon.assign(hv=21.2)``.
+        """
+        groups = {**(metadata_dict or {}), **groups}
+        new = self._obj.copy(deep=False)
+        for group, updates in groups.items():
+            if not isinstance(updates, dict):
+                raise TypeError(
+                    f"The updates for metadata group '{group}' must be a dict, e.g. {group}={{...}}; got {type(updates).__name__}."
+                )
+            getattr(new.metadata, group)(updates)
+        return new
+
     def get_EF_correction(self):
         """Get the Fermi level correction for a :class:`xarray.DataArray`.
 
@@ -670,6 +709,80 @@ class MetadataDT:
 
     set_EF_correction.__doc__ = Metadata.set_EF_correction.__doc__
     set_EF_correction_like.__doc__ = Metadata.set_EF_correction_like.__doc__
+
+    def _assign(self, method, *args, **kwargs):
+        """Return a new DataTree with ``Metadata.<method>`` (a non-mutating ``assign_*``) applied to every scan."""
+
+        def apply(ds):
+            if len(ds.metadata.keys()) > 0:  # Metadata held at Dataset level
+                return getattr(ds.metadata, method)(*args, **kwargs)
+            if list(ds.data_vars) == ["data"]:  # A single scan stored as `data`
+                da = getattr(ds["data"].metadata, method)(*args, **kwargs)
+                return da.to_dataset(name="data").assign_attrs(ds.attrs)
+            return ds
+
+        return self._obj.map_over_datasets(apply)
+
+    def assign(self, metadata_dict=None, **groups):
+        """Return a new DataTree with metadata updated in every scan.
+
+        Non-mutating counterpart of calling ``dt.metadata(...)``; arguments as for
+        :meth:`Metadata.assign`, e.g. ``dt.metadata.assign(photon={"hv": 21.2})``. The original DataTree is left
+        unchanged.
+
+        Returns
+        -------
+        xarray.DataTree
+            The DataTree with the updated metadata.
+        """
+        return self._assign("assign", metadata_dict, **groups)
+
+    def assign_normal_emission_like(self, da):
+        """Return a new DataTree with the normal emission angles of every scan set to match another scan.
+
+        Non-mutating version of :meth:`set_normal_emission_like`; the original DataTree is left unchanged.
+
+        Parameters
+        ----------
+        da : xarray.DataArray
+            The data array to match the normal emission angles to.
+
+        Returns
+        -------
+        xarray.DataTree
+            The DataTree with the updated normal emission angles.
+        """
+        return self._assign("assign_normal_emission_like", da)
+
+    def assign_EF_correction(self, EF_correction):
+        """Return a new DataTree with the Fermi level correction set for every scan.
+
+        Non-mutating version of :meth:`set_EF_correction`, taking the same arguments; the original DataTree is
+        left unchanged.
+
+        Returns
+        -------
+        xarray.DataTree
+            The DataTree with the Fermi level correction set.
+        """
+        return self._assign("assign_EF_correction", EF_correction)
+
+    def assign_EF_correction_like(self, da_to_set_like):
+        """Return a new DataTree with the Fermi level correction of every scan set to match another DataArray.
+
+        Non-mutating version of :meth:`set_EF_correction_like`; the original DataTree is left unchanged.
+
+        Parameters
+        ----------
+        da_to_set_like : xarray.DataArray
+            DataArray to copy the Fermi level correction from.
+
+        Returns
+        -------
+        xarray.DataTree
+            The DataTree with the Fermi level correction set.
+        """
+        return self._assign("assign_EF_correction_like", da_to_set_like)
 
 
 class MetadataItem:
@@ -856,6 +969,35 @@ class MetadataItem:
         else:
             print("No value provided to update the metadata.")
         return self
+
+    def assign(self, **updates):
+        """Return a copy of the data with entries of this metadata group updated.
+
+        Non-mutating counterpart of :meth:`set` and of assigning in place (``da.metadata.photon.hv = 21.2``).
+        The returned object shares the data with the original, which is left unchanged.
+
+        Parameters
+        ----------
+        **updates
+            New values, e.g. ``hv=21.2``. Dictionaries update nested entries. Plain numbers take the units of
+            the current value.
+
+        Returns
+        -------
+        xarray.DataArray or xarray.Dataset
+            The data with the updated metadata.
+
+        Examples
+        --------
+        Example usage is as follows::
+
+            disp2 = disp.metadata.photon.assign(hv=21.2)
+        """
+        if self._obj is None:
+            raise TypeError("This metadata item is not attached to any data.")
+        new = self._obj.copy(deep=False)
+        MetadataItem(self._data, path=self._path, obj=new)(updates)
+        return new
 
     def _update_model(self, model, updates, path):
         for key, value in updates.items():
