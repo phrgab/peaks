@@ -281,6 +281,21 @@ def get_DataArray(dt):
         return da
 
 
+def plot(dt, *args, **kwargs):
+    """Plot the scan held in a DataTree node, as :meth:`xarray.DataArray.plot` does.
+
+    Only for a node holding a single scan (a `data` variable). For a group of scans, select one, e.g.
+    `dt["scan_name"].plot()`, or use :func:`peaks.core.display.plotting.plot_grid`.
+    """
+    da = None if dt.children else get_DataArray(dt)
+    if da is None:
+        raise AttributeError(
+            "'DataTree' object has no attribute 'plot': `.plot()` only works on a DataTree node holding a "
+            "single scan. Select one, e.g. `dt['scan_name'].plot()`, or use `.plot_grid()` for a group of scans."
+        )
+    return da.plot(*args, **kwargs)
+
+
 def get_list_of_DataArrays_from_DataTree(dt):
     """Get a list of :class:`xarray.DataArray` stored as the only entry of a :class:`xarray.DataSet` with
      data variable `data` which are the leaf nodes of a :class:`xarray.DataTree`.

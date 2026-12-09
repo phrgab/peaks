@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `fit_gold` takes the polynomial order of the EF correction as `EF_correction_order` (0–7); `EF_correction_type` still works but is deprecated ([PR#97](https://github.com/phrgab/peaks/pull/97))
+- `.plot()` on a `DataTree` node holding a single scan; on a group of scans it raises an `AttributeError` ([PR#107](https://github.com/phrgab/peaks/pull/107))
 
 ### Fixed
 
