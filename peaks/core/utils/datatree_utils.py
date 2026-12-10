@@ -4,7 +4,7 @@ import re
 import xarray as xr
 from termcolor import colored
 
-from peaks.core.utils.misc import analysis_warning, shared_copy
+from peaks.core.utils.misc import analysis_warning, read_only_result, shared_copy
 
 
 # Helper functions
@@ -105,6 +105,7 @@ def _dataarrays_to_datatree(data, names=None):
 
 
 # General accessor methods for DataTree
+@read_only_result
 def view(dt):
     """Make a nice view of all branches and scans in the DataTree.
 
@@ -146,6 +147,7 @@ def view(dt):
     print(display_datatree(dt))
 
 
+@read_only_result
 @_ensure_empty_node
 @_ensure_name_does_not_exist
 def add_scan_group(dt, name=None):
@@ -179,6 +181,7 @@ def add_scan_group(dt, name=None):
     dt[new_name] = new_dt
 
 
+@read_only_result
 @_ensure_empty_node
 @_ensure_name_does_not_exist
 def add(dt, data_source, name=None, add_at_root=False, **kwargs):
@@ -261,6 +264,7 @@ def add(dt, data_source, name=None, add_at_root=False, **kwargs):
         add(dt=dt, data_source=loaded_data, name=name, add_at_root=add_at_root)
 
 
+@read_only_result
 def assign_data(dt, data_source, name=None, add_at_root=False, **kwargs):
     """Return a new DataTree with data added, leaving the original unchanged.
 
@@ -282,6 +286,7 @@ def assign_data(dt, data_source, name=None, add_at_root=False, **kwargs):
     return shared_copy(new_dt)
 
 
+@read_only_result
 def get_DataArray(dt):
     """Get a :class:`xarray.DataArray` stored as the only entry of a :class:`xarray.DataSet` with
      data variable `data` which is the leaf node of a :class:`xarray.DataTree`.
@@ -302,6 +307,7 @@ def get_DataArray(dt):
         return da
 
 
+@read_only_result
 def plot(dt, *args, **kwargs):
     """Plot the scan held in a DataTree node, as :meth:`xarray.DataArray.plot` does.
 

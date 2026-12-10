@@ -18,9 +18,15 @@ from matplotlib.ticker import MaxNLocator
 from numpy.fft import fft
 
 from peaks.core.display import _projection
-from peaks.core.utils.misc import _in_marimo, analysis_warning, dequantify
+from peaks.core.utils.misc import (
+    _in_marimo,
+    analysis_warning,
+    dequantify,
+    read_only_result,
+)
 
 
+@read_only_result
 def plot_grid(
     data,
     ncols=3,
@@ -215,6 +221,7 @@ def plot_grid(
             return mo.image(buf, width=1100)
 
 
+@read_only_result
 def plot_DCs(
     DCs,
     titles=None,
@@ -426,6 +433,7 @@ def _new_axes(ax, figsize):
     return plt.subplots(figsize=figsize)[1], True
 
 
+@read_only_result
 def plot_3d_stack(
     da,
     stack_dim="eV",
@@ -593,6 +601,7 @@ def plot_3d_stack(
     return meshes
 
 
+@read_only_result
 def plot_cube(
     da,
     notch=None,
@@ -1243,6 +1252,7 @@ def _on_sides(ring, p, tol):
     return {k for k in range(len(a)) if near[k] and -tol <= t[k] <= L[k] + tol}
 
 
+@read_only_result
 def plot_fit(
     fit_results_ds, show_components=True, figsize=None, pane_height=450, **kwargs
 ):
@@ -1369,6 +1379,7 @@ def plot_fit(
         return dashboard
 
 
+@read_only_result
 def plot_fit_test(data, model, params, show_components=True, **kwargs):
     """Compare a fit model evaluated for some fit parameters to a 1D data array.
 
@@ -1667,6 +1678,7 @@ def plot_kz_cut(
         )
 
 
+@read_only_result
 def plot_nanofocus(data, focus=None):
     """Function to determine the focus of a scan obtained at the nano branch of the I05 beamline at Diamond Light
     Source, and plot the results.

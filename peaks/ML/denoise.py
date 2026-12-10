@@ -4,10 +4,11 @@
 
 import dask.array as da
 
-from peaks.core.utils.misc import dequantify
+from peaks.core.utils.misc import dequantify, read_only_result
 from peaks.ML.clustering import _features, _fit_pca, _is_lazy, _pca_scores
 
 
+@read_only_result
 def SM_PCA(data, PCs=10, pca_method="auto"):
     """Perform a principal component analysis on a spatial map, and then reconstruct the spatial map using the reduced
     dimensionality dataset and PCA eigenvectors. Results in a reduction in the information retained by the spatial map,

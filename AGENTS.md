@@ -35,6 +35,10 @@ copy-returning forms (`da.history.assign(...)`, `assign_*` metadata methods) in 
 The in-place forms (`set_*`, `history.add`, `MetadataItem.set`, `dt.add`) are kept for
 users but will be deprecated; do not add new in-place API.
 
+**Read-only results.** Decorate every public tool with `@read_only_result`
+(`peaks/core/utils/misc.py`) as its outermost decorator: in strict mode
+(`pks.opts.data.read_only`) its result is then read-only. A test checks every registered tool.
+
 **Accessor registration.** Add a new tool's name to `functions_to_register` in
 `peaks/core/accessors/dataarray_accessors.py` (and `dataset_accessors.py` /
 `datatree_accessors.py` as appropriate) under its module path relative to `peaks.core`.

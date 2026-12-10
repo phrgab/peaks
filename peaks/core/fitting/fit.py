@@ -11,9 +11,10 @@ from tqdm.auto import tqdm
 
 from peaks.core.fitting.models import LinearDosFermiModel
 from peaks.core.process.data_select import _nanmean
-from peaks.core.utils.misc import analysis_warning, dequantify
+from peaks.core.utils.misc import analysis_warning, dequantify, read_only_result
 
 
+@read_only_result
 def fit(
     data_array,
     model,
@@ -178,6 +179,7 @@ def fit(
 _FWHM = 2 * np.sqrt(2 * np.log(2))
 
 
+@read_only_result
 def fit_gold(data, EF_correction_order=4, EF_correction_type=None, **kwargs):
     """
     Helper function for fitting a gold reference scan to a standard LinearDosFermiModel with parameters:
@@ -374,6 +376,7 @@ def _estimate_EF(y, x):
     return EF
 
 
+@read_only_result
 def estimate_EF(da):
     """Make an approximate guess for the Fermi level from the corresponding peak in the derivative of the data.
 
@@ -432,6 +435,7 @@ def estimate_EF(da):
             return None
 
 
+@read_only_result
 def save_fit(fit_result, filename):
     """
     Save the results of a fit.
@@ -452,6 +456,7 @@ def save_fit(fit_result, filename):
         dill.dump(result_as_dict, f, protocol=-1)
 
 
+@read_only_result
 def load_fit(filename):
     """
     Load the results of a fit from a netCDF file.

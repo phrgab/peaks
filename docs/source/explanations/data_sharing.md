@@ -73,7 +73,8 @@ pks.opts.data.read_only = True
 Then:
 
 - data from {func}`peaks.core.fileIO.data_loading.load` are read-only;
-- results of peaks tools called as methods (`disp.norm()`, `tree.k_convert()`) are read-only;
+- results of peaks tools are read-only, whether called as methods (`disp.norm()`) or as functions
+  (`norm(disp)`, `pks.merge_data(...)`), including results returned in a tuple, list or dict;
 - when a tool or `history.assign` shares data, the input becomes read-only too, so neither side can
   change the other.
 
@@ -89,6 +90,5 @@ work[:, :10] = 0
 Strict mode makes no copies, so it costs no memory: peak memory was unchanged in all the tutorials.
 Lazily loaded (dask) data are left as they are, as in-place changes to them already stay on one side.
 
-Not covered: tools called as plain functions (`norm(disp)` rather than `disp.norm()`) return writable
-results, though their input becomes read-only once they share it; and views made with xarray (`isel`,
-`sel`) of your own writable data before a tool shares it stay writable.
+Not covered: views made with xarray (`isel`, `sel`) of data you made yourself (by arithmetic or `.copy()`)
+before a tool shared those data stay writable.

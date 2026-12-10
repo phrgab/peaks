@@ -3,9 +3,10 @@
 import numpy as np
 from scipy.ndimage import gaussian_gradient_magnitude
 
-from peaks.core.utils.misc import analysis_warning, dequantify
+from peaks.core.utils.misc import analysis_warning, dequantify, read_only_result
 
 
+@read_only_result
 def deriv(data, dims):
     """General function to perform differentiations along the specified dimensions of data.
 
@@ -82,6 +83,7 @@ def deriv(data, dims):
     return deriv_data
 
 
+@read_only_result
 def d2E(data):
     """Shortcut function to perform a double differentiation along the eV dimension of data.
 
@@ -120,6 +122,7 @@ def d2E(data):
     return deriv_data
 
 
+@read_only_result
 def d2k(data):
     """Shortcut function to perform a double differentiation along the momentum (or angle) dimension of data.
 
@@ -160,6 +163,7 @@ def d2k(data):
     return deriv_data
 
 
+@read_only_result
 def dEdk(data):
     """Shortcut function to perform sequential differentiations along the eV then momentum (or angle) dimensions of
     data.
@@ -210,6 +214,7 @@ def dEdk(data):
     return deriv_data
 
 
+@read_only_result
 def dkdE(data):
     """Shortcut function to perform sequential differentiations along the momentum (or angle) then eV dimensions of
     data.
@@ -260,6 +265,7 @@ def dkdE(data):
     return deriv_data
 
 
+@read_only_result
 def curvature(data, **parameter_kwargs):
     """Perform 2D curvature analysis of data (see Rev. Sci. Instrum.  82, 043712 (2011) for analysis procedure).
 
@@ -364,6 +370,7 @@ def curvature(data, **parameter_kwargs):
     return curv_data
 
 
+@read_only_result
 def min_gradient(data, **smoothing_kwargs):
     """Perform minimum gradient analysis of data, using Gaussian filtering (see Rev. Sci. Instrum 88 (2017) 073903 for
     analysis procedure).

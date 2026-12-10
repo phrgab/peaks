@@ -30,11 +30,13 @@ from peaks.core.utils.misc import (
     analysis_warning,
     dequantify,
     dequantify_quantify_wrapper,
+    read_only_result,
 )
 
 ureg = pint_xarray.unit_registry
 
 
+@read_only_result
 def norm(data, dim=None, **kwargs):
     """Function to apply a normalisation to data.
 
@@ -136,6 +138,7 @@ def norm(data, dim=None, **kwargs):
     return norm_data
 
 
+@read_only_result
 def bgs(
     data,
     subtraction=None,
@@ -338,6 +341,7 @@ def bgs(
     return bgs_data
 
 
+@read_only_result
 def bin_data(data, binning=None, boundary="trim", **binning_kwargs):
     """Shortcut function to bin data. Thin wrapper around :class:`xarray.DataArray.coarsen` but also with updating
     analysis history.
@@ -422,6 +426,7 @@ def bin_data(data, binning=None, boundary="trim", **binning_kwargs):
     return binned_data
 
 
+@read_only_result
 def bin_spectra(data, binning=2, boundary="trim"):
     """Shortcut to .bin_data where spectral dimensions (energy, angle or k along slit) are attempted to be
     automatically determined and binned with the factor set in binning. All other dimensions are left as they are.
@@ -475,6 +480,7 @@ def bin_spectra(data, binning=2, boundary="trim"):
     return binned_data
 
 
+@read_only_result
 def smooth(data, **smoothing_kwargs):
     """Function to smooth data by applying a Gaussian smoothing operator.
 
@@ -598,6 +604,7 @@ def smooth(data, **smoothing_kwargs):
     return smoothed_data
 
 
+@read_only_result
 @dequantify_quantify_wrapper
 def rotate(data, rotation, **centre_kwargs):
     """Function to rotate 2D or 3D data around a given centre of rotation.
@@ -779,6 +786,7 @@ def rotate(data, rotation, **centre_kwargs):
     return interpolated_data
 
 
+@read_only_result
 def sym(data, flipped=False, fillna=True, **sym_kwarg):
     """Function which primarily applies a symmetrisation of data around a given axis.
     It can alternatively be used to simply flip data around a given axis.
@@ -892,6 +900,7 @@ the coordinate range of the inputted DataArray"
     return sym_data
 
 
+@read_only_result
 @dequantify_quantify_wrapper
 def sym_nfold(data, nfold, expand=True, fillna=True, feather=0.1, **centre_kwargs):
     """Function to perform an n-fold symmetrisation of data around a centre coordinate.
@@ -1186,6 +1195,7 @@ def _degrid_harmonics(peak_height, peaks):
     return ndimage.binary_dilation(harmonics, structure=x**2 + y**2 <= 100)
 
 
+@read_only_result
 @dequantify_quantify_wrapper
 def degrid(data, width=0.1, height=0.1, cutoff=4, reference=None):
     """Function which removes a mesh grid from 2D data by filtering its fast Fourier transform (FFT).
@@ -1657,6 +1667,7 @@ def _sum_or_subtract_data(data, _sum=True, quiet=False):
     return summed_data
 
 
+@read_only_result
 def sum_data(data, quiet=False):
     """Function to sum two or more DataArrays together, maintaining the metadata.
     If the metadata of the DataArrays differ, that of the first inputted DataArray will be used.
@@ -1695,6 +1706,7 @@ def sum_data(data, quiet=False):
     return _sum_or_subtract_data(data, _sum=True, quiet=quiet)
 
 
+@read_only_result
 def subtract_data(data, quiet=False):
     """Function to subtract two DataArrays together, maintaining the metadata.
     If the metadata of the DataArrays differ, that of the first inputted DataArray will be used.
@@ -1733,6 +1745,7 @@ def subtract_data(data, quiet=False):
     return _sum_or_subtract_data(data, _sum=False, quiet=quiet)
 
 
+@read_only_result
 def merge_data(data, dim="theta_par", sel=None, offsets=None, hv_match_rounding=0):
     """Function to merge two or more DataArrays together along a given dimension.
 
@@ -2083,6 +2096,7 @@ or more duplicate photon energies: {[float(hv) for hv in duplicate_hv]}
     return joined_scan
 
 
+@read_only_result
 def estimate_sym_point(data, dims=None, upsample_factor=100):
     """Function to estimate the centrepoint of data that should be symmetric about an axis or axes.
     Used for e.g. estimating normal emission of an ARPES scan.
@@ -2473,6 +2487,7 @@ def _larger_than_2x(mask) -> bool:
     return False
 
 
+@read_only_result
 def correct_isolated_bad_pixels(data, bad_pixels):
     """
     Correct isolated bad pixels by averaging their immediate neighbours, up to 2 by 2.
@@ -2569,6 +2584,7 @@ def correct_isolated_bad_pixels(data, bad_pixels):
     return corrected
 
 
+@read_only_result
 @dequantify_quantify_wrapper
 def correct_swept_scan_bad_pixels(data, bad_pixels=None, **kwargs):
     """
@@ -2664,6 +2680,7 @@ def correct_swept_scan_bad_pixels(data, bad_pixels=None, **kwargs):
     return corrected
 
 
+@read_only_result
 def flat_field_correction(data, reference, threshold=0.05, mask=None, fill=1):
     """Divide data by a normalised flat-field (detector sensitivity) reference.
 
@@ -2785,6 +2802,7 @@ def flat_field_correction(data, reference, threshold=0.05, mask=None, fill=1):
     return corrected
 
 
+@read_only_result
 def norm_by_I0(data, I0_offset=0):
     """Normalise data by the I0 (photon flux) monitor recorded during the scan.
 

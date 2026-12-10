@@ -1,6 +1,6 @@
 import pint_xarray
 
-from peaks.core.utils.misc import shared_copy
+from peaks.core.utils.misc import read_only_result, shared_copy
 
 ureg = pint_xarray.unit_registry
 
@@ -82,6 +82,7 @@ def _set_t0(da, t0, delay_line_no_trips=2, assign=True):
     da["delay_pos"] = ("t", delay_position.data)
 
 
+@read_only_result
 def set_t0(da, t0, delay_line_roundtrips=2):
     """Set a new t0 for a time-resolved data set.
 
@@ -106,6 +107,7 @@ def set_t0(da, t0, delay_line_roundtrips=2):
     _set_t0(da, t0, delay_line_roundtrips, assign=False)
 
 
+@read_only_result
 def set_t0_like(da, da_ref):
     """Set t0 of a time-resolved data set to match another data set. Assumes the default delay line round trips of 2.
 
@@ -122,6 +124,7 @@ def set_t0_like(da, da_ref):
     set_t0(da, t0)
 
 
+@read_only_result
 def assign_t0(da, t0, delay_line_roundtrips=2):
     """Set a new t0 in a TR-ARPES data set.
 
@@ -146,6 +149,7 @@ def assign_t0(da, t0, delay_line_roundtrips=2):
     return _set_t0(da, t0, delay_line_roundtrips, assign=True)
 
 
+@read_only_result
 def assign_t0_like(da, da_ref):
     """Set t0 of a time-resolved data set to match another data set. Assumes the default delay line round trips of 2.
 

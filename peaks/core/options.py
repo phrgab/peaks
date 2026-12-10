@@ -362,7 +362,7 @@ class DataOptions:
     """Options for how peaks hands out data.
 
     ``read_only`` (default False) turns on strict read-only mode. Loaded data, the results of peaks tools
-    called as accessor methods (``da.norm()``), and both sides of any data a tool shares are then
+    (called as methods, ``da.norm()``, or as functions), and both sides of any data a tool shares are then
     read-only, so no data can change because another object was edited in place. Edit a ``.copy()``.
     See :doc:`/explanations/data_sharing`.
 

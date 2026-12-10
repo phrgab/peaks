@@ -29,7 +29,7 @@ from peaks.core.utils.interpolation import (
     _is_linearly_spaced,
     _result_dtype,
 )
-from peaks.core.utils.misc import analysis_warning, dequantify
+from peaks.core.utils.misc import analysis_warning, dequantify, read_only_result
 
 ureg = pint_xarray.unit_registry
 
@@ -868,6 +868,7 @@ def get_kz_cut(
 # --------------------------------------------------------- #
 
 
+@read_only_result
 def k_convert(
     da,
     eV=None,

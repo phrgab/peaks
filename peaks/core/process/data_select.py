@@ -12,11 +12,16 @@ from peaks.core.utils.interpolation import (
     _fast_bilinear_interpolate_rectilinear,
     _is_linearly_spaced,
 )
-from peaks.core.utils.misc import dequantify_quantify_wrapper, shared_copy
+from peaks.core.utils.misc import (
+    dequantify_quantify_wrapper,
+    read_only_result,
+    shared_copy,
+)
 
 ureg = pint_xarray.unit_registry
 
 
+@read_only_result
 def drop_nan_borders(data):
     """
     Trims the edges of an :class:`xarray.DataArray` or :class:`xarray.Dataset` that are all NaN values.
@@ -70,6 +75,7 @@ def _drop_nan_borders_2D(data):
     return data[rows_to_keep, :][:, cols_to_keep]
 
 
+@read_only_result
 def drop_zero_borders(data):
     """
     Trims the edges of an :class:`xarray.DataArray` or :class:`xarray.Dataset` that are all zero values.
@@ -111,6 +117,7 @@ def drop_zero_borders(data):
     return shared_copy(data)  # isel gives views of the input
 
 
+@read_only_result
 @dequantify_quantify_wrapper
 def DC(data, coord="eV", val=0, dval=0, ana_hist=True):
     """General function to extract DCs from data along any coordinate.
@@ -199,6 +206,7 @@ def DC(data, coord="eV", val=0, dval=0, ana_hist=True):
     return dc
 
 
+@read_only_result
 def MDC(data, E=0, dE=0):
     """Extract MDCs (i.e. slices at constant energy) from data. Broadcasts to higher dimensions as necessary.
 
@@ -251,6 +259,7 @@ def MDC(data, E=0, dE=0):
     return mdc
 
 
+@read_only_result
 def EDC(data, k=0, dk=0):
     """Extract EDCs from data.
 
@@ -320,6 +329,7 @@ def _nanmean(data, dims):
     return data.mean(dims, keep_attrs=True)
 
 
+@read_only_result
 def DOS(data):
     """Integrate over all but the energy axis to return the best approximation to the DOS possible from the data.
 
@@ -362,6 +372,7 @@ def DOS(data):
     return dos
 
 
+@read_only_result
 def tot(data, spatial_int=False):
     """Integrate spatial map data over all non-spatial (energy and angle/k) or all spatial dimensions.
 
@@ -411,6 +422,7 @@ def tot(data, spatial_int=False):
     return data_tot
 
 
+@read_only_result
 @dequantify_quantify_wrapper
 def radial_cuts(
     data,
@@ -618,6 +630,7 @@ def radial_cuts(
     return interpolated_data
 
 
+@read_only_result
 @dequantify_quantify_wrapper
 def extract_cut(data, start_point, end_point, num_points=None):
     """Extract cut between two end-points, e.g. dispersion or MDC from a Fermi map data cube.
@@ -730,6 +743,7 @@ def extract_cut(data, start_point, end_point, num_points=None):
     return interpolated_data
 
 
+@read_only_result
 def mask_data(data, ROI, return_integrated=True):
     """This function applies a polygon region of interest (ROI) as a mask to multidimensional data. By default, the
     function will then extract the mean over the two dimensions defined by the ROI. For a rectangular ROI, this is
@@ -844,6 +858,7 @@ def mask_data(data, ROI, return_integrated=True):
     return ROI_selected_data
 
 
+@read_only_result
 def disp_from_hv(da, hv):
     """Function to extract a dispersion at a given hv from an hv scan, correcting for the kinetic energy offsets
     (KE_delta) that arise from using the hv scan loading method.

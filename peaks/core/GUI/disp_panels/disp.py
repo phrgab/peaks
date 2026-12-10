@@ -2,9 +2,10 @@
 
 import xarray as xr
 
-from peaks.core.utils.misc import dequantify
+from peaks.core.utils.misc import dequantify, read_only_result
 
 
+@read_only_result
 def disp(data, primary_dim=None, exclude_from_centering="eV", backend=None):
     """GUI data viewer for 2D, 3D, or 4D data. Click on the Help menu of the GUI to see keyboard shortcuts.
     Default display mode is based on the conventional `peaks` data structure for ARPES data, but can be modified by

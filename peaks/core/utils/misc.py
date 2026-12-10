@@ -86,7 +86,7 @@ def freeze(obj, in_place=False):
 
     Parameters
     ----------
-    obj : xarray.DataArray or xarray.Dataset or xarray.DataTree
+    obj : xarray.DataArray or xarray.Dataset or xarray.DataTree, or a tuple, list or dict of them
         The data. Anything else is returned unchanged.
     in_place : bool, optional
         If False (default), the variables of ``obj`` are given read-only views of their arrays: for data
@@ -108,7 +108,13 @@ def freeze(obj, in_place=False):
         elif isinstance(getattr(var._data, "magnitude", var._data), np.ndarray):
             var.data = _read_only(var._data)
 
-    if isinstance(obj, xr.DataTree):
+    if isinstance(obj, (tuple, list)):
+        for item in obj:
+            freeze(item, in_place)
+    elif isinstance(obj, dict):
+        for item in obj.values():
+            freeze(item, in_place)
+    elif isinstance(obj, xr.DataTree):
         for node in obj.subtree:
             for name, var in node.dataset.variables.items():
                 if name not in node.dataset.xindexes:
@@ -153,6 +159,7 @@ def read_only_result(func):
     def wrapper(*args, **kwargs):
         return call_with_read_only_result(func, *args, **kwargs)
 
+    wrapper._peaks_read_only_result = True
     return wrapper
 
 

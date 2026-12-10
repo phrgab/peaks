@@ -8,7 +8,7 @@ import pint_xarray  # noqa: F401
 import xarray as xr
 
 from peaks.core.fileIO.base_data_classes.base_data_class import _spatial_map_chunks
-from peaks.core.utils.misc import dequantify
+from peaks.core.utils.misc import dequantify, read_only_result
 
 
 def _serialise_attrs(attrs):
@@ -171,6 +171,7 @@ def _save_dt(data, fpath):
     data.map_over_datasets(_parse_nodes_in_dt).to_zarr(fpath)
 
 
+@read_only_result
 def save(data, fpath):
     """This function saves data in the :class:`xarray.DataArray` or
     :class:`xarray.DataSet` format as a NetCDF file or a :class:`xarray.DataTree` as a

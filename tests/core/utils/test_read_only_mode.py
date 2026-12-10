@@ -99,3 +99,64 @@ def test_tool_results_are_read_only_views_of_writable_arrays(strict):
     base = getattr(result.variable._data, "magnitude", result.variable._data).base
     assert not result.values.flags.writeable
     assert base is not None and base.flags.writeable
+
+
+def _registered_tools():
+    import importlib
+
+    from peaks.core.accessors import (
+        dataarray_accessors,
+        dataset_accessors,
+        datatree_accessors,
+    )
+
+    lists = [
+        dataarray_accessors.functions_to_register,
+        dataset_accessors.functions_to_register,
+        datatree_accessors.functions_to_register_for_direct_accessor,
+        datatree_accessors.functions_to_register_for_iterable_accessor,
+        {"time_resolved.data_select": ["mean", "static", "diff"]},
+        {
+            "time_resolved.utils": [
+                "set_t0",
+                "set_t0_like",
+                "assign_t0",
+                "assign_t0_like",
+            ]
+        },
+    ]
+    for registered in lists:
+        for module, names in registered.items():
+            full = module if module.startswith("peaks.") else f"peaks.core.{module}"
+            if module.startswith("time_resolved"):
+                full = f"peaks.{module}"
+            for name in names:
+                yield full, name, getattr(importlib.import_module(full), name)
+    for name, module in dataarray_accessors.ml_functions.items():
+        pytest.importorskip("sklearn")
+        yield module, name, getattr(importlib.import_module(module), name)
+
+
+def test_every_tool_returns_read_only_results_in_strict_mode():
+    unwrapped = [
+        f"{module}.{name}"
+        for module, name, func in _registered_tools()
+        if not getattr(func, "_peaks_read_only_result", False)
+    ]
+    assert not unwrapped, f"add @read_only_result to {unwrapped}"
+
+
+def test_tools_called_as_functions_return_read_only_results(strict):
+    from peaks.core.process.tools import norm
+
+    da = _da()
+    result = norm(da)
+    view = result.isel(eV=0)
+    _raises(lambda: result.__itruediv__(2))  # so ``view`` cannot change either
+    np.testing.assert_array_equal(view.values, norm(_da()).isel(eV=0).values)
+
+
+def test_containers_of_results_are_read_only():
+    a, b = _da(), _da()
+    freeze((a, [b]))
+    assert not a.values.flags.writeable and not b.values.flags.writeable

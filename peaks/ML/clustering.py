@@ -23,9 +23,10 @@ from sklearn.decomposition import PCA, IncrementalPCA
 
 from peaks.core.display.plotting import plot_grid
 from peaks.core.options import opts
-from peaks.core.utils.misc import analysis_warning, dequantify
+from peaks.core.utils.misc import analysis_warning, dequantify, read_only_result
 
 
+@read_only_result
 def ML_pre_proc(
     data, extract="dispersion", E=0, dE=0, k=0, dk=0, scale=False, norm=True
 ):
@@ -268,6 +269,7 @@ def perform_k_means(data, k=3, n_init=10, seed=None):
     return model, model.labels_
 
 
+@read_only_result
 def clusters_explore(
     data,
     cluster_range=None,
@@ -420,6 +422,7 @@ def clusters_explore(
     plt.show()
 
 
+@read_only_result
 def clusters(
     data,
     num_clusters=3,
@@ -554,6 +557,7 @@ def clusters(
     )
 
 
+@read_only_result
 def PCA_explore(
     data,
     PCs_range=None,

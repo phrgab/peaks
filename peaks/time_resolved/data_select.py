@@ -1,6 +1,8 @@
 import pint
 import pint_xarray
 
+from peaks.core.utils.misc import read_only_result
+
 ureg = pint_xarray.unit_registry
 
 
@@ -14,6 +16,7 @@ def _ensure_units(da, t, unit=None):
     return t
 
 
+@read_only_result
 def mean(da):
     """Calculate the mean of the data over the time dimension."""
     mean = da.mean("t", keep_attrs=True)
@@ -22,6 +25,7 @@ def mean(da):
     )
 
 
+@read_only_result
 def static(da, t_static=None):
     """Calculate the static spectrum from a time-resolved experiment.
     Assumes that all data points recorded for a time < t_static are equilibrium.
@@ -46,6 +50,7 @@ def static(da, t_static=None):
     )
 
 
+@read_only_result
 def diff(da, t_select=None, t_static=None):
     """Calculate the difference spectrum of the data at some time point or time window and the static data.
 
