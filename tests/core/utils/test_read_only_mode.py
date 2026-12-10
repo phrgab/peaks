@@ -160,3 +160,10 @@ def test_containers_of_results_are_read_only():
     a, b = _da(), _da()
     freeze((a, [b]))
     assert not a.values.flags.writeable and not b.values.flags.writeable
+
+
+def test_assign_methods_freeze_both_sides(strict):
+    da = pks.load(SAVED).copy()  # the user's own, writable copy
+    corrected = da.metadata.assign_EF_correction(16.8)
+    _raises(lambda: corrected.__itruediv__(2))
+    _raises(lambda: da.__itruediv__(2))  # would also change ``corrected``
