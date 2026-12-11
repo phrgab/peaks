@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - `peaks.core.fileIO.helper_functions` (`make_hv_scan`), which could no longer be imported; use `merge_data` on a DataTree of the dispersions instead ([PR#107](https://github.com/phrgab/peaks/pull/107))
+- `peaks.core.process.angles` (the `.norm_angles` accessor), which could no longer be imported and was not registered; normal emission is set with the `.metadata` methods, and `k_convert` takes its angles from the loader ([PR#107](https://github.com/phrgab/peaks/pull/107))
 
 ## [0.6.0] - 2026-11-18
 
