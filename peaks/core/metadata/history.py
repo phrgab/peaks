@@ -39,11 +39,18 @@ class AnalysisHistoryRecordCollection(BaseModel):
         self.records.append(record)
 
 
+def _caller_name(depth):
+    """The name of the function ``depth`` frames up from the caller, or ``""`` if there is none."""
+    try:
+        return sys._getframe(depth).f_code.co_name
+    except ValueError:  # no calling frame
+        return ""
+
+
 def _update_hist(data, record_text, fn_name=None, update_in_place=True):
     """Updates the analysis history metadata of the supplied DataArray. Can be used as a standalone function
-    or via the :class:`xarray.DataArray` accessors `.history.add()` to update the history of the passed
-    :class:`xarray.DataArray` in place or `history.assign()` to return a copy of the :class:`xarray.DataArray` with
-    the updated history.
+    or via the :class:`xarray.DataArray` accessor `history.assign()`, which returns a copy of the
+    :class:`xarray.DataArray` with the updated history.
 
     Parameters
     ----------
@@ -77,14 +84,9 @@ def _update_hist(data, record_text, fn_name=None, update_in_place=True):
         # Load some data
         disp = pks.load('disp.ibw')
 
-        # Update the analysis history metadata of the dispersion, modifiying the existing array in place
-        disp.history.add('From inspection, seems the counts are a factor of 2 too high', update_in_place=True)
-        # Display the current history metadata, which should now include the new record
-        disp.history()
-
-        disp = disp/2
-        # Update the analysis history metadata of the dispersion
-        disp2 = disp.history.add('Dispersion data divided by 2')
+        disp = disp / 2
+        # Return a copy of the dispersion with a new record in its analysis history
+        disp2 = disp.history.assign('Dispersion data divided by 2')
 
         # The history metadata of the original dispersion should not have been modified
         disp.history()
@@ -186,8 +188,8 @@ class History:
     -------
     __call__(return_history=False)
         Displays (and optionally returns) the history metadata of the :class:`xarray.DataArray`.
-    add(record_text, fn_name=None)
-        Updates the analysis history metadata of the :class:`xarray.DataArray`.
+    assign(record_text, fn_name=None)
+        Returns a copy of the :class:`xarray.DataArray` with a record added to its analysis history.
     """
 
     def __init__(self, xarray_obj):
@@ -239,22 +241,24 @@ class History:
         pprint(record)
 
     def add(self, record_text, fn_name=None):
-        """Update the analysis history metadata of the :class:`xarray.DataArray` in place.
+        """Add a record to the analysis history of the :class:`xarray.DataArray` in place.
 
-        See Also
-        --------
-        _update_hist : The underlying function that updates the history metadata of the DataArray. This is called
-        with `update_in_place=True` to update the history metadata in place.
-
-        assign : Alternative method to update the history metadata in a copy of the DataArray.
+        .. note::
+            Changes the data in place. To keep the original, or in marimo (which
+            does not track changes made in place), use :meth:`assign` instead.
         """
-        # If not provided, try to automatically parse the function name of the caller
-        if fn_name is None:
-            try:
-                fn_name = sys._getframe(1).f_code.co_name
-            except ValueError:  # no calling frame
-                fn_name = ""
-        return _update_hist(self._obj, record_text, fn_name, True)
+        return self._add(
+            record_text, fn_name if fn_name is not None else _caller_name(2)
+        )
+
+    def _add(self, record_text, fn_name=None):
+        """Add a record to the analysis history in place (internal; see :meth:`assign`)."""
+        return _update_hist(
+            self._obj,
+            record_text,
+            fn_name if fn_name is not None else _caller_name(2),
+            True,
+        )
 
     def assign(self, record_text, fn_name=None):
         """Assign a new history item to a copy of self.
@@ -264,17 +268,15 @@ class History:
         _update_hist : The underlying function that updates the history metadata of the DataArray. This is called
         with `update_in_place=False` to return a copy of the DataArray with the updated history metadata.
 
-        add : Alternative method to update the history metadata in place.
         """
-        # If not provided, try to automatically parse the function name of the caller
-        if fn_name is None:
-            try:
-                fn_name = sys._getframe(1).f_code.co_name
-            except ValueError:  # no calling frame
-                fn_name = ""
         from peaks.core.utils.misc import in_peaks_tool, read_only_mode, shared_copy
 
-        new = _update_hist(self._obj, record_text, fn_name, False)
+        new = _update_hist(
+            self._obj,
+            record_text,
+            fn_name if fn_name is not None else _caller_name(2),
+            False,
+        )
         # Strict read-only mode: the copy shares the data, so neither side may change it. Inside a tool
         # the data are the tool's own new result, which the outermost call makes read-only.
         return shared_copy(new) if read_only_mode() and not in_peaks_tool() else new
@@ -342,5 +344,3 @@ class History:
         """
         with open(fname, "w") as f:
             f.write(self.json())
-
-    add.__doc__ = _update_hist.__doc__

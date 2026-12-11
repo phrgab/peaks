@@ -114,7 +114,11 @@ fixable = ["I"]
 convention = "numpy"
 
 [tool.pytest]
-filterwarnings = ["ignore::pint.UnitStrippedWarning"]
+filterwarnings = [
+    "ignore::pint.UnitStrippedWarning",
+    # deprecated in-place API (dt.add, add_scan_group): peaks and the tests must not use it outside pytest.warns
+    "error:.*changes the data in place:FutureWarning",
+]
 markers = [
     "browser: drives inline viewers in JupyterLab and marimo with Chromium (opt-in: pytest -m browser)",
 ]

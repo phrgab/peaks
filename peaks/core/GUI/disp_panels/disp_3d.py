@@ -887,13 +887,13 @@ class _Disp3D(QtWidgets.QMainWindow):
         try:
             qt_runtime.copy_text(
                 self,
-                f".metadata.set_normal_emission({norm_values_to_return})",
+                f".metadata.assign_normal_emission({norm_values_to_return})",
                 "Normal emission copied to clipboard",
             )
         except Exception as e:
             print(
                 f"Could not access the system clipboard: {e}. "
-                f"Copy the following manually:\n.metadata.set_normal_emission({norm_values_to_return})"
+                f"Copy the following manually:\n.metadata.assign_normal_emission({norm_values_to_return})"
             )
 
     # ##############################

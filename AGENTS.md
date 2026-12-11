@@ -32,8 +32,13 @@ taking the xarray object as their first argument, also exposed as accessor metho
 particular, which does not track mutation) rely on this. Return a new object; where only
 attrs change, `da.copy(deep=False)` shares the data and gives a new attrs dict. Use the
 copy-returning forms (`da.history.assign(...)`, `assign_*` metadata methods) in new code.
-The in-place forms (`set_*`, `history.add`, `MetadataItem.set`, `dt.add`) are kept for
-users but will be deprecated; do not add new in-place API.
+The in-place forms (`set_*`, metadata assignment, `history.add`, `tr.set_t0*`) stay for
+users who want them; tutorials and docs use the copy-returning forms. `dt.add` and
+`add_scan_group` are deprecated: they call `warn_in_place` (`peaks/core/utils/misc.py`),
+which issues a `FutureWarning` naming the replacement, and the test suite turns that
+warning into an error. Inside peaks use the private forms (`history._add`,
+`metadata._set_*`, `MetadataItem._set` / `._update`, `datatree_utils._add`). Do not add new
+in-place API.
 
 **Read-only results.** Decorate every public tool with `@read_only_result`
 (`peaks/core/utils/misc.py`) as its outermost decorator: in strict mode

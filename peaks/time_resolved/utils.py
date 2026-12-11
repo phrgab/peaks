@@ -69,13 +69,13 @@ def _set_t0(da, t0, delay_line_no_trips=2, assign=True):
         )
         new_da.t.attrs["units"] = delay_time.data.units
         # Update the metadata
-        new_da.metadata.pump.set("t0_position", t0_new_position, add_history=False)
-        new_da.history.add(hist_str)
+        new_da.metadata.pump._set("t0_position", t0_new_position, add_history=False)
+        new_da.history._add(hist_str)
         return shared_copy(new_da)  # assign_coords shares the data
 
     # Update the metadata in place
-    da.metadata.pump.set("t0_position", t0_new_position, add_history=False)
-    da.history.add(hist_str)
+    da.metadata.pump._set("t0_position", t0_new_position, add_history=False)
+    da.history._add(hist_str)
     # Update the time axis
     da["t"] = delay_time.data.magnitude
     da.t.attrs["units"] = delay_time.data.units
@@ -84,7 +84,11 @@ def _set_t0(da, t0, delay_line_no_trips=2, assign=True):
 
 @read_only_result
 def set_t0(da, t0, delay_line_roundtrips=2):
-    """Set a new t0 for a time-resolved data set.
+    """Set a new t0 for a time-resolved data set, in place.
+
+    .. note::
+        Changes the data in place. To keep the original, or in marimo (which
+        does not track changes made in place), use :func:`assign_t0` instead.
 
     Parameters
     ----------
@@ -109,7 +113,12 @@ def set_t0(da, t0, delay_line_roundtrips=2):
 
 @read_only_result
 def set_t0_like(da, da_ref):
-    """Set t0 of a time-resolved data set to match another data set. Assumes the default delay line round trips of 2.
+    """Set t0 of a time-resolved data set to match another data set, in place. Assumes the default delay line round
+    trips of 2.
+
+    .. note::
+        Changes the data in place. To keep the original, or in marimo (which
+        does not track changes made in place), use :func:`assign_t0_like` instead.
 
     Parameters
     ----------
@@ -120,8 +129,7 @@ def set_t0_like(da, da_ref):
     da_ref : xarray.DataArray
         Reference time-resolved data set, with the t0 already calibtrated
     """
-    t0 = da_ref.metadata.pump.t0_position
-    set_t0(da, t0)
+    _set_t0(da, da_ref.metadata.pump.t0_position, assign=False)
 
 
 @read_only_result

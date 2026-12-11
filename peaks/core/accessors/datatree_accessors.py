@@ -14,6 +14,7 @@ functions_to_register_for_direct_accessor = {
     "utils.datatree_utils": [
         "view",
         "add_scan_group",
+        "assign_scan_group",
         "add",
         "assign_data",
         "get_DataArray",

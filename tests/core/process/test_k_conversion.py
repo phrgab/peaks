@@ -232,7 +232,7 @@ def test_k_convert_without_a_fermi_edge_asks_for_EF():
     with pytest.raises(ValueError, match="could not be estimated"):
         deep.k_convert(quiet=True)
     # With EF set from the full data, the same crop converts
-    deep.metadata.set_EF_correction(disp.estimate_EF())
+    deep = deep.metadata.assign_EF_correction(disp.estimate_EF())
     assert "kx" in deep.k_convert(quiet=True).dims
 
 

@@ -5,6 +5,7 @@ import contextvars
 import functools
 import html
 import itertools
+import os
 import re
 import sys
 import time
@@ -134,6 +135,32 @@ def freeze(obj, in_place=False):
 def in_peaks_tool():
     """Return True when called from inside a peaks tool called as an accessor method (or load)."""
     return _PEAKS_CALL_DEPTH.get() > 0
+
+
+_PEAKS_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def warn_in_place(old, new):
+    """Issue a :class:`FutureWarning` for in-place API, naming its copy-returning replacement.
+
+    The warning is attributed to the first caller outside peaks, so it points at the user's own line.
+
+    Parameters
+    ----------
+    old : str
+        The deprecated call, e.g. ``"dt.add(...)"``.
+    new : str
+        The replacement, e.g. ``"dt = dt.assign_data(...)"``.
+    """
+    frame, level = sys._getframe(1), 2
+    while frame is not None and frame.f_code.co_filename.startswith(_PEAKS_DIR + os.sep):
+        frame, level = frame.f_back, level + 1
+    warnings.warn(
+        f"`{old}` changes the data in place and will be removed in a future release. "
+        f"Use `{new}`, which returns a new object instead.",
+        FutureWarning,
+        stacklevel=level,
+    )
 
 
 def call_with_read_only_result(func, *args, **kwargs):

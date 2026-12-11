@@ -1288,7 +1288,7 @@ def k_convert(
         interpolated_data = _convert_to_kz(interpolated_data, kz, wf, Ek_new_range)
 
     # Update the energy type in data attributes
-    interpolated_data.metadata.analyser.scan.eV_type = "Binding Energy"
+    interpolated_data.metadata.analyser.scan._set("eV_type", "Binding Energy")
 
     # Update the history
     hist_str = "Converted to k-space using the following parameters: "
@@ -1297,13 +1297,13 @@ def k_convert(
     if "hv" in da.dims:
         hist_str += f"Inner potential: {da.metadata.calibration.V0 or 12 * ureg('eV')}, "
     hist_str += f"Time taken: {pbar.format_dict['elapsed']:.2f}s."
-    interpolated_data.history.add(hist_str)
+    interpolated_data.history._add(hist_str)
 
     if eV_slice is not None:
         # Fermi maps are already averaged, slab by slab
         if "eV" in interpolated_data.dims:
             interpolated_data = interpolated_data.mean("eV")
-        interpolated_data.history.add(
+        interpolated_data.history._add(
             f"Data integrated in energy about {eV_slice[0]} eV +/- {eV_slice[1] / 2} eV."
         )
 

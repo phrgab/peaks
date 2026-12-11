@@ -141,7 +141,7 @@ def _build_page() -> str:
 
         ## Time-resolved accessors (`.tr` namespace)
 
-        Accessed via the `.tr` namespace, e.g. `da.tr.set_t0(...)`. These work directly on {py:class}`xarray.DataArray`s and
+        Accessed via the `.tr` namespace, e.g. `da.tr.assign_t0(...)`. These work directly on {py:class}`xarray.DataArray`s and
         iteratively on {py:class}`xarray.DataTree`s.
 
         """

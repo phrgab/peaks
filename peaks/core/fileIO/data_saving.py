@@ -118,7 +118,7 @@ def _save_dt(data, fpath):
     fpath = _enforce_extension(fpath, ".zarr")
 
     def _add_history_entry(da):
-        da.history.add(f"Data saved as part of a DataTree Zarr file to {fpath}.")
+        da.history._add(f"Data saved as part of a DataTree Zarr file to {fpath}.")
         return da
 
     def _serialise_da_in_dt(data):

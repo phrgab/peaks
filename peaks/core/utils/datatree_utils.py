@@ -4,7 +4,12 @@ import re
 import xarray as xr
 from termcolor import colored
 
-from peaks.core.utils.misc import analysis_warning, read_only_result, shared_copy
+from peaks.core.utils.misc import (
+    analysis_warning,
+    read_only_result,
+    shared_copy,
+    warn_in_place,
+)
 
 
 # Helper functions
@@ -16,7 +21,7 @@ def _ensure_empty_node(func):
         if not dt.is_empty:
             raise ValueError(
                 f"DataTree node already appears to contain data. "
-                f"`.{func.__name__}` should only be called on an empty node of the DataTree"
+                f"`.{func.__name__.lstrip('_')}` should only be called on an empty node of the DataTree"
             )
         return func(dt, *args, **kwargs)
 
@@ -148,10 +153,19 @@ def view(dt):
 
 
 @read_only_result
-@_ensure_empty_node
-@_ensure_name_does_not_exist
 def add_scan_group(dt, name=None):
-    """Add a new group (branch) to the DataTree.
+    """Add a new group (branch) to the DataTree, in place.
+
+    .. deprecated:: 0.7
+        Changes the DataTree in place; use :func:`assign_scan_group`, which returns a new DataTree.
+    """
+    warn_in_place("dt.add_scan_group(...)", "dt = dt.assign_scan_group(...)")
+    _add_scan_group(dt, name=name)
+
+
+@read_only_result
+def assign_scan_group(dt, name=None):
+    """Return a new DataTree with an empty group (branch) added, leaving the original unchanged.
 
     Parameters
     ----------
@@ -172,8 +186,17 @@ def add_scan_group(dt, name=None):
         dt = xr.DataTree()
 
         # Add a new group to the DataTree
-        dt.add_scan_group()
+        dt = dt.assign_scan_group("FS")
     """
+    new_dt = dt.copy(deep=False)
+    _add_scan_group(new_dt, name=name)
+    return shared_copy(new_dt)
+
+
+@_ensure_empty_node
+@_ensure_name_does_not_exist
+def _add_scan_group(dt, name=None):
+    """Add a new group to the DataTree in place (internal; see :func:`assign_scan_group`)."""
     if not name:
         name = _make_name_unique("scan_group", dt)
     new_name = _make_name_callable(name)
@@ -182,49 +205,21 @@ def add_scan_group(dt, name=None):
 
 
 @read_only_result
+def add(dt, data_source, name=None, add_at_root=False, **kwargs):
+    """Add data into an existing DataTree, in place.
+
+    .. deprecated:: 0.7
+        Changes the DataTree in place; use :func:`assign_data`, which returns a new DataTree and takes the same
+        arguments.
+    """
+    warn_in_place("dt.add(...)", "dt = dt.assign_data(...)")
+    _add(dt, data_source, name=name, add_at_root=add_at_root, **kwargs)
+
+
 @_ensure_empty_node
 @_ensure_name_does_not_exist
-def add(dt, data_source, name=None, add_at_root=False, **kwargs):
-    """Add data into an existing DataTree. Can be either loaded data, or arguments to pass to the main `peaks.load`
-    function.
-
-    Parameters
-    ----------
-    dt : DataTree
-        The DataTree to add data into.
-
-    data_source : str or int or xarray.DataArray or xarray.Dataset or xarray.DataTree
-        File path identifier to load data from, or data to add to the DataTree.
-
-    name : str, optional
-        Name of the branch to be added to the :class:`xarray.DataTree`. Defaults to `scan_group_#` if a group of scans
-        are added, or the name of the file if a single scan is added. Note, if loading multuple scans, the `names`
-        argument can also be provided to specify the names of each scan within the added scan group.
-
-    add_at_root : bool, optional
-        If `True`, and if a :class:`xarray.DataTree` is passed, the children of the added :class:`xarray.DataTree`
-         will all be be added at the root level of the original :class:`xarray.DataTree`. Defaults to `False`, in which
-         case the new :class:`xarray.DataTree` is added as a new branch of the tree, with the passed name or an
-         automatically generated name. If set `True`, the `name` argument is ignored.
-
-    **kwargs : other keyword arguments to pass to `peaks.core.fileIO.data_loading.load`
-
-    See Also
-    --------
-    peaks.core.fileIO.data_loading.load : The function that is called to load the data.
-
-    Examples
-    --------
-    Example usage is as follows::
-
-        import peaks as pks
-
-        # Create a new DataTree by loading a set of data
-        disps = pks.load(['disp1.ibw','disp2.ibw'])
-
-        # Add a new dispersion into the DataTree
-        disps.add('disp3.ibw')
-    """
+def _add(dt, data_source, name=None, add_at_root=False, **kwargs):
+    """Add data into an existing DataTree, in place (internal; see :func:`assign_data`)."""
     if isinstance(data_source, xr.DataTree):
         # Group of scans passed.
         if add_at_root:
@@ -261,14 +256,45 @@ def add(dt, data_source, name=None, add_at_root=False, **kwargs):
         # This should be a file path or a file identifier - load the data
         loaded_data = pks_load(data_source, **kwargs)
         # Add loaded data to the DataTree
-        add(dt=dt, data_source=loaded_data, name=name, add_at_root=add_at_root)
+        _add(dt=dt, data_source=loaded_data, name=name, add_at_root=add_at_root)
 
 
 @read_only_result
 def assign_data(dt, data_source, name=None, add_at_root=False, **kwargs):
-    """Return a new DataTree with data added, leaving the original unchanged.
+    """Return a new DataTree with data added, leaving the original unchanged. The data are shared, not copied.
 
-    Non-mutating version of :func:`add`, taking the same arguments. The data are shared, not copied.
+    Data can be loaded data, or arguments to pass to :func:`peaks.core.fileIO.data_loading.load`.
+
+    Parameters
+    ----------
+    dt : DataTree
+        The DataTree to add data into.
+
+    data_source : str or int or xarray.DataArray or xarray.Dataset or xarray.DataTree
+        File path identifier to load data from, or data to add to the DataTree.
+
+    name : str, optional
+        Name of the branch to be added to the :class:`xarray.DataTree`. Defaults to `scan_group_#` if a group of scans
+        are added, or the name of the file if a single scan is added. Note, if loading multuple scans, the `names`
+        argument can also be provided to specify the names of each scan within the added scan group.
+
+    add_at_root : bool, optional
+        If `True`, and if a :class:`xarray.DataTree` is passed, the children of the added :class:`xarray.DataTree`
+         will all be be added at the root level of the original :class:`xarray.DataTree`. Defaults to `False`, in which
+         case the new :class:`xarray.DataTree` is added as a new branch of the tree, with the passed name or an
+         automatically generated name. If set `True`, the `name` argument is ignored.
+
+    **kwargs : other keyword arguments to pass to `peaks.core.fileIO.data_loading.load`
+
+    See Also
+    --------
+    peaks.core.fileIO.data_loading.load : The function that is called to load the data.
+    assign_scan_group : Add an empty group.
+
+    Returns
+    -------
+    xarray.DataTree
+        The new DataTree.
 
     Examples
     --------
@@ -282,7 +308,7 @@ def assign_data(dt, data_source, name=None, add_at_root=False, **kwargs):
     new_dt = dt.copy(deep=False)
     if isinstance(data_source, xr.DataTree):
         data_source = data_source.copy(deep=False)  # `add` renames the tree it is given
-    add(new_dt, data_source, name=name, add_at_root=add_at_root, **kwargs)
+    _add(new_dt, data_source, name=name, add_at_root=add_at_root, **kwargs)
     return shared_copy(new_dt)
 
 

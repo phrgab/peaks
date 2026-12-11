@@ -96,7 +96,7 @@ def norm(data, dim=None, **kwargs):
             norm_data = norm_data / norm_mean
 
             # Update analysis history
-            norm_data.history.add(f"Data normalised by its mean value of {norm_mean}")
+            norm_data.history._add(f"Data normalised by its mean value of {norm_mean}")
 
         # If not, normalise data by integrated DC along specified dim
         else:
@@ -113,7 +113,7 @@ def norm(data, dim=None, **kwargs):
             norm_data = norm_data / int_data
 
             # Update analysis history
-            norm_data.history.add(
+            norm_data.history._add(
                 "Data normalised an integrated DC along {dim}".format(dim=dim)
             )
 
@@ -123,7 +123,7 @@ def norm(data, dim=None, **kwargs):
         norm_data = norm_data / norm_data.max()
 
         # Update analysis history
-        norm_data.history.add("Data normalised to unity")
+        norm_data.history._add("Data normalised to unity")
 
     # If kwargs have been provided, normalise by the slice defined in kwargs
     else:
@@ -131,7 +131,7 @@ def norm(data, dim=None, **kwargs):
         norm_data = norm_data / norm_slice
 
         # Update analysis history
-        norm_data.history.add(
+        norm_data.history._add(
             f"Data normalised by an integrated DC defined by the slice {slice}"
         )
 
@@ -250,7 +250,7 @@ def bgs(
         bgs_data = bgs_data - subtraction
 
         # Update analysis history
-        bgs_data.history.add(
+        bgs_data.history._add(
             "A constant background of {val} has been subtracted from the data".format(
                 val=str(subtraction)
             )
@@ -285,7 +285,7 @@ def bgs(
             bgs_data = bgs_data - Shirley_bkg
 
             # Update analysis history
-            bgs_data.history.add(
+            bgs_data.history._add(
                 "A Shirley background has been subtracted from the data"
             )
 
@@ -295,7 +295,7 @@ def bgs(
             bgs_data = bgs_data - bgs_data.data.mean()
 
             # Update analysis history
-            bgs_data.history.add(
+            bgs_data.history._add(
                 "A constant background equal to the mean value of the data has been subtracted from the data"
             )
 
@@ -308,7 +308,7 @@ def bgs(
             bgs_data = bgs_data - int_data
 
             # Update analysis history
-            bgs_data.history.add(
+            bgs_data.history._add(
                 "A background equal to an integrated DC along {subtraction} has been subtracted from the data".format(
                     subtraction=subtraction
                 )
@@ -327,7 +327,7 @@ def bgs(
         bgs_data = bgs_data - bg_slice
 
         # Update analysis history
-        bgs_data.history.add(
+        bgs_data.history._add(
             f"Data subtracted by an integrated DC defined by the slice {slice}"
         )
     # Invalid data type for subtraction. Raise an error
@@ -599,7 +599,7 @@ def smooth(data, **smoothing_kwargs):
         )
 
     # Update the analysis history
-    smoothed_data.history.add(hist[:-2])
+    smoothed_data.history._add(hist[:-2])
 
     return smoothed_data
 
@@ -781,7 +781,7 @@ def rotate(data, rotation, **centre_kwargs):
             ]
 
     # Update analysis history
-    interpolated_data.history.add(f"Rotated data by {rotation} degrees")
+    interpolated_data.history._add(f"Rotated data by {rotation} degrees")
 
     return interpolated_data
 
@@ -887,7 +887,7 @@ the coordinate range of the inputted DataArray"
         # Assign sym_data to just the flipped data
         sym_data = flipped_data
         # Update the analysis history
-        sym_data.history.add(f"Flipped data about {sym_kwarg}")
+        sym_data.history._add(f"Flipped data about {sym_kwarg}")
 
     # If the full symmetrisation is requested
     else:
@@ -895,7 +895,7 @@ the coordinate range of the inputted DataArray"
         sym_data = sym_data.copy(deep=True)
         sym_data += flipped_data
         # Update the analysis history
-        sym_data.history.add(f"Symmetrised data about {sym_kwarg}")
+        sym_data.history._add(f"Symmetrised data about {sym_kwarg}")
 
     return sym_data
 
@@ -1124,7 +1124,7 @@ def sym_nfold(data, nfold, expand=True, fillna=True, feather=0.1, **centre_kwarg
         sym_data.data = (sym_data / (nfold - NaN_counter).data).data
 
     # Update analysis history
-    sym_data.history.add(
+    sym_data.history._add(
         f"Symmetrised data using a {nfold}-fold rotation about centre \
 {dim0}={centre_kwargs.get(dim0, 0)}, {dim1}={centre_kwargs.get(dim1, 0)}"
     )
@@ -1390,7 +1390,7 @@ def degrid(data, width=0.1, height=0.1, cutoff=4, reference=None):
     )
 
     # Update the analysis history
-    degrid_data.history.add(
+    degrid_data.history._add(
         "Data has been degridded by removing intense high frequency Fourier components "
         "of the log of the data"
     )
@@ -1638,7 +1638,7 @@ def _sum_or_subtract_data(data, _sum=True, quiet=False):
             summed_name += " - {current_name}".format(current_name=current_name)
 
     # Update summed data scan name
-    summed_data.metadata.scan.set("name", summed_name, add_history=False)
+    summed_data.metadata.scan._set("name", summed_name, add_history=False)
     summed_data.name = summed_name
 
     # Update the analysis history
@@ -2576,7 +2576,7 @@ def correct_isolated_bad_pixels(data, bad_pixels):
         if values:
             corrected[{y_dim: i, x_dim: j}] = sum(values) / len(values)
 
-    corrected.history.add(
+    corrected.history._add(
         "Isolated bad pixels corrected from "
         f"{_describe_bad_pixel_definition(bad_pixels=bad_pixels)}"
     )
@@ -2672,7 +2672,7 @@ def correct_swept_scan_bad_pixels(data, bad_pixels=None, **kwargs):
         corrected.data[i, row_bad] = interpolated_values
 
     corrected = corrected.transpose(*data.dims)
-    corrected.history.add(
+    corrected.history._add(
         f"Swept bad pixels corrected by interpolation along {sweep_dim}, defined from "
         f"{_describe_bad_pixel_definition(bad_pixels=bad_pixels, **kwargs)}"
     )

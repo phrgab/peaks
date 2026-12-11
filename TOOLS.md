@@ -1079,13 +1079,13 @@ Functions in `peaks.time_resolved` for pump-probe / TR-ARPES data. All tools are
 
 ### tr.set_t0
 
-- description: Recalibrate the time axis by setting a new time zero in-place. Updates the `t` coordinate and the `pump.t0_position` metadata attribute. Use `tr.assign_t0` for a non-mutating version.
+- description: Changes the data in place; `tr.assign_t0` returns a new object instead. Recalibrate the time axis by setting a new time zero in-place. Updates the `t` coordinate and the `pump.t0_position` metadata attribute. Use `tr.assign_t0` for a non-mutating version.
 - function: xr.DataArray accessor .tr.set_t0()
 - parameters:
   - t0: pint.Quantity or float (required) — new time zero expressed in the current time axis units
   - delay_line_roundtrips: int (optional, default=2) — number of round trips in the delay line (used to convert time to stage position)
 - returns: None (modifies DataArray in place)
-- when_to_use: After identifying t0 from a cross-correlation or other measurement
+- when_to_use: Only to read older notebooks; new code uses `tr.assign_t0`
 - family: time_resolved
 - strategy: t0_calibration
 - cost: low
@@ -1105,12 +1105,12 @@ Functions in `peaks.time_resolved` for pump-probe / TR-ARPES data. All tools are
 
 ### tr.set_t0_like
 
-- description: Set the time zero of the current dataset to match the calibrated t0 from a reference dataset. Reads `pump.t0_position` metadata from the reference and applies it in-place.
+- description: Changes the data in place; `tr.assign_t0_like` returns a new object instead. Set the time zero of the current dataset to match the calibrated t0 from a reference dataset. Reads `pump.t0_position` metadata from the reference and applies it in-place.
 - function: xr.DataArray accessor .tr.set_t0_like()
 - parameters:
   - da_ref: xr.DataArray (required) — reference dataset with a calibrated t0
 - returns: None (modifies DataArray in place)
-- when_to_use: When multiple scans share the same t0 reference; propagating a calibration from one scan to others
+- when_to_use: Only to read older notebooks; new code uses `tr.assign_t0_like`
 - family: time_resolved
 - strategy: t0_calibration
 - cost: low
@@ -1227,12 +1227,12 @@ The `.metadata` accessor is available on `xr.DataArray`, `xr.Dataset`, and `xr.D
 
 ### metadata.set_normal_emission
 
-- description: Set the normal-emission reference angles for the current scan from keyword arguments matching the manipulator axes (e.g. `theta_par`, `polar`). Modifies the `manipulator` metadata section in-place. Required before k-conversion if the sample is not already at normal emission.
+- description: Changes the data in place; `metadata.assign_normal_emission` returns a new object instead. Set the normal-emission reference angles for the current scan from keyword arguments matching the manipulator axes (e.g. `theta_par`, `polar`). Modifies the `manipulator` metadata section in-place. Required before k-conversion if the sample is not already at normal emission.
 - function: xr.DataArray accessor .metadata.set_normal_emission()
 - parameters:
   - \*\*kwargs — axis names and their normal-emission values (e.g. `theta_par=12.0, polar=5.0`) or a `norm_values` dict
 - returns: None (modifies metadata in place)
-- when_to_use: Before `k_convert` when the sample was tilted during the scan; correcting for sample misalignment
+- when_to_use: Only to read older notebooks; new code uses `metadata.assign_normal_emission`
 - family: calibration
 - strategy: normal_emission
 
@@ -1249,12 +1249,12 @@ The `.metadata` accessor is available on `xr.DataArray`, `xr.Dataset`, and `xr.D
 
 ### metadata.set_normal_emission_like
 
-- description: Copy the normal-emission reference angles from another DataArray and apply them to the current scan.
+- description: Changes the data in place; `metadata.assign_normal_emission_like` returns a new object instead. Copy the normal-emission reference angles from another DataArray and apply them to the current scan.
 - function: xr.DataArray accessor .metadata.set_normal_emission_like()
 - parameters:
   - da: xr.DataArray (required) — source DataArray whose normal emission angles to copy
 - returns: None (modifies metadata in place)
-- when_to_use: When multiple scans share the same sample orientation and one has already been calibrated
+- when_to_use: Only to read older notebooks; new code uses `metadata.assign_normal_emission_like`
 - family: calibration
 - strategy: normal_emission
 
@@ -1271,12 +1271,12 @@ The `.metadata` accessor is available on `xr.DataArray`, `xr.Dataset`, and `xr.D
 
 ### metadata.set_EF_correction
 
-- description: Store a Fermi level correction in the DataArray's calibration metadata. Accepts a constant shift (float/int), a polynomial coefficient dictionary `{'c0': ..., 'c1': ...}` as returned by `fit_gold`, or the `xr.Dataset` output of `fit_gold` directly.
+- description: Changes the data in place; `metadata.assign_EF_correction` returns a new object instead. Store a Fermi level correction in the DataArray's calibration metadata. Accepts a constant shift (float/int), a polynomial coefficient dictionary `{'c0': ..., 'c1': ...}` as returned by `fit_gold`, or the `xr.Dataset` output of `fit_gold` directly.
 - function: xr.DataArray accessor .metadata.set_EF_correction()
 - parameters:
   - EF_correction: float, int, dict, or xr.Dataset (required) — Fermi level correction to store
 - returns: None (modifies metadata in place)
-- when_to_use: After running `fit_gold`; storing the correction before applying it with `k_convert` or during energy axis calibration
+- when_to_use: Only to read older notebooks; new code uses `metadata.assign_EF_correction`
 
 ### metadata.assign_EF_correction
 
@@ -1289,12 +1289,12 @@ The `.metadata` accessor is available on `xr.DataArray`, `xr.Dataset`, and `xr.D
 
 ### metadata.set_EF_correction_like
 
-- description: Copy the Fermi level correction from another DataArray and store it in the current scan's calibration metadata.
+- description: Changes the data in place; `metadata.assign_EF_correction_like` returns a new object instead. Copy the Fermi level correction from another DataArray and store it in the current scan's calibration metadata.
 - function: xr.DataArray accessor .metadata.set_EF_correction_like()
 - parameters:
   - da_to_set_like: xr.DataArray (required) — source DataArray with an existing EF correction
 - returns: None (modifies metadata in place)
-- when_to_use: Propagating a gold fit to a series of sample scans recorded under the same conditions
+- when_to_use: Only to read older notebooks; new code uses `metadata.assign_EF_correction_like`
 
 ### metadata.assign_EF_correction_like
 
@@ -1328,7 +1328,7 @@ Tools for organising multiple ARPES scans in an `xr.DataTree` hierarchy. Accesse
 
 ### dt.add
 
-- description: Add data into an existing DataTree — either from a file path/identifier (same arguments as `peaks.load`) or from an existing DataArray, Dataset, or DataTree.
+- description: **Deprecated** (`FutureWarning`): changes the data in place; use `dt.assign_data`, which returns a new object. Add data into an existing DataTree — either from a file path/identifier (same arguments as `peaks.load`) or from an existing DataArray, Dataset, or DataTree.
 - function: xr.DataTree accessor .add()
 - parameters:
   - data_source: str, int, xr.DataArray, xr.Dataset, or xr.DataTree (required) — data to add; strings and ints are passed to `peaks.load`
@@ -1336,7 +1336,7 @@ Tools for organising multiple ARPES scans in an `xr.DataTree` hierarchy. Accesse
   - add_at_root: bool (optional, default=False) — add directly under the root node rather than creating a new branch
   - \*\*kwargs — additional keyword arguments forwarded to `peaks.load` when `data_source` is a file identifier
 - returns: xr.DataTree (modified in place, also returned)
-- when_to_use: Building up a multi-scan DataTree interactively; adding a new measurement to an existing collection
+- when_to_use: Only to read older notebooks; new code uses `dt.assign_data`
 - cost: low
 
 ### dt.assign_data
@@ -1350,12 +1350,22 @@ Tools for organising multiple ARPES scans in an `xr.DataTree` hierarchy. Accesse
 
 ### dt.add_scan_group
 
-- description: Add a new empty group (branch) node to the DataTree, useful for organising scans into labelled categories.
+- description: **Deprecated** (`FutureWarning`): changes the data in place; use `dt.assign_scan_group`, which returns a new object. Add a new empty group (branch) node to the DataTree, useful for organising scans into labelled categories.
 - function: xr.DataTree accessor .add_scan_group()
 - parameters:
   - name: str (optional) — name of the new group; defaults to `scan_group_N` where N makes the name unique
 - returns: xr.DataTree (modified in place, also returned)
-- when_to_use: Creating organisational structure before adding scans; grouping by sample, temperature, or photon energy
+- when_to_use: Only to read older notebooks; new code uses `dt.assign_scan_group`
+- cost: low
+
+### dt.assign_scan_group
+
+- description: Return a new DataTree with an empty group (branch) added, for organising scans into labelled categories; the original is unchanged.
+- function: xr.DataTree accessor .assign_scan_group()
+- parameters:
+  - name: str (optional) — name of the new group; defaults to `scan_group_N` where N makes the name unique
+- returns: xr.DataTree (new)
+- when_to_use: Creating organisational structure before adding scans with `dt.assign_data`; grouping by sample, temperature, or photon energy
 - cost: low
 
 ### dt.get_DataArray

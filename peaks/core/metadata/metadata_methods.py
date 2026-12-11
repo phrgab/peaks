@@ -249,42 +249,16 @@ class Metadata:
 
     # -------------- Special set methods --------------
     def set_normal_emission(self, norm_values=None, **kwargs):
-        """Set the normal emission angles for the scan from a dictionary of key: value pairs to specify
-        the requires angles. Like `get_normal_emission_for`, but sets the values rather than returning them.
+        """Set the normal emission angles of the scan in place.
 
-        Parameters
-        ----------
-        norm_values : dict, optional
-            A dictionary of the normal emission angles to set.
-
-        **kwargs :
-            Additional keyword arguments. Alternative way to pass the normal emission angles to set.
-            Takes precedence over values supplied in `norm_values`.
-
-        See Also
-        --------
-        get_normal_emission_for : Get the normal emission angles for the scan corresponding to a dictionary of
-        key: value pairs.
-        set_normal_emission_like : Set the normal emission angles for the scan to match another scan.
-        assign_normal_emission : Assign the normal emission angles to a copy of the data.
-
-
-        Examples
-        --------
-        Example usage is as follows::
-            import peaks as pks
-
-            # Load data
-            FS = pks.load("path/to/data")
-
-            # Set the normal emission angles in FS
-            FS.metadata.set_normal_emission(theta_par=12, polar=5)
-
-            # Alternatively, to return a copy of the data with the normal emission angles applied
-            FS_with_norm = FS.metadata.assign_normal_emission(theta_par=12, polar=5)
-
-
+        .. note::
+            Changes the data in place. To keep the original, or in marimo (which
+            does not track changes made in place), use :meth:`assign_normal_emission` instead.
         """
+        self._set_normal_emission(norm_values, **kwargs)
+
+    def _set_normal_emission(self, norm_values=None, **kwargs):
+        """Set the normal emission angles in place (internal; see :meth:`assign_normal_emission`)."""
         # Get loc and loader class
         loc = self._obj.metadata.scan.loc
         loader = BaseDataLoader.get_loader(loc)
@@ -300,7 +274,7 @@ class Metadata:
             k: {"reference_value": v} for k, v in normal_emission.items()
         }  # For passing to the metadata set methods
 
-        self._obj.metadata.manipulator(normal_emission_dict)
+        self._obj.metadata.manipulator._update(normal_emission_dict)
 
     def get_normal_emission_from_values(self, norm_values=None, **kwargs):
         """Get the normal emission angles for the scan corresponding to a dictionary of key: value pairs to
@@ -315,27 +289,14 @@ class Metadata:
             Additional keyword arguments. Alternative way to pass the normal emission angles to set.
             Takes precedence over values supplied in `norm_values`.
 
+        Returns
+        -------
+        dict
+            The manipulator reference values corresponding to the given normal emission angles.
+
         See Also
         --------
-        set_normal_emission_like : Set the normal emission angles for the scan to match another scan.
-        assign_normal_emission : Assign the normal emission angles to a copy of the data.
-
-
-        Examples
-        --------
-        Example usage is as follows::
-            import peaks as pks
-
-            # Load data
-            FS = pks.load("path/to/data")
-
-            # Set the normal emission angles in FS
-            FS.metadata.set_normal_emission(theta_par=12, polar=5)
-
-            # Alternatively, to return a copy of the data with the normal emission angles applied
-            FS_with_norm = FS.metadata.assign_normal_emission(theta_par=12, polar=5)
-
-
+        assign_normal_emission : Return a copy of the data with the normal emission angles applied.
         """
         # Update the normal emission angles with any additional kwargs
         norm_values = {**(norm_values or {}), **kwargs}
@@ -367,28 +328,47 @@ class Metadata:
     def assign_normal_emission(self, norm_values=None, **kwargs):
         """Return a copy of the data with the normal emission angles applied.
 
-        Non-mutating version of :meth:`set_normal_emission`, taking the same arguments. The returned
-        :class:`xarray.DataArray` shares the data with the original, which is left unchanged.
+        The returned :class:`xarray.DataArray` shares the data with the original, which is left unchanged.
+
+        Parameters
+        ----------
+        norm_values : dict, optional
+            A dictionary of the normal emission angles to set, e.g. ``{"theta_par": 12, "polar": 5}``.
+        **kwargs :
+            Alternative way to pass the normal emission angles. Takes precedence over values in `norm_values`.
 
         Returns
         -------
         xarray.DataArray
             The data with the updated normal emission angles.
-        """
-        return self._assign("set_normal_emission", norm_values, **kwargs)
-
-    def set_normal_emission_like(self, da):
-        """Set the normal emission angles for the scan to match another scan.
-
-        Parameters
-        ----------
-        da : xarray.DataArray
-            The data array to match the normal emission angles to.
 
         See Also
         --------
-        assign_normal_emission_like : Non-mutating version, returning a copy of the data.
+        get_normal_emission_from_values : The manipulator reference values for given normal emission angles.
+        assign_normal_emission_like : Set the normal emission to match another scan.
+
+        Examples
+        --------
+        Example usage is as follows::
+
+            import peaks as pks
+
+            FS = pks.load("path/to/data")
+            FS = FS.metadata.assign_normal_emission(theta_par=12, polar=5)
         """
+        return self._assign("_set_normal_emission", norm_values, **kwargs)
+
+    def set_normal_emission_like(self, da):
+        """Set the normal emission angles of the scan in place to match another scan.
+
+        .. note::
+            Changes the data in place. To keep the original, or in marimo (which
+            does not track changes made in place), use :meth:`assign_normal_emission_like` instead.
+        """
+        self._set_normal_emission_like(da)
+
+    def _set_normal_emission_like(self, da):
+        """Set the normal emission like another scan, in place (internal)."""
         # Get any set reference data in da
         current_reference_data = self._get_normal_emission_dict(da)
         # Apply the new reference data to the current dataarray
@@ -397,8 +377,7 @@ class Metadata:
     def assign_normal_emission_like(self, da):
         """Return a copy of the data with the normal emission angles set to match another scan.
 
-        Non-mutating version of :meth:`set_normal_emission_like`. The returned :class:`xarray.DataArray` shares
-        the data with the original, which is left unchanged.
+        The returned :class:`xarray.DataArray` shares the data with the original, which is left unchanged.
 
         Parameters
         ----------
@@ -410,11 +389,11 @@ class Metadata:
         xarray.DataArray
             The data with the updated normal emission angles.
         """
-        return self._assign("set_normal_emission_like", da)
+        return self._assign("_set_normal_emission_like", da)
 
     @staticmethod
     def _apply_normal_emission(da, normal_emission_dict):
-        """Apply the normal emission angles to the scan. Used as part of the `set_normal_emission_like` method.
+        """Apply the normal emission angles to the scan in place. Used by :meth:`assign_normal_emission_like`.
 
         Parameters
         ----------
@@ -430,7 +409,7 @@ class Metadata:
         }
         if normal_emission_dict:
             # Apply the new reference data to the current dataarray
-            da.metadata.manipulator(normal_emission_data)
+            da.metadata.manipulator._update(normal_emission_data)
             # Patch the analysis history
             new_history = da._analysis_history.records[-1].record.replace(
                 "were manually updated from a dictionary",
@@ -470,27 +449,16 @@ class Metadata:
         return current_reference_data
 
     def set_EF_correction(self, EF_correction):
-        """Sets the Fermi level correction for a :class:`xarray.DataArray`.
+        """Set the Fermi level correction in place.
 
-        Parameters
-        ----------
-        EF_correction : float, int, dict or xarray.Dataset
-            Fermi level correction to apply. This should be:
-
-            - a dictionary of the form {'c0': 16.82, 'c1': -0.001, ...} specifying the coefficients of a
-            polynomial fit to the Fermi edge.
-            - a float or int, this will be taken as a constant shift in energy.
-            - an xarray.Dataset containing the fit_result as returned by the `peaks` `.fit_gold` method
-
-        Returns
-        -------
-         None
-             Adds the Fermi level correction to the data attributes.
-
-        See Also
-        --------
-        assign_EF_correction : Non-mutating version, returning a copy of the data.
+        .. note::
+            Changes the data in place. To keep the original, or in marimo (which
+            does not track changes made in place), use :meth:`assign_EF_correction` instead.
         """
+        self._set_EF_correction(EF_correction)
+
+    def _set_EF_correction(self, EF_correction):
+        """Set the Fermi level correction in place (internal; see :meth:`assign_EF_correction`)."""
         # Do some checks on the EF_correction format
         if isinstance(EF_correction, xr.Dataset):
             EF_correction = copy.deepcopy(EF_correction.attrs.get("EF_correction"))
@@ -515,58 +483,68 @@ class Metadata:
                         "{'c0': 16.82, 'c1': -0.001, ...} specifying the coefficients of a polynomial fit to the Fermi edge."
                     )
 
-        self._obj.metadata.calibration.set(
+        self._obj.metadata.calibration._set(
             "EF_correction", copy.deepcopy(EF_correction), add_history=False
         )
-        self._obj.history.add(
+        self._obj.history._add(
             f"EF_correction set to {EF_correction} from a passed {correction_type}."
         )
 
     def set_EF_correction_like(self, da_to_set_like):
-        """Sets the Fermi level correction for a :class:`xarray.DataArray` to be the same as another DataArray.
+        """Set the Fermi level correction in place to match another DataArray.
 
-        Parameters
-        ----------
-        da_to_set_like : xarray.DataArray
-            DataArray to copy the Fermi level correction from.
-
-        Returns
-        -------
-        None
-            Adds the Fermi level correction to the data attributes.
-
-        See Also
-        --------
-        assign_EF_correction_like : Non-mutating version, returning a copy of the data.
+        .. note::
+            Changes the data in place. To keep the original, or in marimo (which
+            does not track changes made in place), use :meth:`assign_EF_correction_like` instead.
         """
+        self._set_EF_correction_like(da_to_set_like)
+
+    def _set_EF_correction_like(self, da_to_set_like):
+        """Set the Fermi level correction like another DataArray, in place (internal)."""
         EF_correction = copy.deepcopy(da_to_set_like.metadata.get_EF_correction())
-        self._obj.metadata.calibration.set(
+        self._obj.metadata.calibration._set(
             "EF_correction",
             EF_correction,
             add_history=False,
         )
-        self._obj.history.add(
+        self._obj.history._add(
             f"EF_correction set to {EF_correction} to match scan `{da_to_set_like.name}`."
         )
 
     def assign_EF_correction(self, EF_correction):
         """Return a copy of the data with the Fermi level correction set.
 
-        Non-mutating version of :meth:`set_EF_correction`, taking the same arguments. The returned
-        :class:`xarray.DataArray` shares the data with the original, which is left unchanged.
+        The returned :class:`xarray.DataArray` shares the data with the original, which is left unchanged.
+
+        Parameters
+        ----------
+        EF_correction : float, int, dict or xarray.Dataset
+            Fermi level correction to apply:
+
+            - a dictionary of the form ``{'c0': 16.82, 'c1': -0.001, ...}``, the coefficients of a polynomial fit
+              to the Fermi edge;
+            - a float or int, taken as a constant shift in energy;
+            - an :class:`xarray.Dataset` holding the fit result returned by
+              :func:`~peaks.core.fitting.fit.fit_gold`.
 
         Returns
         -------
         xarray.DataArray
             The data with the Fermi level correction set.
+
+        Examples
+        --------
+        Example usage is as follows::
+
+            gold_fit = gold.fit_gold()
+            disp = disp.metadata.assign_EF_correction(gold_fit)
         """
-        return self._assign("set_EF_correction", EF_correction)
+        return self._assign("_set_EF_correction", EF_correction)
 
     def assign_EF_correction_like(self, da_to_set_like):
         """Return a copy of the data with the Fermi level correction set to match another DataArray.
 
-        Non-mutating version of :meth:`set_EF_correction_like`. The returned :class:`xarray.DataArray` shares the
-        data with the original, which is left unchanged.
+        The returned :class:`xarray.DataArray` shares the data with the original, which is left unchanged.
 
         Parameters
         ----------
@@ -578,13 +556,14 @@ class Metadata:
         xarray.DataArray
             The data with the Fermi level correction set.
         """
-        return self._assign("set_EF_correction_like", da_to_set_like)
+        return self._assign("_set_EF_correction_like", da_to_set_like)
 
     def assign(self, metadata_dict=None, **groups):
         """Return a copy of the data with metadata in one or more groups updated.
 
-        Non-mutating counterpart of assigning metadata values in place (e.g. ``da.metadata.photon.hv = 21.2``).
-        The returned object shares the data with the original, which is left unchanged.
+        The copy-returning alternative to assigning metadata values (e.g. ``da.metadata.photon.hv = 21.2``),
+        which changes the data in place. The returned object shares the data with the original, which is left
+        unchanged.
 
         Parameters
         ----------
@@ -616,7 +595,7 @@ class Metadata:
                 raise TypeError(
                     f"The updates for metadata group '{group}' must be a dict, e.g. {group}={{...}}; got {type(updates).__name__}."
                 )
-            getattr(new.metadata, group)(updates)
+            getattr(new.metadata, group)._update(updates)
         return new
 
     def get_EF_correction(self):
@@ -641,7 +620,16 @@ class MetadataDT:
         self._obj = xarray_obj
 
     def __call__(self, metadata_dict=None, **kwargs):
-        """Apply metadata updates to all scans in the DataTree."""
+        """Apply metadata updates to all scans in the DataTree, in place.
+
+        .. note::
+            Changes the data in place. To keep the original, or in marimo (which
+            does not track changes made in place), use :meth:`assign` instead.
+        """
+        return self._update(metadata_dict, **kwargs)
+
+    def _update(self, metadata_dict=None, **kwargs):
+        """Apply metadata updates to all scans in the DataTree, in place (internal)."""
         if metadata_dict is None:
             metadata_dict = {}
         metadata_dict.update(kwargs)
@@ -650,13 +638,13 @@ class MetadataDT:
             # Apply the metadata to the dataset if it exists at dataset level
             if len(ds.metadata.keys()) > 0:
                 for key, value in metadata_dict.items():
-                    getattr(ds.metadata, key)(value)
+                    getattr(ds.metadata, key)._update(value)
             else:
                 # Otherwise map over all dataarrays in the dataset
                 for key, value in metadata_dict.items():
                     ds.map(
                         lambda da, key=key, value=value: (
-                            getattr(da.metadata, key)(value),
+                            getattr(da.metadata, key)._update(value),
                             da,
                         )[1],
                         keep_attrs=False,
@@ -677,7 +665,12 @@ class MetadataDT:
         raise NotImplementedError("This method is not yet implemented.")
 
     def set_normal_emission_like(self, da):
-        """Set the normal emission angles for each scan in the DataTree to match another scan."""
+        """Set the normal emission angles of each scan in the DataTree in place, to match another scan.
+
+        .. note::
+            Changes the data in place. To keep the original, or in marimo (which
+            does not track changes made in place), use :meth:`assign_normal_emission_like` instead.
+        """
         # Get any set reference data in da
         current_reference_data = Metadata._get_normal_emission_dict(da)
 
@@ -697,19 +690,26 @@ class MetadataDT:
         self._obj.map_over_datasets(apply_normal_to_ds)
 
     def set_EF_correction(self, EF_correction):
-        """Set the Fermi level correction for each scan in the DataTree."""
+        """Set the Fermi level correction of each scan in the DataTree in place.
+
+        .. note::
+            Changes the data in place. To keep the original, or in marimo (which
+            does not track changes made in place), use :meth:`assign_EF_correction` instead.
+        """
         _map_over_dt_containing_single_das(
-            self._obj, lambda da: da.metadata.set_EF_correction(EF_correction)
+            self._obj, lambda da: da.metadata._set_EF_correction(EF_correction)
         )
 
     def set_EF_correction_like(self, da_to_set_like):
-        """Set the Fermi level correction for each scan in the DataTree to the same as another DataArray."""
-        _map_over_dt_containing_single_das(
-            self._obj, lambda da: da.metadata.set_EF_correction_like(da_to_set_like)
-        )
+        """Set the Fermi level correction of each scan in the DataTree in place, to match another DataArray.
 
-    set_EF_correction.__doc__ = Metadata.set_EF_correction.__doc__
-    set_EF_correction_like.__doc__ = Metadata.set_EF_correction_like.__doc__
+        .. note::
+            Changes the data in place. To keep the original, or in marimo (which
+            does not track changes made in place), use :meth:`assign_EF_correction_like` instead.
+        """
+        _map_over_dt_containing_single_das(
+            self._obj, lambda da: da.metadata._set_EF_correction_like(da_to_set_like)
+        )
 
     def _assign(self, method, *args, **kwargs):
         """Return a new DataTree with ``Metadata.<method>`` (a non-mutating ``assign_*``) applied to every scan."""
@@ -727,7 +727,7 @@ class MetadataDT:
     def assign(self, metadata_dict=None, **groups):
         """Return a new DataTree with metadata updated in every scan.
 
-        Non-mutating counterpart of calling ``dt.metadata(...)``; arguments as for
+        Arguments as for
         :meth:`Metadata.assign`, e.g. ``dt.metadata.assign(photon={"hv": 21.2})``. The original DataTree is left
         unchanged.
 
@@ -741,7 +741,7 @@ class MetadataDT:
     def assign_normal_emission_like(self, da):
         """Return a new DataTree with the normal emission angles of every scan set to match another scan.
 
-        Non-mutating version of :meth:`set_normal_emission_like`; the original DataTree is left unchanged.
+        The original DataTree is left unchanged.
 
         Parameters
         ----------
@@ -758,8 +758,7 @@ class MetadataDT:
     def assign_EF_correction(self, EF_correction):
         """Return a new DataTree with the Fermi level correction set for every scan.
 
-        Non-mutating version of :meth:`set_EF_correction`, taking the same arguments; the original DataTree is
-        left unchanged.
+        Arguments as for :meth:`Metadata.assign_EF_correction`; the original DataTree is left unchanged.
 
         Returns
         -------
@@ -771,7 +770,7 @@ class MetadataDT:
     def assign_EF_correction_like(self, da_to_set_like):
         """Return a new DataTree with the Fermi level correction of every scan set to match another DataArray.
 
-        Non-mutating version of :meth:`set_EF_correction_like`; the original DataTree is left unchanged.
+        The original DataTree is left unchanged.
 
         Parameters
         ----------
@@ -866,7 +865,7 @@ class MetadataItem:
         if name in ("_data", "_path", "_obj"):
             object.__setattr__(self, name, value)
         else:
-            self.set(name, value)
+            self._set(name, value)
 
     def _edit(self, edit):
         """Apply ``edit`` to a copy of this item and rebind the copy on ``self._obj`` only (copy-on-write)."""
@@ -881,7 +880,17 @@ class MetadataItem:
         self._data = resolve(model)
 
     def set(self, name, value, add_history=True):
-        """Set the value of a metadata attribute with optional history logging.
+        """Set the value of a metadata attribute in place.
+
+        .. note::
+            Changes the data in place. To keep the original, or in marimo (which
+            does not track changes made in place), use :meth:`assign` instead, e.g.
+            ``da = da.metadata.photon.assign(hv=21.2)``.
+        """
+        self._set(name, value, add_history)
+
+    def _set(self, name, value, add_history=True):
+        """Set the value of a metadata attribute in place, with optional history logging (internal).
 
         The metadata model is replaced by an updated copy on this array only, so arrays that share it (slices,
         results of operations, or the array this one was derived from) are not changed.
@@ -919,15 +928,25 @@ class MetadataItem:
         else:
             self._edit(lambda d: d.__setitem__(name, new_value))
         if add_history:
-            self._obj.history.add(
+            self._obj.history._add(
                 f"Metadata attribute '{full_path}' was manually set to {new_value}",
                 ".metadata",
             )
 
     def __call__(self, value=None):
-        """Update the underlying metadata model or dict from a dictionary.
+        """Update the metadata from a dictionary, in place.
 
-        The metadata model is replaced by an updated copy on this array only (see :meth:`set`).
+        .. note::
+            Changes the data in place. To keep the original, or in marimo (which
+            does not track changes made in place), use :meth:`assign` instead, e.g.
+            ``da = da.metadata.photon.assign(**updates)``.
+        """
+        return self._update(value)
+
+    def _update(self, value=None):
+        """Update the metadata from a dictionary, in place (internal).
+
+        The metadata model is replaced by an updated copy on this array only.
 
         Parameters
         ----------
@@ -963,7 +982,7 @@ class MetadataItem:
             if self._obj is not None and hasattr(self._obj, "history"):
                 # Format the passed dictionary for readability
                 value_str = pprint.pformat(value)
-                self._obj.history.add(
+                self._obj.history._add(
                     f"Metadata attributes for '{path}' were manually updated from a dictionary: {value_str}",
                     ".metadata",
                 )
@@ -974,7 +993,6 @@ class MetadataItem:
     def assign(self, **updates):
         """Return a copy of the data with entries of this metadata group updated.
 
-        Non-mutating counterpart of :meth:`set` and of assigning in place (``da.metadata.photon.hv = 21.2``).
         The returned object shares the data with the original, which is left unchanged.
 
         Parameters
@@ -997,7 +1015,7 @@ class MetadataItem:
         if self._obj is None:
             raise TypeError("This metadata item is not attached to any data.")
         new = shared_copy(self._obj)
-        MetadataItem(self._data, path=self._path, obj=new)(updates)
+        MetadataItem(self._data, path=self._path, obj=new)._update(updates)
         return new
 
     def _update_model(self, model, updates, path):

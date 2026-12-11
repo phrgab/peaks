@@ -932,7 +932,7 @@ class I05NanoARPESLoader(I05ARPESLoader, BaseOpticsDataLoader):
         )
 
         # Update the analysis history
-        corrected_data.history.add(
+        corrected_data.history._add(
             "Slant correction for Diamond nano-ARPES data applied: {factor}".format(
                 factor=slant_factor
             )

@@ -525,7 +525,7 @@ class BaseDataLoader:
     @classmethod
     def _add_load_history(cls, da, fpath):
         """Append a standard load-history record to ``da.history``."""
-        da.history.add(
+        da.history._add(
             {
                 "record": "Data loaded",
                 "loc": cls._loc_name,

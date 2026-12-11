@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `load(..., parallel=True)` loading the files one after another (HDF5/NeXus files still gain little, as h5py reads one at a time) ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - Metadata and history changes (`.metadata` setters, `set_EF_correction`, `set_normal_emission`, `history.add`, `tr.set_t0`, `save`) made on a slice, a result or a DataTree built from an array also changing that array; such a change now stays on the object it was made on, so set metadata on the array you will go on using ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 
+### Deprecated
+
+- `dt.add` and `dt.add_scan_group` change the DataTree in place and now issue a `FutureWarning`; use `dt = dt.assign_data(...)` and the new `dt = dt.assign_scan_group(...)`. The other in-place methods (`set_*`, assigning metadata, `history.add`, `tr.set_t0`) stay; the tutorials, docs and the code the viewers copy now use their copy-returning `assign` forms ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+
 ### Changed
 
 - `smooth` and `degrid` return float32 for float32 data rather than promoting to float64 ([PR#XX](https://github.com/phrgab/peaks/pull/XX))

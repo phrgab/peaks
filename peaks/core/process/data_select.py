@@ -620,7 +620,7 @@ def radial_cuts(
     # Update attributes and analysis history
     interpolated_data.attrs = copy.deepcopy(data.attrs)
     sign = "+" if azi_direction == 1 else "-"
-    interpolated_data.history.add(
+    interpolated_data.history._add(
         f"Radial cuts taken as a function of azi (azi=0 along +{azi_zero}, increasing "
         f"towards {sign}{azi_other}; azi_zero={azi_zero!r}, "
         f"azi_direction={azi_direction}; centre {ang0_coord}={ang0_centre}, "
@@ -733,7 +733,7 @@ def extract_cut(data, start_point, end_point, num_points=None):
 
     # Update attributes and analysis history
     interpolated_data.attrs = copy.deepcopy(data.attrs)
-    interpolated_data.history.add(
+    interpolated_data.history._add(
         f"Slice extracted from data from {start_point} to {end_point}. "
         f"Data returned vs. the projected distance."
     )
@@ -917,7 +917,7 @@ def disp_from_hv(da, hv):
     del hv_scan["KE_delta"]
 
     # Update the hv attribute (copy-on-write, so the hv scan the selection came from is not changed)
-    hv_scan.metadata.photon.set("hv", float(hv), add_history=False)
+    hv_scan.metadata.photon._set("hv", float(hv), add_history=False)
 
     # Update analysis history
     hv_scan = hv_scan.history.assign(

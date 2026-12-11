@@ -138,10 +138,10 @@ def _flatten_EF(da):
     # Update metadata
     old_EF_correction_attrs = da.metadata.get_EF_correction()
     new_EF_correction_attrs = old_EF_correction_attrs["c0"]
-    interpolated_data.metadata.calibration.set(
+    interpolated_data.metadata.calibration._set(
         "EF_correction", new_EF_correction_attrs, add_history=False
     )
-    interpolated_data.history.add(
+    interpolated_data.history._add(
         f"Data interpolated to remove curavature of the Fermi edge from correction {old_EF_correction_attrs}. "
         f"New EF_correction set to {new_EF_correction_attrs}."
     )
@@ -285,13 +285,13 @@ def _add_estimated_EF(da):
     if estimated_EF is None:
         raise ValueError(
             "No Fermi level correction is set and the Fermi level could not be estimated from the data (no Fermi "
-            "edge found). Set it first, e.g. da.metadata.set_EF_correction(EF) with EF the kinetic energy of the "
+            "edge found). Set it first, e.g. da = da.metadata.assign_EF_correction(EF) with EF the kinetic energy of the "
             "Fermi level, or with the result of fit_gold."
         )
     da = da.copy(deep=False)
     if "hv" not in da.dims:
         # without the setter's own record: the one below says where the value came from
-        da.metadata.calibration.set("EF_correction", estimated_EF, add_history=False)
+        da.metadata.calibration._set("EF_correction", estimated_EF, add_history=False)
         estimated_EF_str = f"{estimated_EF} eV"
     else:
         da.coords.update({"EF": ("hv", estimated_EF)})
@@ -305,7 +305,7 @@ def _add_estimated_EF(da):
         f"NB may not be accurate."
     )
     analysis_warning(update_str, "warning", "Analysis warning")
-    da.history.add(update_str)
+    da.history._add(update_str)
     return da
 
 
@@ -348,7 +348,7 @@ def _add_estimated_hv(da):
         hv_est_str = str(hv_est) + " eV."
 
     # add_history=False: the generic "manually set" record would be misleading for an estimate
-    da.metadata.photon.set(
+    da.metadata.photon._set(
         "hv", hv_est * pint_xarray.unit_registry.eV, add_history=False
     )
 
@@ -358,5 +358,5 @@ def _add_estimated_hv(da):
         f"Check for accuracy."
     )
     analysis_warning(update_str, "warning", "Analysis warning")
-    da.history.add(update_str)
+    da.history._add(update_str)
     return da

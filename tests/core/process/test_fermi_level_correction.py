@@ -80,7 +80,7 @@ def test_k_convert_shares_no_metadata_with_the_input(monkeypatch, EF_set):
     # edits there or on the output must not reach the input
     data = ExampleData.dispersion()
     if EF_set:
-        data.metadata.set_EF_correction(data.estimate_EF())
+        data = data.metadata.assign_EF_correction(data.estimate_EF())
     values = data.pint.magnitude.copy()
     working = []
     get_wf = kc._get_wf
