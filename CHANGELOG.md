@@ -9,35 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `.metadata.assign_EF_correction(_like)` and `.metadata.assign_normal_emission(_like)`: non-mutating versions of the `set_*` methods, returning a copy that shares the data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- Non-mutating metadata edits: `.metadata.<group>.assign(...)` (e.g. `da.metadata.photon.assign(hv=21.2)`), `.metadata.assign(<group>={...})` for several groups, and `assign`, `assign_EF_correction(_like)` and `assign_normal_emission_like` on DataTrees, returning a new DataTree
-- `dt.assign_data(...)`: non-mutating version of `dt.add`, returning a new DataTree that shares the data
-- Opt-in strict read-only mode, `pks.opts.data.read_only = True`: loaded data, the results of every peaks tool (method or function), and both sides of shared data are read-only, without copies, so nothing can change through another object; see the explanation page on shared data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- Data returned shared with the input (by the `assign` methods, `drop_nan_borders`, `drop_zero_borders`, `tr.assign_t0`) are read-only (data and non-index coordinates), so in-place arithmetic on the result (`x /= 3`) raises instead of also changing the input; write `x = x / 3`. `disp_from_hv` and `tr.assign_t0(0)` too. Dask data get their own arrays, so in-place changes stay on one side; functions wrapped with `update_history_decorator` receive the caller's data read-only. Lazily loaded data stay lazy. See the new explanation page on shared data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `.metadata.assign_EF_correction(_like)` and `.metadata.assign_normal_emission(_like)`: versions of the `set_*` methods that return a copy sharing the data ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- `.metadata.<group>.assign(...)` and `.metadata.assign(<group>={...})` to edit metadata on a copy, and the `assign` methods on DataTrees ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- `dt.assign_data` and `dt.assign_scan_group`: versions of `dt.add` and `dt.add_scan_group` that return a new DataTree ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- Results that share the input's data (the `assign` methods, `drop_*_borders`, `tr.assign_t0`, `disp_from_hv`) are read-only, so `x /= 3` raises instead of changing the input; write `x = x / 3` ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- Opt-in strict read-only mode, `pks.opts.data.read_only = True`, making all data peaks returns read-only, without copies; see the docs page on shared data ([PR#109](https://github.com/phrgab/peaks/pull/109))
 
 ### Fixed
 
-- Lazy (dask) `k_convert`, `rotate` and `sym_nfold` crashing Python when numba uses its `workqueue` threading layer ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `set_normal_emission` changing the dict passed to it ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `k_convert` of an hv scan keeping the photon energy of one slice (`photon.hv`) and a stray "Dispersion extracted" history record; the result keeps the scan's metadata ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `load(..., parallel=True)` loading the files one after another (HDF5/NeXus files still gain little, as h5py reads one at a time) ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- Metadata and history changes (`.metadata` setters, `set_EF_correction`, `set_normal_emission`, `history.add`, `tr.set_t0`, `save`) made on a slice, a result or a DataTree built from an array also changing that array; such a change now stays on the object it was made on, so set metadata on the array you will go on using ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- Metadata or history set on a slice, a result or a DataTree also changing the original array; the change now stays on the object it was made on ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- `k_convert` of an hv scan keeping only one slice's `photon.hv`, and a stray history record ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- `set_normal_emission` changing the dict passed to it ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- `load(..., parallel=True)` loading the files one after another ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- Lazy `k_convert`, `rotate` and `sym_nfold` crashing Python with numba's `workqueue` threading layer ([PR#109](https://github.com/phrgab/peaks/pull/109))
 
 ### Deprecated
 
-- `dt.add` and `dt.add_scan_group` change the DataTree in place and now issue a `FutureWarning`; use `dt = dt.assign_data(...)` and the new `dt = dt.assign_scan_group(...)`. The other in-place methods (`set_*`, assigning metadata, `history.add`, `tr.set_t0`) stay; the tutorials, docs and the code the viewers copy now use their copy-returning `assign` forms ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `dt.add` and `dt.add_scan_group` (now a `FutureWarning`); use `dt.assign_data` and `dt.assign_scan_group` ([PR#109](https://github.com/phrgab/peaks/pull/109))
 
 ### Changed
 
-- `smooth` and `degrid` return float32 for float32 data rather than promoting to float64 ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `k_convert` of Fermi maps and hv scans works out the new grid in slabs, greatly reducing memory use ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `k_convert`, `DOS`, `tot`, `estimate_EF`, `norm`, `bgs`, `MDC`/`EDC`/`DC`, `radial_cuts`, `extract_cut`, `mask_data`, `smooth`, `sym`, `sym_nfold`, `rotate`, `degrid`, `deriv`, `curvature`, `sum_data`, `merge_data`, `fit`, `save`, `disp` and `iplot` make fewer or no full-size copies of the input data ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- Recording analysis history no longer inspects the whole call stack, making quick operations such as `MDC` ~4x faster in notebooks ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `import peaks` is ~0.25 s faster, as `panel` is only imported when `plot_fit` needs it ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `k_convert` of lazily loaded data with no Fermi level set remembers the estimated Fermi level (without writing it to the metadata), so repeat calls do not re-read the whole file ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- `smooth` keeps lazily loaded (dask) data lazy, smoothing chunk by chunk in parallel with overlaps so the result matches smoothing the whole array (~3x faster for a 1 GB Fermi map) ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- The numba interpolation kernels are cached on disk, so the first `k_convert`, `rotate` etc. in a new session no longer waits ~0.3 s per kernel to compile ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
-- Lazily loaded spatial maps (and those saved in a DataTree) are chunked only along the spatial dimensions (~64 MiB chunks of whole spectra), making `tot`, `DOS` and `MDC` faster and lazy `k_convert` use less memory; DataTrees saved by earlier versions keep their saved chunks until saved again ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `k_convert` of Fermi maps and hv scans uses much less memory, working out the new grid in slabs ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- Most tools make fewer or no full-size copies of their input ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- `smooth` and `degrid` keep float32 data as float32 ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- `smooth` keeps lazy data lazy (~3x faster on a 1 GB Fermi map) ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- Lazy spatial maps are chunked along the spatial dimensions only, making `tot`, `DOS` and `MDC` faster; DataTrees saved earlier keep their chunks until saved again ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- Lazy `k_convert` with no Fermi level set remembers its estimate, so repeat calls do not re-read the file ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- Numba interpolation kernels are cached on disk, so the first `k_convert`, `rotate` etc. of a session start faster ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- Faster history recording (`MDC` ~4x faster in notebooks), and `import peaks` ~0.25 s faster ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- An estimated Fermi level gives one history record, not two ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- Saving a DataTree no longer adds a "saved" history record to the tree and the arrays it was built from ([PR#109](https://github.com/phrgab/peaks/pull/109))
+- The tutorials use the copy-returning `assign` forms ([PR#109](https://github.com/phrgab/peaks/pull/109))
 
 ## [0.6.1.dev] - Unreleased
 
