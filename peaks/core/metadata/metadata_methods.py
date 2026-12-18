@@ -486,8 +486,10 @@ class Metadata:
         self._obj.metadata.calibration._set(
             "EF_correction", copy.deepcopy(EF_correction), add_history=False
         )
+        # The public name, as before the in-place and copy-returning forms shared this method
         self._obj.history._add(
-            f"EF_correction set to {EF_correction} from a passed {correction_type}."
+            f"EF_correction set to {EF_correction} from a passed {correction_type}.",
+            "set_EF_correction",
         )
 
     def set_EF_correction_like(self, da_to_set_like):
@@ -508,7 +510,8 @@ class Metadata:
             add_history=False,
         )
         self._obj.history._add(
-            f"EF_correction set to {EF_correction} to match scan `{da_to_set_like.name}`."
+            f"EF_correction set to {EF_correction} to match scan `{da_to_set_like.name}`.",
+            "set_EF_correction_like",
         )
 
     def assign_EF_correction(self, EF_correction):

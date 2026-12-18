@@ -148,3 +148,13 @@ def test_history_records_caller_name():
     out = my_step(da)
     assert da.history.get()[-1]["function name"] == "my_step"
     assert out.history.get()[-1]["function name"] == "my_step"
+
+
+def test_EF_correction_history_records_public_name(disp):
+    ref = disp.metadata.assign_EF_correction(0.1)
+    copied = disp.copy(deep=True)
+    copied.metadata.set_EF_correction(0.1)
+    like = disp.metadata.assign_EF_correction_like(ref)
+    assert ref.history.get()[-1]["function name"] == "set_EF_correction"
+    assert copied.history.get()[-1]["function name"] == "set_EF_correction"
+    assert like.history.get()[-1]["function name"] == "set_EF_correction_like"
