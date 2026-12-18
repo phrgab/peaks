@@ -89,7 +89,11 @@ class Notebook:
             prompt = self.cell(i).locator(".jp-InputPrompt")
             before = prompt.inner_text()
             for _ in range(3):  # a key press can be lost while JupyterLab starts up
-                self.cell(i).locator(".jp-InputArea-editor").click()
+                try:
+                    self.cell(i).locator(".jp-InputArea-editor").click(timeout=15000)
+                except Exception:
+                    self._report_dialog(f"running cell {i}")
+                    raise
                 self.page.keyboard.press("Control+Enter")
                 if _wait(lambda: _started(prompt.inner_text(), before), 5):
                     break
@@ -103,6 +107,14 @@ class Notebook:
             self.cell(i).locator(".cm-content").click()
             self.page.keyboard.press("Control+Enter")
             time.sleep(2.5)
+
+    def _report_dialog(self, doing):
+        """Fail with the text of an open JupyterLab dialog (and save a screenshot), if any."""
+        dialog = self.page.locator(".jp-Dialog")
+        if dialog.count():
+            self.page.screenshot(path=str(self.workdir / "dialog.png"))
+            text = " | ".join(dialog.first.inner_text().split("\n"))
+            raise RuntimeError(f"JupyterLab dialog open when {doing}: {text}")
 
     def probe(self):
         """Run the probe cell and return what it reported."""
