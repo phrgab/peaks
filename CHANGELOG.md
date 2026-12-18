@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Lazy (dask) `k_convert`, `rotate` and `sym_nfold` crashing Python when numba uses its `workqueue` threading layer ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `set_normal_emission` changing the dict passed to it ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
+- `k_convert` of an hv scan keeping the photon energy of one slice (`photon.hv`) and a stray "Dispersion extracted" history record; the result keeps the scan's metadata ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - `load(..., parallel=True)` loading the files one after another (HDF5/NeXus files still gain little, as h5py reads one at a time) ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 - Metadata and history changes (`.metadata` setters, `set_EF_correction`, `set_normal_emission`, `history.add`, `tr.set_t0`, `save`) made on a slice, a result or a DataTree built from an array also changing that array; such a change now stays on the object it was made on, so set metadata on the array you will go on using ([PR#XX](https://github.com/phrgab/peaks/pull/XX))
 

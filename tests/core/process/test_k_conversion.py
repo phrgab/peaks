@@ -234,3 +234,23 @@ def test_k_convert_without_a_fermi_edge_asks_for_EF():
     # With EF set from the full data, the same crop converts
     deep.metadata.set_EF_correction(disp.estimate_EF())
     assert "kx" in deep.k_convert(quiet=True).dims
+
+
+@pytest.fixture(scope="module")
+def hv_scan():
+    hv = ExampleData.hv_map()
+    return hv.isel(hv=slice(None, None, 4), theta_par=slice(None, None, 4)).isel(
+        eV=slice(-300, None)
+    )
+
+
+@pytest.mark.parametrize("in_hv", [False, True])
+def test_k_convert_hv_scan_keeps_the_scan_metadata(hv_scan, in_hv):
+    result = hv_scan.k_convert(quiet=True, return_kz_scan_in_hv=in_hv)
+    np.testing.assert_allclose(
+        result.metadata.photon.hv.to("eV").magnitude,
+        hv_scan.metadata.photon.hv.to("eV").magnitude,
+    )
+    records = [str(r.record) for r in result.attrs["_analysis_history"].records]
+    assert not any("Dispersion extracted from hv scan" in r for r in records)
+    assert "Converted to k-space" in records[-1]

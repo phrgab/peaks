@@ -1143,6 +1143,9 @@ def k_convert(
                 )
                 interpolated_data.append(interpolated_data_hv_slice)
             interpolated_data = xr.concat(interpolated_data, dim="hv")
+            # The scan's attrs, not the first slice's (disp_from_hv sets that slice's photon.hv
+            # and adds a history record)
+            interpolated_data.attrs = dict(da.attrs)
             # Add co-ordinates
             interpolated_data.coords.update(
                 {
