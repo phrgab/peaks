@@ -108,6 +108,21 @@ def test_estimated_hv_leaves_single_history_record():
     assert ".." not in hv_records[0]
 
 
+def test_estimated_EF_leaves_single_history_record():
+    data = ExampleData.dispersion()
+    assert data.metadata.calibration.EF_correction is None
+
+    out = data.k_convert(quiet=True)
+
+    EF_records = [
+        record
+        for record in _history(out)[len(_history(data)) :]
+        if "EF_correction" in record
+    ]
+    assert len(EF_records) == 1
+    assert EF_records[0].startswith("EF_correction set from automatic estimation")
+
+
 def test_estimated_EF_cached_for_lazy_data_only():
     import dask
 

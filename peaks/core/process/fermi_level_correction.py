@@ -290,7 +290,8 @@ def _add_estimated_EF(da):
         )
     da = da.copy(deep=False)
     if "hv" not in da.dims:
-        da.metadata.set_EF_correction(estimated_EF)
+        # without the setter's own record: the one below says where the value came from
+        da.metadata.calibration.set("EF_correction", estimated_EF, add_history=False)
         estimated_EF_str = f"{estimated_EF} eV"
     else:
         da.coords.update({"EF": ("hv", estimated_EF)})
