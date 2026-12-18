@@ -31,6 +31,18 @@ class TRAccessors:
     set_t0_like = _pass_function_to_xarray_class_accessor(
         "set_t0_like", "peaks.time_resolved.utils"
     )
+
+    def __getattribute__(self, name):
+        # Updating a DataTree in place is not supported: refuse before any node is changed
+        if name in ("set_t0", "set_t0_like") and isinstance(
+            object.__getattribute__(self, "_obj"), xr.DataTree
+        ):
+            raise TypeError(
+                f"`.tr.{name}` updates a DataArray in place and does not support a DataTree. Use "
+                f"`dt = dt.tr.{name.replace('set', 'assign')}(...)`, which returns a new DataTree."
+            )
+        return object.__getattribute__(self, name)
+
     assign_t0 = _pass_function_to_xarray_class_accessor(
         "assign_t0", "peaks.time_resolved.utils"
     )

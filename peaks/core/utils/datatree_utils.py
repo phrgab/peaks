@@ -232,7 +232,6 @@ def add(dt, data_source, name=None, add_at_root=False, **kwargs):
 
         # Otherwise, add them as a new group with the given name or a default name
         name = _make_name_callable(name) if name else _make_name_unique("scan_group", dt)
-        data_source.name = name
         dt[name] = data_source
         return
 
@@ -280,6 +279,21 @@ def get_DataArray(dt):
         da = dt.data
         da.name = dt.name
         return da
+
+
+def plot(dt, *args, **kwargs):
+    """Plot the scan held in a DataTree node, as :meth:`xarray.DataArray.plot` does.
+
+    Only for a node holding a single scan (a `data` variable). For a group of scans, select one, e.g.
+    `dt["scan_name"].plot()`, or use :func:`peaks.core.display.plotting.plot_grid`.
+    """
+    da = None if dt.children else get_DataArray(dt)
+    if da is None:
+        raise AttributeError(
+            "'DataTree' object has no attribute 'plot': `.plot()` only works on a DataTree node holding a "
+            "single scan. Select one, e.g. `dt['scan_name'].plot()`, or use `.plot_grid()` for a group of scans."
+        )
+    return da.plot(*args, **kwargs)
 
 
 def get_list_of_DataArrays_from_DataTree(dt):

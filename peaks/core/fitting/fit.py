@@ -388,8 +388,8 @@ def estimate_EF(da):
 
     Returns
     -------
-    float
-        The estimated Fermi level.
+    float or numpy.ndarray or None
+        The estimated Fermi level (an array over ``hv`` for a photon energy scan), or None if no Fermi edge was found.
     """
     if "eV" not in da.dims:
         raise ValueError("Data must have an 'eV' dimension to estimate the Fermi level.")

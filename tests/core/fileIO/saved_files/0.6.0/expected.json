@@ -1,0 +1,560 @@
+{
+ "peaks_version": "0.6.0",
+ "disp": {
+  "dims": [
+   "eV",
+   "theta_par"
+  ],
+  "shape": [
+   52,
+   50
+  ],
+  "units": "count/s",
+  "sum": 98.55938720703125,
+  "coords": {
+   "eV": [
+    104.53690000000002,
+    105.3631
+   ],
+   "theta_par": [
+    -23.488500000000005,
+    23.488500000000002
+   ]
+  },
+  "metadata": {
+   "_scan": {
+    "name": "i05-59819",
+    "filepath": "/tmp/tmp0cyohng9/i05-59819.nxs",
+    "loc": "Diamond_I05_ARPES",
+    "timestamp": "2026-12-09 11:14:29",
+    "scan_command": "static readout"
+   },
+   "_calibration": {
+    "EF_correction": 95.4,
+    "V0": null
+   },
+   "_analyser": {
+    "analyser": {
+     "model": null,
+     "slit": {
+      "width": {
+       "value": 0.2,
+       "units": "mm"
+      },
+      "identifier": "500"
+     }
+    },
+    "scan": {
+     "eV": {
+      "value": [
+       104.52920499999999,
+       105.37079499999999
+      ],
+      "units": "eV"
+     },
+     "step_size": {
+      "value": 0.0008099999999999966,
+      "units": ""
+     },
+     "PE": {
+      "value": 10,
+      "units": "eV"
+     },
+     "sweeps": 600,
+     "dwell": {
+      "value": 1.0,
+      "units": "s"
+     },
+     "lens_mode": "Angular30",
+     "acquisition_mode": "Fixed",
+     "eV_type": "kinetic"
+    },
+    "angles": {
+     "polar": null,
+     "tilt": null,
+     "azi": {
+      "value": 0,
+      "units": "deg"
+     }
+    },
+    "deflector": {
+     "parallel": {
+      "local_name": "deflector_y",
+      "value": null
+     },
+     "perp": {
+      "local_name": "deflector_x",
+      "value": null
+     }
+    }
+   },
+   "_manipulator": {
+    "polar": {
+     "local_name": "sapolar",
+     "value": {
+      "value": 1.5015242916799991,
+      "units": "deg"
+     },
+     "reference_value": null
+    },
+    "tilt": {
+     "local_name": "satilt",
+     "value": {
+      "value": 0.006,
+      "units": "deg"
+     },
+     "reference_value": {
+      "value": 1.506,
+      "units": "deg"
+     }
+    },
+    "azi": {
+     "local_name": "saazimuth",
+     "value": {
+      "value": -12.510000138999999,
+      "units": "deg"
+     },
+     "reference_value": null
+    },
+    "x1": {
+     "local_name": "sax",
+     "value": {
+      "value": 1.09,
+      "units": "mm"
+     },
+     "reference_value": null
+    },
+    "x2": {
+     "local_name": "saz",
+     "value": {
+      "value": -2.8659999999999854,
+      "units": "mm"
+     },
+     "reference_value": null
+    },
+    "x3": {
+     "local_name": "say",
+     "value": {
+      "value": 0.278,
+      "units": "mm"
+     },
+     "reference_value": null
+    }
+   },
+   "_photon": {
+    "hv": {
+     "value": 109.999792,
+     "units": "eV"
+    },
+    "polarisation": "LH",
+    "exit_slit": {
+     "value": 0.01,
+     "units": "mm"
+    }
+   },
+   "_temperature": {
+    "sample": {
+     "value": 11.9915,
+     "units": "K"
+    },
+    "precooling_stage": null,
+    "cryostat": {
+     "value": 10.7334,
+     "units": "K"
+    },
+    "heater_power": {
+     "value": 11.3,
+     "units": "%"
+    },
+    "shield": {
+     "value": 59.4714,
+     "units": "K"
+    },
+    "setpoint": {
+     "value": 12.0,
+     "units": "K"
+    }
+   }
+  },
+  "n_history": 5
+ },
+ "tree": {
+  "disp": {
+   "dims": [
+    "eV",
+    "theta_par"
+   ],
+   "shape": [
+    52,
+    50
+   ],
+   "units": "count/s",
+   "sum": 98.55938720703125,
+   "coords": {
+    "eV": [
+     104.53690000000002,
+     105.3631
+    ],
+    "theta_par": [
+     -23.488500000000005,
+     23.488500000000002
+    ]
+   },
+   "metadata": {
+    "_scan": {
+     "name": "i05-59819",
+     "filepath": "/tmp/tmp0cyohng9/i05-59819.nxs",
+     "loc": "Diamond_I05_ARPES",
+     "timestamp": "2026-12-09 11:14:29",
+     "scan_command": "static readout"
+    },
+    "_calibration": {
+     "EF_correction": 95.4,
+     "V0": null
+    },
+    "_analyser": {
+     "analyser": {
+      "model": null,
+      "slit": {
+       "width": {
+        "value": 0.2,
+        "units": "mm"
+       },
+       "identifier": "500"
+      }
+     },
+     "scan": {
+      "eV": {
+       "value": [
+        104.52920499999999,
+        105.37079499999999
+       ],
+       "units": "eV"
+      },
+      "step_size": {
+       "value": 0.0008099999999999966,
+       "units": ""
+      },
+      "PE": {
+       "value": 10,
+       "units": "eV"
+      },
+      "sweeps": 600,
+      "dwell": {
+       "value": 1.0,
+       "units": "s"
+      },
+      "lens_mode": "Angular30",
+      "acquisition_mode": "Fixed",
+      "eV_type": "kinetic"
+     },
+     "angles": {
+      "polar": null,
+      "tilt": null,
+      "azi": {
+       "value": 0,
+       "units": "deg"
+      }
+     },
+     "deflector": {
+      "parallel": {
+       "local_name": "deflector_y",
+       "value": null
+      },
+      "perp": {
+       "local_name": "deflector_x",
+       "value": null
+      }
+     }
+    },
+    "_manipulator": {
+     "polar": {
+      "local_name": "sapolar",
+      "value": {
+       "value": 1.5015242916799991,
+       "units": "deg"
+      },
+      "reference_value": null
+     },
+     "tilt": {
+      "local_name": "satilt",
+      "value": {
+       "value": 0.006,
+       "units": "deg"
+      },
+      "reference_value": {
+       "value": 1.506,
+       "units": "deg"
+      }
+     },
+     "azi": {
+      "local_name": "saazimuth",
+      "value": {
+       "value": -12.510000138999999,
+       "units": "deg"
+      },
+      "reference_value": null
+     },
+     "x1": {
+      "local_name": "sax",
+      "value": {
+       "value": 1.09,
+       "units": "mm"
+      },
+      "reference_value": null
+     },
+     "x2": {
+      "local_name": "saz",
+      "value": {
+       "value": -2.8659999999999854,
+       "units": "mm"
+      },
+      "reference_value": null
+     },
+     "x3": {
+      "local_name": "say",
+      "value": {
+       "value": 0.278,
+       "units": "mm"
+      },
+      "reference_value": null
+     }
+    },
+    "_photon": {
+     "hv": {
+      "value": 109.999792,
+      "units": "eV"
+     },
+     "polarisation": "LH",
+     "exit_slit": {
+      "value": 0.01,
+      "units": "mm"
+     }
+    },
+    "_temperature": {
+     "sample": {
+      "value": 11.9915,
+      "units": "K"
+     },
+     "precooling_stage": null,
+     "cryostat": {
+      "value": 10.7334,
+      "units": "K"
+     },
+     "heater_power": {
+      "value": 11.3,
+      "units": "%"
+     },
+     "shield": {
+      "value": 59.4714,
+      "units": "K"
+     },
+     "setpoint": {
+      "value": 12.0,
+      "units": "K"
+     }
+    }
+   },
+   "n_history": 5
+  },
+  "disp_norm": {
+   "dims": [
+    "eV",
+    "theta_par"
+   ],
+   "shape": [
+    52,
+    50
+   ],
+   "units": "",
+   "sum": 107.02557373046875,
+   "coords": {
+    "eV": [
+     104.53690000000002,
+     105.3631
+    ],
+    "theta_par": [
+     -23.488500000000005,
+     23.488500000000002
+    ]
+   },
+   "metadata": {
+    "_scan": {
+     "name": "i05-59819",
+     "filepath": "/tmp/tmp0cyohng9/i05-59819.nxs",
+     "loc": "Diamond_I05_ARPES",
+     "timestamp": "2026-12-09 11:14:29",
+     "scan_command": "static readout"
+    },
+    "_calibration": {
+     "EF_correction": 95.4,
+     "V0": null
+    },
+    "_analyser": {
+     "analyser": {
+      "model": null,
+      "slit": {
+       "width": {
+        "value": 0.2,
+        "units": "mm"
+       },
+       "identifier": "500"
+      }
+     },
+     "scan": {
+      "eV": {
+       "value": [
+        104.52920499999999,
+        105.37079499999999
+       ],
+       "units": "eV"
+      },
+      "step_size": {
+       "value": 0.0008099999999999966,
+       "units": ""
+      },
+      "PE": {
+       "value": 10,
+       "units": "eV"
+      },
+      "sweeps": 600,
+      "dwell": {
+       "value": 1.0,
+       "units": "s"
+      },
+      "lens_mode": "Angular30",
+      "acquisition_mode": "Fixed",
+      "eV_type": "kinetic"
+     },
+     "angles": {
+      "polar": null,
+      "tilt": null,
+      "azi": {
+       "value": 0,
+       "units": "deg"
+      }
+     },
+     "deflector": {
+      "parallel": {
+       "local_name": "deflector_y",
+       "value": null
+      },
+      "perp": {
+       "local_name": "deflector_x",
+       "value": null
+      }
+     }
+    },
+    "_manipulator": {
+     "polar": {
+      "local_name": "sapolar",
+      "value": {
+       "value": 1.5015242916799991,
+       "units": "deg"
+      },
+      "reference_value": null
+     },
+     "tilt": {
+      "local_name": "satilt",
+      "value": {
+       "value": 0.006,
+       "units": "deg"
+      },
+      "reference_value": {
+       "value": 1.506,
+       "units": "deg"
+      }
+     },
+     "azi": {
+      "local_name": "saazimuth",
+      "value": {
+       "value": -12.510000138999999,
+       "units": "deg"
+      },
+      "reference_value": null
+     },
+     "x1": {
+      "local_name": "sax",
+      "value": {
+       "value": 1.09,
+       "units": "mm"
+      },
+      "reference_value": null
+     },
+     "x2": {
+      "local_name": "saz",
+      "value": {
+       "value": -2.8659999999999854,
+       "units": "mm"
+      },
+      "reference_value": null
+     },
+     "x3": {
+      "local_name": "say",
+      "value": {
+       "value": 0.278,
+       "units": "mm"
+      },
+      "reference_value": null
+     }
+    },
+    "_photon": {
+     "hv": {
+      "value": 109.999792,
+      "units": "eV"
+     },
+     "polarisation": "LH",
+     "exit_slit": {
+      "value": 0.01,
+      "units": "mm"
+     }
+    },
+    "_temperature": {
+     "sample": {
+      "value": 11.9915,
+      "units": "K"
+     },
+     "precooling_stage": null,
+     "cryostat": {
+      "value": 10.7334,
+      "units": "K"
+     },
+     "heater_power": {
+      "value": 11.3,
+      "units": "%"
+     },
+     "shield": {
+      "value": 59.4714,
+      "units": "K"
+     },
+     "setpoint": {
+      "value": 12.0,
+      "units": "K"
+     }
+    }
+   },
+   "n_history": 6
+  }
+ },
+ "fit": {
+  "data_vars": [
+   "amplitude",
+   "amplitude_stderr",
+   "center",
+   "center_stderr",
+   "fit_model",
+   "fwhm",
+   "fwhm_stderr",
+   "height",
+   "height_stderr",
+   "intercept",
+   "intercept_stderr",
+   "sigma",
+   "sigma_stderr",
+   "slope",
+   "slope_stderr"
+  ],
+  "center": -130.64103273048437,
+  "sigma": 154.10692491566647
+ }
+}

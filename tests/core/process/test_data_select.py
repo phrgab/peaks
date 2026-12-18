@@ -108,6 +108,28 @@ class TestDropNaNBorders:
         assert np.isnan(result).sum() == 1
         assert np.isnan(result[2, 2])
 
+    def test_partly_nan_edges_kept(self):
+        # e.g. the corners of k-converted data: edge rows with some data are kept
+        values = np.ones((5, 5))
+        values[0, :2] = np.nan
+        values[:, -1] = np.nan  # all NaN: trimmed
+        values[:, 0] = np.nan  # every row and column now holds a NaN
+        values[2, 0] = 1
+        da = _simulate_fake_scan(values)
+        result = da.drop_nan_borders()
+        assert result.shape == (5, 4)
+        assert np.isnan(result[0, 0])
+
+    def test_dataset(self):
+        values = np.ones((5, 5))
+        values[:, 0] = np.nan
+        ds = xr.Dataset(
+            {"a": _simulate_fake_scan(values), "b": _simulate_fake_scan(values)}
+        )
+        from peaks.core.process.data_select import drop_nan_borders
+
+        assert drop_nan_borders(ds)["a"].shape == (5, 4)
+
 
 class TestDropZeroBorders:
     def test_trims_zero_rows(self):
