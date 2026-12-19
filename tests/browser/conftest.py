@@ -89,9 +89,12 @@ class Notebook:
             prompt = self.cell(i).locator(".jp-InputPrompt")
             before = prompt.inner_text()
             for _ in range(3):  # a key press can be lost while JupyterLab starts up
+                self._accept_kernel_dialog()
                 try:
                     self.cell(i).locator(".jp-InputArea-editor").click(timeout=15000)
                 except Exception:
+                    if self._accept_kernel_dialog():
+                        continue
                     self._report_dialog(f"running cell {i}")
                     raise
                 self.page.keyboard.press("Control+Enter")
@@ -107,6 +110,20 @@ class Notebook:
             self.cell(i).locator(".cm-content").click()
             self.page.keyboard.press("Control+Enter")
             time.sleep(2.5)
+
+    def _accept_kernel_dialog(self):
+        """Accept JupyterLab's "Select Kernel" dialog, if open; return whether it was.
+
+        JupyterLab asks for a kernel when it opens the notebook before it has the list of
+        kernels, which happens on a slow machine (e.g. CI); the preselected kernel is the
+        notebook's own.
+        """
+        dialog = self.page.locator(".jp-Dialog", has_text="Select Kernel")
+        if not dialog.count():
+            return False
+        dialog.locator(".jp-mod-accept").click()
+        dialog.wait_for(state="detached", timeout=10000)
+        return True
 
     def _report_dialog(self, doing):
         """Fail with the text of an open JupyterLab dialog (and save a screenshot), if any."""
