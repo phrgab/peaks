@@ -21,8 +21,8 @@ Strict mode changes no result.
 
 - **Baseline:** `main` with the open 0.6.1 PRs #98–#108 merged, built by
   [`make_baseline.sh`](make_baseline.sh) at the PR heads of 18 December.
-  - The only conflicts are in `CHANGELOG.md` and `AGENTS.md`, which take the PR's side, and in
-    the import lines of `peaks/core/process/tools.py`, which keep both sides' imports.
+  - The only conflicts are in `CHANGELOG.md` (both sides' entries kept), `AGENTS.md` (#108's
+    version) and the import lines of `peaks/core/process/tools.py` (both sides' imports kept).
   - The last commit of #107 (1eab02e, removing the unused `peaks.core.process.angles`) is in
     neither side.
   - The tables name the baseline commit as `results-baseline-061` at 9c7bbf1. A fresh build
@@ -150,3 +150,10 @@ run the four large `k_convert` cases each in their own process, then combine the
     --only "=k_convert/hv scan"
 
 Once the 0.6.1 PRs are merged, use `main` as the baseline.
+
+## Reading the PR's own changes
+
+The same baseline, pushed as a branch (e.g. `base-0.6.1`), shows the PR's own changes on GitHub
+as a direct (two-dot) comparison:
+`https://github.com/phrgab/peaks/compare/base-0.6.1..memory-and-assign`. Locally:
+`git diff <baseline> memory-and-assign`.

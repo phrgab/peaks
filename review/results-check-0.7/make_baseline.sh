@@ -25,12 +25,19 @@ for head in \
     aef2e11bee912becb923e01eb846b0b84c3dccbe `# #108 agents-md (with #107)`; do
     git cat-file -e "$head" 2>/dev/null || git fetch -q "$remote" "$head"
     if ! git merge -q --no-ff --no-edit "$head" >/dev/null 2>&1; then
-        # CHANGELOG.md and AGENTS.md: take the PR's side (documentation only)
-        for f in CHANGELOG.md AGENTS.md; do
-            if git diff --name-only --diff-filter=U | grep -qx "$f"; then
-                git checkout -q --theirs "$f" && git add "$f"
-            fi
-        done
+        # CHANGELOG.md: keep the entries of both sides
+        if git diff --name-only --diff-filter=U | grep -qx CHANGELOG.md; then
+            git show :1:CHANGELOG.md > .cl.base
+            git show :3:CHANGELOG.md > .cl.theirs
+            git show :2:CHANGELOG.md > CHANGELOG.md
+            git merge-file --union CHANGELOG.md .cl.base .cl.theirs
+            rm .cl.base .cl.theirs
+            git add CHANGELOG.md
+        fi
+        # AGENTS.md: #108 rewrites it; take its version
+        if git diff --name-only --diff-filter=U | grep -qx AGENTS.md; then
+            git checkout -q --theirs AGENTS.md && git add AGENTS.md
+        fi
         # #104: the import lines of tools.py; keep the imports of both sides
         if git diff --name-only --diff-filter=U | grep -qx peaks/core/process/tools.py; then
             python3 - <<'PY'
