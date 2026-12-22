@@ -129,10 +129,10 @@ def norm(data, dim=None, **kwargs):
 def bgs(
     data,
     subtraction=None,
-    num_avg=1,
+    num_avg=3,
     offset_start=0,
     offset_end=0,
-    max_iterations=10,
+    max_iterations=50,
     **kwargs,
 ):
     """Function to subtract a background from data.
@@ -160,7 +160,7 @@ def bgs(
 
     num_avg : int, optional
         Shirley background optimisation parameter. The number of points to consider when calculating the average value
-        of the data start and end points. Useful for noisy data. Defaults to 1.
+        of the data start and end points. Useful for noisy data. Defaults to 3.
 
     offset_start : float, optional
         Shirley background optimisation parameter. The offset to subtract from the data start value. Useful when data
@@ -172,7 +172,7 @@ def bgs(
 
     max_iterations : int, optional
         Shirley background optimisation parameter. The maximum number of iterations to allow for convergence of Shirley
-        background. Defaults to 10.
+        background. Defaults to 50.
 
     **kwargs : slice, optional
         Slice to define background for subtraction by. E.g. eV=slice(105, 105.1) subtracts an integrated MDC defined

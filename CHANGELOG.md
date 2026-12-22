@@ -18,11 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Clear error for an unknown `EF_correction_type` in `fit_gold` ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - Interpolation at grid edges (e.g. in `k_convert`): no extrapolation, and spurious negative values, just below the first coordinate; points exactly on the first or last coordinate are no longer NaN ([PR#98](https://github.com/phrgab/peaks/pull/98))
 - NaN on the analyser axis in the angle transformations for analysers with deflectors ([PR#98](https://github.com/phrgab/peaks/pull/98))
-
+- Sign error in the Shirley background (`bgs("Shirley")`), which gave the wrong background ([PR#99](https://github.com/phrgab/peaks/pull/99))
+- 
 ### Changed
 
 - `fit_gold` reports the resolution as a Gaussian FWHM; the returned `sigma_conv` is unchanged ([PR#97](https://github.com/phrgab/peaks/pull/97))
 - `k_convert` no longer sets negative values to zero, and leaves regions outside the measured range as NaN ([PR#98](https://github.com/phrgab/peaks/pull/98))
+- Shirley background: `max_iterations` raised from 10 to 50 and `num_avg` from 1 to 3, convergence now judged relative to the step height, and vectorised integral for speed-up ([PR#99](https://github.com/phrgab/peaks/pull/99))
 
 ### Removed
 
