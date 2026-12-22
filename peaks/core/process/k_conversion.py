@@ -16,6 +16,7 @@ from peaks.core.process.fermi_level_correction import (
     _get_wf,
 )
 from peaks.core.utils.interpolation import (
+    _dask_interp_kwargs,
     _fast_bilinear_interpolate,
     _fast_bilinear_interpolate_rectilinear,
     _fast_trilinear_interpolate,
@@ -998,6 +999,7 @@ def k_convert(
                     exclude_dims={"eV"},
                     vectorize=True,
                     dask="parallelized",
+                    **_dask_interp_kwargs(data_hv, eV=end_index - start_index),
                     keep_attrs=True,
                 )
                 interpolated_data.append(interpolated_data_hv_slice)
@@ -1035,6 +1037,7 @@ def k_convert(
                 exclude_dims={"eV"},
                 vectorize=True,
                 dask="parallelized",
+                **_dask_interp_kwargs(da, eV=Ek_new.shape[0]),
                 keep_attrs=True,
             )
             # Add co-ordinates
@@ -1099,6 +1102,7 @@ def k_convert(
                 exclude_dims={"eV"},
                 vectorize=True,
                 dask="parallelized",
+                **_dask_interp_kwargs(da, eV=Ek_new.shape[0]),
                 keep_attrs=True,
             ).transpose(
                 _get_k_perpto_slit("kx", "ky", angles["type"]),
@@ -1241,6 +1245,7 @@ def _convert_to_kz(da, kz, wf, Ek_range):
             exclude_dims={},
             vectorize=True,
             dask="parallelized",
+            **_dask_interp_kwargs(da),
             keep_attrs=True,
         )
 

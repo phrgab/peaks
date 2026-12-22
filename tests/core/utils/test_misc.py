@@ -76,6 +76,27 @@ class TestAnalysisWarning:
             analysis_warning("a message", warn_type=warn_type)
         assert mock_display.call_count == 4
 
+    def test_prints_plain_text_outside_notebook(self, capsys):
+        analysis_warning(
+            "File <code>a.nxs</code> not found.<br>Tried &lt; 2 paths.",
+            warn_type="warning",
+            title="Loading warning",
+        )
+        assert capsys.readouterr().out == (
+            "Loading warning: File a.nxs not found.\nTried < 2 paths.\n"
+        )
+
+    def test_plain_text_accepts_non_string_text(self, capsys):
+        analysis_warning({"polar": 0}, title="Defaults used")
+        assert capsys.readouterr().out == "Defaults used: {'polar': 0}\n"
+
+    @patch("peaks.core.utils.misc.display")
+    def test_markdown_for_notebooks_is_unchanged(self, mock_display):
+        analysis_warning("a <b>message</b>", warn_type="danger", title="Test")
+        assert mock_display.call_args.args[0]._repr_markdown_() == (
+            '<div class="alert alert-block alert-danger"><b>Test: </b> a <b>message</b> </div>'
+        )
+
     @patch("peaks.core.utils.misc._in_marimo", return_value=True)
     def test_appends_mo_callout_not_jupyter_display(self, mock_in_marimo, monkeypatch):
         fake_mo = MagicMock()

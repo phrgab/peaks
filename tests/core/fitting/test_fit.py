@@ -6,6 +6,7 @@ import xarray as xr
 
 from peaks.core.fitting.fit import _estimate_EF  # type: ignore
 from peaks.core.fitting.models import GaussianModel  # type: ignore
+from peaks.core.utils.sample_data import ExampleData
 
 matplotlib.use("Agg")  # suppress plots
 ureg = pint_xarray.unit_registry
@@ -124,6 +125,32 @@ class TestEstimateEF:
     def test_estimate_EF_on_real_data(self, poly_gold):
         result = poly_gold.isel(theta_par=0).estimate_EF()
         assert float(result) == pytest.approx(16.767, rel=0.01)
+
+    def test_estimate_EF_hv_scan_lazy_and_leaves_metadata(self):
+        import dask.array
+        from dask.callbacks import Callback
+
+        hv_scan = ExampleData.hv_map().isel(
+            hv=slice(None, None, 6),
+            eV=slice(None, None, 4),
+            theta_par=slice(None, None, 4),
+        )
+        hv_before = str(hv_scan.metadata.photon.hv)
+        expected = hv_scan.estimate_EF()
+        # disp_from_hv, used for each hv, must not set its single hv on the scan it came from
+        assert str(hv_scan.metadata.photon.hv) == hv_before
+        assert hv_scan.disp_from_hv(70).metadata.photon.hv.magnitude == 70
+        assert str(hv_scan.metadata.photon.hv) == hv_before
+
+        computes = []
+        callback = Callback(start=lambda dsk: computes.append(1))
+        with callback:
+            # Only the data lazy, as when loaded from file
+            values = dask.array.from_array(hv_scan.data.magnitude, chunks=20)
+            lazy = hv_scan.copy(data=values * hv_scan.data.units)
+            result = lazy.estimate_EF()
+        assert len(computes) == 1  # not one read of the data per hv
+        np.testing.assert_allclose(result, expected)
 
 
 class TestSaveLoadFitResults:

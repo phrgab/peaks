@@ -3,6 +3,7 @@ import pytest
 from scipy import interpolate
 
 from peaks.core.process.k_conversion import _fIIp, _fIIp_inv, _fIp, _fIp_inv
+from peaks.core.utils import interpolation as interp
 from peaks.core.utils.interpolation import (
     _fast_bilinear_interpolate,
     _fast_bilinear_interpolate_rectilinear,
@@ -484,3 +485,28 @@ def test_deflector_forward_finite_on_analyser_axis(fwd_fn):
     assert np.hypot(kx[1], ky[1]) == pytest.approx(
         np.hypot(kx[2], ky[2]) * 1e-6 / np.sin(0.1), rel=1e-6
     )
+
+
+# float32 data must stay float32; anything else (including integers) gives float64
+@pytest.mark.parametrize("rectilinear", [True, False])
+@pytest.mark.parametrize("ndim", [1, 2, 3])
+@pytest.mark.parametrize(
+    "in_dtype, out_dtype",
+    [("float32", "float32"), ("float64", "float64"), ("int32", "float64")],
+)
+def test_output_dtype(ndim, rectilinear, in_dtype, out_dtype):
+    name = f"_fast_{['', 'bi', 'tri'][ndim - 1]}linear_interpolate"
+    fn = getattr(interp, name + ("_rectilinear" if rectilinear else ""))
+
+    rng = np.random.default_rng(0)
+    coords = [np.linspace(0, 1, n) for n in (7, 6, 5)[:ndim]]
+    values = (rng.random([c.size for c in coords]) * 1000).astype(in_dtype)
+    # In-range points plus one out-of-range point, which must be NaN whatever the input dtype
+    pos = [np.append(rng.uniform(0.1, 0.9, 20), 2.0) for _ in coords]
+
+    result = fn(*pos, *coords, values)
+    expected = fn(*pos, *coords, values.astype("float64"))
+
+    assert result.dtype == out_dtype
+    assert np.isnan(result[-1])
+    np.testing.assert_allclose(result[:-1], expected[:-1], rtol=1e-6)

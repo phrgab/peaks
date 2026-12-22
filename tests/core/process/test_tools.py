@@ -440,6 +440,28 @@ class TestCorrectSweptScanBadPixels:
             f"single theta_par value {float(da.theta_par[3])}"
         )
 
+    def test_interpolates_linearly_across_a_wide_gap(self):
+        # Curved data: a wrong neighbour lookup across the gap is invisible on a linear ramp
+        theta_par = np.linspace(-10, 10, 101)
+        eV = np.linspace(0, 1, 4)
+        values = np.ones((4, 1)) * theta_par[None, :] ** 2
+        da = _simulate_fake_scan(values, y=eV, x=theta_par)
+        damaged = da.copy(deep=True)
+        damaged.data.magnitude[:, 20:26] = -999.0
+
+        corrected = correct_swept_scan_bad_pixels(
+            damaged,
+            theta_par=[
+                (float(eV[0]), float(theta_par[20]), float(theta_par[25])),
+                (float(eV[-1]), float(theta_par[20]), float(theta_par[25])),
+            ],
+        )
+        good = np.r_[0:20, 26:101]
+        expected = np.interp(theta_par[20:26], theta_par[good], theta_par[good] ** 2)
+        np.testing.assert_allclose(
+            corrected.pint.dequantify().data[:, 20:26], np.tile(expected, (4, 1))
+        )
+
     def test_corrects_swept_stripe_from_two_anchors(self):
         da = self._simple_dispersion()
         damaged = da.copy(deep=True)
@@ -945,3 +967,36 @@ def test_norm_by_I0_without_I0_raises():
     data = xr.DataArray(np.ones((2, 2)), dims=("eV", "theta_par"))
     with pytest.raises(ValueError, match="No I0 coordinate"):
         norm_by_I0(data)
+
+
+def _as_dask(data):
+    # Chunk the magnitude, as lazy loading does (chunking quantified data also chunks its coordinates)
+    return data.pint.dequantify().chunk().pint.quantify()
+
+
+@pytest.mark.parametrize(
+    "tool, kwargs",
+    [
+        ("k_convert", {"quiet": True}),
+        ("rotate", {"rotation": 10}),
+        ("sym_nfold", {"nfold": 3}),
+        ("sym_nfold", {"nfold": 3, "expand": False}),
+    ],
+)
+def test_interpolation_tools_accept_dask_data(disp, tool, kwargs):
+    # These used to raise for dask-backed data: the resized output dimensions were not declared to dask
+    if tool == "k_convert":
+        data = disp
+    else:
+        rng = np.random.default_rng(0)
+        data = _simulate_fake_scan(
+            rng.random((30, 40)).astype("float32"), dims=("kx", "ky")
+        )
+
+    expected = getattr(data, tool)(**kwargs).pint.dequantify()
+    lazy_result = getattr(_as_dask(data), tool)(**kwargs).pint.dequantify()
+
+    assert lazy_result.chunks is not None  # still lazy
+    result = lazy_result.compute()
+    assert result.dtype == expected.dtype
+    xr.testing.assert_allclose(result, expected)

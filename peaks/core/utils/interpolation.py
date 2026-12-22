@@ -1,7 +1,8 @@
 """Methods for numba-accelerated bilinear and trilinear interpolation."""
 
 import numpy as np
-from numba import njit, prange
+from numba import njit, prange, types
+from numba.extending import overload
 
 PARALLEL_MODE = True
 
@@ -26,6 +27,31 @@ def _lower_idx_rectilinear(x, x0, step, n):
     elif i == -1 and f > -1e-9:
         i = 0
     return i
+
+
+def _empty_result(n_points, orig_values):
+    """Empty 1D result array: float32 for float32 `orig_values`, otherwise float64."""
+    dtype = np.float32 if orig_values.dtype == np.float32 else np.float64
+    return np.empty(n_points, dtype)
+
+
+@overload(_empty_result)
+def _empty_result_numba(n_points, orig_values):
+    # Keep float32 data as float32 (halves the output size); integers must be promoted to hold NaN
+    dtype = np.float32 if orig_values.dtype == types.float32 else np.float64
+    return lambda n_points, orig_values: np.empty(n_points, dtype)
+
+
+def _dask_interp_kwargs(data, **output_sizes):
+    """Keywords for `xr.apply_ufunc` so the interpolators accept dask-backed `data`.
+
+    `output_sizes` gives the new length of each output core dimension whose size changes: dask needs these (and the
+    output dtype) up front, where numpy input does not.
+    """
+    return {
+        "output_dtypes": [np.float32 if data.dtype == np.float32 else np.float64],
+        "dask_gufunc_kwargs": {"output_sizes": output_sizes, "allow_rechunk": True},
+    }
 
 
 def _is_linearly_spaced(array, tol=1e-8):
@@ -81,7 +107,7 @@ def _fast_linear_interpolate(desired_pos, orig_coords, orig_values):
     # Flatten the desired positions
     desired_pos = desired_pos.flatten()
     n_points = desired_pos.size
-    result = np.empty(n_points)
+    result = _empty_result(n_points, orig_values)
 
     for idx in prange(n_points):
         x = desired_pos[idx]
@@ -136,7 +162,7 @@ def _fast_linear_interpolate_rectilinear(desired_pos, orig_coords, orig_values):
     # Flatten the desired positions
     desired_pos = desired_pos.flatten()
     n_points = desired_pos.size
-    result = np.empty(n_points)
+    result = _empty_result(n_points, orig_values)
 
     # Calculate the step size
     step = (orig_coords[-1] - orig_coords[0]) / (len(orig_coords) - 1)
@@ -213,7 +239,7 @@ def _fast_bilinear_interpolate(
     desired_pos_dim1 = desired_pos_dim1.flatten()
 
     n_points = desired_pos_dim0.size
-    result = np.empty(n_points)
+    result = _empty_result(n_points, orig_values)
 
     for idx in prange(n_points):
         x = desired_pos_dim0[idx]
@@ -304,7 +330,7 @@ def _fast_bilinear_interpolate_rectilinear(
     desired_pos_dim1 = desired_pos_dim1.flatten()
 
     n_points = desired_pos_dim0.size
-    result = np.empty(n_points)
+    result = _empty_result(n_points, orig_values)
 
     # Calculate the step sizes
     step_dim0 = (orig_coords_dim0[-1] - orig_coords_dim0[0]) / (
@@ -422,7 +448,7 @@ def _fast_trilinear_interpolate(
     desired_pos_dim2 = desired_pos_dim2.flatten()
 
     n_points = desired_pos_dim0.size
-    result = np.empty(n_points)
+    result = _empty_result(n_points, orig_values)
 
     for idx in prange(n_points):
         if progress_proxy is not None and (idx % 100 == 0 or idx == n_points - 1):
@@ -546,7 +572,7 @@ def _fast_trilinear_interpolate_rectilinear(
     desired_pos_dim2 = desired_pos_dim2.flatten()
 
     n_points = desired_pos_dim0.size
-    result = np.empty(n_points)
+    result = _empty_result(n_points, orig_values)
 
     # Calculate the step sizes
     step_dim0 = (orig_coords_dim0[-1] - orig_coords_dim0[0]) / (

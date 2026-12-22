@@ -15,10 +15,9 @@ from peaks.core.metadata.metadata_methods import compare_metadata
 from peaks.core.process.fermi_level_correction import _flatten_EF
 from peaks.core.utils.datatree_utils import get_list_of_DataArrays_from_DataTree
 from peaks.core.utils.interpolation import (
+    _dask_interp_kwargs,
     _fast_bilinear_interpolate_rectilinear,
     _fast_linear_interpolate,
-    _fast_linear_interpolate_rectilinear,
-    _is_linearly_spaced,
 )
 from peaks.core.utils.misc import analysis_warning, dequantify_quantify_wrapper
 
@@ -533,7 +532,7 @@ def smooth(data, **smoothing_kwargs):
             )  # Pixel size in relevant units for axis
             # Must convert smoothing factor from FWHM to standard deviation (in pixels)
             sigma_px = (
-                np.round(smoothing_kwargs_with_units[dim] / delta) / 2.35482005
+                smoothing_kwargs_with_units[dim] / delta / 2.35482005
             )  # Coordinate sigma in pixels
             if not sigma_px.dimensionless:
                 raise Exception(
@@ -727,6 +726,9 @@ def rotate(data, rotation, **centre_kwargs):
             vectorize=True,
             exclude_dims=set(rot_dims),
             dask="parallelized",
+            **_dask_interp_kwargs(
+                data, **{rot_dims[0]: new_coord0.size, rot_dims[1]: new_coord1.size}
+            ),
             keep_attrs=True,
         )
         .assign_coords(
@@ -1010,6 +1012,9 @@ def sym_nfold(data, nfold, expand=True, fillna=True, **centre_kwargs):
                     vectorize=True,
                     exclude_dims=set([dim0, dim1]),
                     dask="parallelized",
+                    **_dask_interp_kwargs(
+                        entry, **{dim0: dim0_values.size, dim1: dim1_values.size}
+                    ),
                     keep_attrs=True,
                 )
                 .assign_coords(
@@ -2424,10 +2429,6 @@ def correct_swept_scan_bad_pixels(data, bad_pixels=None, **kwargs):
     corrected = working_data.copy()
 
     sweep_coords = working_data[sweep_dim].data
-    if _is_linearly_spaced(sweep_coords):
-        interpolation_fn = _fast_linear_interpolate_rectilinear
-    else:
-        interpolation_fn = _fast_linear_interpolate
 
     for i in np.where(bad.data.any(axis=1))[0]:
         row_bad = bad.data[i]
@@ -2439,7 +2440,8 @@ def correct_swept_scan_bad_pixels(data, bad_pixels=None, **kwargs):
                 "Each eV slice must contain at least two good pixels along the non-'eV' dimension."
             )
 
-        interpolated_values = interpolation_fn(
+        # The good pixels of a row are not evenly spaced (the bad ones are cut out), so never use the rectilinear variant
+        interpolated_values = _fast_linear_interpolate(
             sweep_coords[row_bad],
             sweep_coords[row_good],
             row_values[row_good],

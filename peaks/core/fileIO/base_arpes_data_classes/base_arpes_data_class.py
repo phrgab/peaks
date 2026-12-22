@@ -152,7 +152,11 @@ class BaseARPESDataLoader(
                     da.metadata.analyser.scan.dwell.to("s")
                     * da.metadata.analyser.scan.sweeps
                 )
+                dtype = da.dtype
                 da /= t
+                # pint-xarray makes t a float64 array; numpy divides in place so keeps the dtype,
+                # but dask does not, so cast back (a no-op for numpy) to stop lazy data turning float64
+                da = da.astype(dtype, copy=False)
         except (ValueError, AttributeError, TypeError):
             pass
 
