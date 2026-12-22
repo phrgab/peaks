@@ -381,6 +381,7 @@ functions and as accessor methods (e.g. `data.smooth(...)`).
   - nfold: int (required) — rotational order (e.g. 4 for C4, 6 for C6)
   - expand: bool (optional, default=True) — expand the coordinate grid to show all symmetrised data
   - fillna: bool (optional, default=True) — fill NaNs from rotation with 0 before summing
+  - feather: float (optional, default=0.1) — width over which each rotated copy is blended out towards the edges of its non-NaN region, as a fraction of the smaller rotated dimension of the input; avoids intensity steps where the number of overlapping copies changes; 0 gives hard edges (previous behaviour); only used if fillna=True. Crop regions outside the active detector area first
   - \*\*centre_kwargs: float — centre of rotation per axis, e.g. kx=0.1, ky=0.0; defaults to (0, 0)
 - returns: xr.DataArray — n-fold symmetrised data
 - when_to_use: Fermi surface maps with known crystal symmetry; increasing effective statistics by exploiting symmetry
